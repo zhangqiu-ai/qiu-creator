@@ -544,7 +544,13 @@ export class WorkSession {
    * text becomes this window's draft and the existing conflict flow opens:
    * nothing on the server is overwritten and the user's choice is kept.
    */
-  async acceptAi(jobId: string, markdown: string, sourceRevision: string): Promise<AcceptResult> {
+  async acceptAi(
+    jobId: string,
+    markdown: string,
+    sourceRevision: string,
+    /** The person saw which pictures or links change, and takes the text. */
+    allowReferences = false,
+  ): Promise<AcceptResult> {
     if (this.state.readOnly !== null || this.state.status === 'conflict') return 'blocked';
     await this.save();
     // Read through a method: TypeScript would otherwise keep the narrowing from before the await.
@@ -557,7 +563,10 @@ export class WorkSession {
     if (this.hasUnsavedChanges()) return 'blocked';
     try {
       const work = await this.exclusive(() =>
-        this.client.ai.accept(this.state.workId, jobId, { markdown }),
+        this.client.ai.accept(this.state.workId, jobId, {
+          markdown,
+          ...(allowReferences ? { allow_reference_changes: true } : {}),
+        }),
       );
       if (this.disposed) return 'accepted';
       this.adopt(work, true);

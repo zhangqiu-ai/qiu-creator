@@ -19,6 +19,7 @@ import {
   asksFor,
   fillRows,
   isPicked,
+  ownRows,
   rowKey,
   type FieldHow,
   type FillRow,
@@ -68,6 +69,39 @@ describe('what AI 補齊 ticks', () => {
     expect(isPicked(row(rows, 'title'), new Map([['wechat_channels/title', true]]))).toBe(true);
   });
 
+  it('leaves text with 【待補充】 to the person, though it is too long', () => {
+    const long = `${'字'.repeat(20)}【待补充：几棵】`;
+    const title = row(fillRows('wechat_channels', values({ title: long }), {}, true), 'title');
+    expect(title).toMatchObject({ need: 'over', gaps: true });
+    expect(isPicked(title, none)).toBe(false);
+  });
+
+  it('never shortens the text all platforms share unless it is ticked', () => {
+    const over = values({ description: '字'.repeat(1151), tags: [] });
+    const rows = fillRows('xiaohongshu', over, {}, true);
+    const shared = row(rows, 'summary');
+    expect(shared).toMatchObject({ own: 'description', need: 'over' });
+    expect(isPicked(shared, none)).toBe(false);
+    const asked = (picks: ReadonlyMap<string, boolean>) =>
+      asksFor(
+        rows.filter((r) => isPicked(r, picks)),
+        'rev',
+        null,
+      ).flatMap((a) => a.own?.fields ?? []);
+    expect(asked(none)).toEqual([]);
+    expect(asked(new Map([[rowKey(shared), true]]))).toEqual(['description']);
+    // An empty one is still filled.
+    const empty = fillRows('xiaohongshu', values({ description: '' }), {}, true);
+    expect(isPicked(row(empty, 'summary'), none)).toBe(true);
+    // In 創作 too, for the title as for the description.
+    const own = ownRows({
+      title: '字'.repeat(400),
+      untitled: false,
+      description: over.description ?? '',
+    });
+    expect(own.filter((r) => isPicked(r, none))).toEqual([]);
+  });
+
   it('cannot pick a cover without pictures, even when asked to', () => {
     const cover = row(fillRows('douyin', values(), {}, false), 'cover');
     expect(isPicked(cover, new Map([[rowKey(cover), true]]))).toBe(false);
@@ -79,7 +113,7 @@ describe('what AI 補齊 ticks', () => {
     );
     expect(
       row(fillRows('xiaohongshu', values({ description: '' }), {}, true), 'summary'),
-    ).toMatchObject({ shared: true, need: 'empty', mine: false });
+    ).toMatchObject({ own: 'description', need: 'empty', mine: false });
   });
 });
 
@@ -119,6 +153,29 @@ describe('the requests of AI 補齊', () => {
       ['wechat_channels', ['summary']],
       ['douyin', ['tags']],
     ]);
+  });
+
+  it('ask for the work’s own title and description together, and for each alone', () => {
+    const rows = ownRows({
+      title: '未命名',
+      untitled: true,
+      description: '',
+      cover: { set: false, pickable: true },
+    });
+    expect(rows.map((r) => [r.field, r.own, r.need])).toEqual([
+      ['title', 'title', 'empty'],
+      ['summary', 'description', 'empty'],
+      ['cover', null, 'empty'],
+    ]);
+    const texts = rows.filter((r) => r.own !== null);
+    expect(asksFor(texts, BASE, null).map(valid)).toMatchObject([
+      { targets: [], work_fields: ['title', 'description'], base_revision: BASE },
+    ]);
+    const [title] = ownRows({ title: '字'.repeat(60), untitled: false });
+    if (title === undefined) throw new Error('no title row');
+    expect(title.need).toBeNull();
+    for (const how of ['main', 'optimize', 'shorter', 'another'] satisfies FieldHow[])
+      expect(valid(askForField(title, how, BASE)).work_fields).toEqual(['title']);
   });
 
   it('ask for nothing when nothing is ticked', () => {

@@ -115,10 +115,13 @@ const noFormatting: EditorFormatting = {
 export function EditorToolbarV2({
   formatting,
   insert,
+  ai = null,
 }: {
   /** The editor's formatting, or null before the editor is ready. */
   formatting: EditorFormatting | null;
   insert: InsertActions;
+  /** 「AI ▾」 at the end (QC-268), which always stays. */
+  ai?: ReactNode;
 }) {
   const f = formatting ?? noFormatting;
   const state = useSyncExternalStore(f.subscribe, f.getState);
@@ -142,13 +145,14 @@ export function EditorToolbarV2({
     };
     const icon = box('[data-tb="undo"]');
     const sep = box('.v2-edtb__sep');
-    const fixed = box('[data-tb="block"]') + box('[data-tb="insert"]');
+    const aiWidth = box('[data-tb="ai"]');
+    const fixed = box('[data-tb="block"]') + box('[data-tb="insert"]') + aiWidth;
     const gap = parseFloat(getComputedStyle(bar).columnGap) || 0;
     const need = (l: number): number => {
       const groups = TOOLS.map((g) => g.filter((tool) => tool.fold > l)).filter((g) => g.length);
       const icons = 3 + groups.reduce((n, g) => n + g.length, 0);
       const seps = 2 + groups.length;
-      return icons * icon + seps * sep + fixed + gap * (icons + seps + 1);
+      return icons * icon + seps * sep + fixed + gap * (icons + seps + (aiWidth > 0 ? 2 : 1));
     };
     let next = 3;
     for (let l = 0; l <= 3; l += 1)
@@ -401,6 +405,7 @@ export function EditorToolbarV2({
             ))}
           </MenuContent>
         </Menu>
+        {ai}
       </Toolbar>
     </div>
   );

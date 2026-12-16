@@ -8,6 +8,7 @@ import {
   type Platform,
   type PublishField,
   type VariantFieldMarks,
+  type WorkTextField,
   type WorkType,
 } from '@qiu-creator/contracts';
 import { PlatformIcon } from '@qiu-creator/platform-icons';
@@ -25,6 +26,7 @@ import { ChoiceButton, ModelList, modelShort } from '../AiChoices.js';
 import { acknowledgeCost, costAcknowledged } from '../AiImageTab.js';
 import { useAiLibrary } from '../ai-library.js';
 import { AI_BLOCK_LABEL, FAILURE_LABEL, messageOf } from '../ai-session.js';
+import { referenceText } from '../reference-text.js';
 import { formatUsd } from '../ai-settings.js';
 import { formatBytes, t } from '../i18n.js';
 import { Icon } from '../Icon.js';
@@ -45,6 +47,7 @@ import {
   askForField,
   asksFor,
   fillRows,
+  cutsShared,
   isPicked,
   rowKey,
   type FieldHow,
@@ -83,8 +86,10 @@ export interface FillHost {
   /** Saves everything typed, the work's and the platforms'; the work's revision then. Or `NotSaved`. */
   save: () => Promise<string | null>;
   refresh: () => void;
-  /** Writes the work's own description (a 貼圖's 描述 on 小紅書). */
-  writeDescription?: (text: string) => void;
+  /** Writes the work's own title or description. */
+  writeOwn?: (field: WorkTextField, text: string) => void;
+  /** 創作 is in front: the fields are the work's own (and a video's cover), not a platform's. */
+  creating?: { rows: FillRow[]; pickCover?: () => Promise<void> };
   onOpenSettings: () => void;
   onNotice: (text: string) => void;
   /** 適配's panel: ⌥⌘E works only while it is on screen, and 補齊 opens from its toolbar. */
@@ -119,6 +124,8 @@ export interface Fill {
   count: number;
   /** Something is left to do on some platform. */
   any: boolean;
+  /** `any`, without the shared text: shortening that is not offered for all at once. */
+  fixable: boolean;
   press: (
     row: FillRow,
     how: FieldHow,
@@ -130,7 +137,9 @@ export interface Fill {
   stop: () => void;
   resume: () => void;
   undoAll: () => void;
-  undoDescription: () => void;
+  undoOwn: (field: WorkTextField) => void;
+  /** The fields are the work's own (創作). */
+  creating: boolean;
   useOffer: (row: FillRow, candidate: string) => void;
   busy: boolean;
   openSettings: () => void;
@@ -169,6 +178,7 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
   }, [extract, on]);
 
   const rowsOf = (p: Platform): FillRow[] => {
+    if (host?.creating !== undefined) return host.creating.rows;
     const v = host?.valuesOf(p) ?? null;
     return host === null || v === null
       ? []
@@ -182,8 +192,14 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
   const any =
     host?.platforms.some((p) => rowsOf(p).some((r) => r.need !== null && !r.stuck)) ?? false;
 
+  const fixable =
+    host?.platforms.some((p) =>
+      rowsOf(p).some((r) => r.need !== null && !r.stuck && !cutsShared(r)),
+    ) ?? false;
+  const can = host?.checklist === undefined ? any : fixable;
+
   const open = () => {
-    if (off || !any) return;
+    if (off || !can) return;
     if (host.checklist !== undefined) {
       host.checklist.show();
       setWanted(true);
@@ -214,7 +230,11 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
   const tell = useRef(host?.onNotice);
   useEffect(() => {
     latest.current = open;
-    refused.current = running ? t('fill.stillFilling') : off || any ? null : t('fill.planFull');
+    refused.current = running
+      ? t('fill.stillFilling')
+      : off || can
+        ? null
+        : t(any ? 'fill.onlyShared' : 'fill.planFull');
     tell.current = host?.onNotice;
   });
   const place = host?.place;
@@ -293,8 +313,13 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
       });
   };
 
+  const pickCover = host.creating?.pickCover;
   const press: Fill['press'] = (row, how, anchor, label, sourceText) => {
     if (off || pressing.current) return;
+    if (row.field === 'cover' && pickCover !== undefined) {
+      during(pickCover());
+      return;
+    }
     pressing.current = true;
     during(
       (async () => {
@@ -342,7 +367,7 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
         const base = await host.save();
         void extract.fill(
           asks.map((a) =>
-            a.description === undefined || base === null ? a : { ...a, description: { base } },
+            a.own === undefined || base === null ? a : { ...a, own: { ...a.own, base } },
           ),
           { ...service, agreed: true },
         );
@@ -359,9 +384,11 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
         service={run.service}
         rowsOf={rowsOf}
         onClose={close}
-        onGo={(asks, service, also) => {
+        onGo={(asks, service, also, cover) => {
           close();
-          send(asks, service, also);
+          // The frame is picked here, free, from what the analysis already found.
+          if (cover && pickCover !== undefined) during(pickCover());
+          if (asks.length > 0) send(asks, service, also);
         }}
       />
     ) : (
@@ -384,6 +411,7 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
     rowOf: (field) => rows.find((r) => r.field === field) ?? null,
     count,
     any,
+    fixable,
     press,
     open,
     stop: () => {
@@ -412,18 +440,19 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
           .then(report),
       );
     },
-    undoDescription: () => {
+    creating: host.creating !== undefined,
+    undoOwn: (field) => {
       during(
         host
           .save()
-          .then(() => extract.undoDescription())
+          .then(() => extract.undoOwn(field))
           .then(report),
       );
     },
     useOffer: (row, candidate) => {
-      if (row.shared) {
-        host.writeDescription?.(candidate);
-        extract.settleDescription();
+      if (row.own !== null) {
+        host.writeOwn?.(row.own, candidate);
+        extract.settleOwn(row.own);
         return;
       }
       const change =
@@ -482,7 +511,7 @@ function materialText(list: readonly FillMaterial[]): string {
     .join(sep());
 }
 
-function receiver(p: AiProviderStatus): string {
+export function receiver(p: AiProviderStatus): string {
   const company = companyText(p);
   return p.provider === 'new-api' ? company : t('fill.company', { company, name: p.name });
 }
@@ -492,7 +521,7 @@ const modelText = (s: FillService) =>
     ? t('fill.modelDefault')
     : modelShort({ provider: s.provider.provider, model: s.model });
 
-const codeWords = (code: string | null): string => {
+export const codeWords = (code: string | null): string => {
   if (code === 'timeout') return t('fill.timedOut');
   if (code === 'output_truncated') return t('fill.truncated');
   if (code === 'wrong_language') return t('fill.wrongLanguage');
@@ -506,7 +535,13 @@ const HALTS: ReadonlySet<string> = new Set(['quota', 'rate_limited']);
 
 // ---- The windows ---------------------------------------------------------------------------
 
-function ModelButton({ service }: { service: FillService }) {
+function ModelButton({
+  service,
+  task = 'suggestions',
+}: {
+  service: FillService;
+  task?: 'suggestions' | 'rewrite';
+}) {
   const { library, state } = useAiLibrary();
   const label = modelText(service);
   if (library === null) return <span className="fill-model">{label}</span>;
@@ -527,7 +562,7 @@ function ModelButton({ service }: { service: FillService }) {
           current={current}
           last={current}
           onPick={(choice) => {
-            void library.setModel('suggestions', choice);
+            void library.setModel(task, choice);
             close();
           }}
           onOpenServices={null}
@@ -570,10 +605,55 @@ function FirstPopover({
     };
   }, [key, found.key, host.extract, ask, now]);
   const estimate = found.key === key ? found.estimate : null;
-  const loading = found.key !== key;
-  const cost = estimate?.total_max_cost_usd ?? null;
+  return (
+    <ServiceNotice
+      anchor={anchor}
+      label={label}
+      service={now}
+      sends={estimate === null ? '' : materialText(estimate.materials)}
+      cost={estimate?.total_max_cost_usd ?? null}
+      calls={estimate?.max_calls ?? 1}
+      loading={found.key !== key}
+      blind={estimate?.model_no_vision === true}
+      onClose={onClose}
+      onGo={onGo}
+    />
+  );
+}
+
+/**
+ * What goes to a service, who it is and what it costs, beside the button that sends: shown until
+ * its notice was agreed to, once per service, and where the cost cannot be told.
+ */
+export function ServiceNotice({
+  anchor,
+  label,
+  service: now,
+  task = 'suggestions',
+  sends,
+  cost,
+  calls,
+  loading,
+  blind = false,
+  onClose,
+  onGo,
+}: {
+  anchor: HTMLElement;
+  label: string;
+  service: FillService;
+  task?: 'suggestions' | 'rewrite';
+  /** What it reads, in words; empty while not known. */
+  sends: string;
+  cost: number | null;
+  calls: number;
+  loading: boolean;
+  /** The model cannot look at the pictures it would get. */
+  blind?: boolean;
+  onClose: () => void;
+  onGo: (service: FillService) => void;
+}) {
+  const key = costKey(now);
   const name = now.provider.name;
-  const blind = estimate?.model_no_vision === true;
   const title = now.agreed
     ? t('fill.unknownTitle', { model: modelText(now) })
     : t('fill.firstTitle', { service: name });
@@ -593,17 +673,17 @@ function FirstPopover({
       </div>
       <div className="fill-pop__body">
         <dl className="fill-facts">
-          {estimate !== null && estimate.materials.length > 0 && (
+          {sends !== '' && (
             <>
               <dt>{t('fill.firstSends')}</dt>
-              <dd>{materialText(estimate.materials)}</dd>
+              <dd>{sends}</dd>
             </>
           )}
           <dt>{t('fill.firstTo')}</dt>
           <dd>{receiver(now.provider)}</dd>
           <dt>{t('fill.firstCost')}</dt>
           <dd className={cost === null && !loading ? 'num fill-warn' : 'num'}>
-            <CostText loading={loading} cost={cost} calls={estimate?.max_calls ?? 1} />
+            <CostText loading={loading} cost={cost} calls={calls} />
           </dd>
         </dl>
         {blind && (
@@ -617,7 +697,7 @@ function FirstPopover({
         </p>
       </div>
       <div className="fill-pop__foot">
-        <ModelButton service={now} />
+        <ModelButton service={now} task={task} />
         <span className="fill-pop__acts">
           <button type="button" className="ui-btn ui-btn--ghost" onClick={onClose}>
             {t('common.cancel')}
@@ -639,7 +719,7 @@ function FirstPopover({
   );
 }
 
-function CostText({
+export function CostText({
   loading,
   cost,
   calls,
@@ -678,7 +758,12 @@ function PlanPopover({
   service: FillService | null;
   rowsOf: (platform: Platform) => FillRow[];
   onClose: () => void;
-  onGo: (asks: FillAsk[], service: FillService, also?: AiProviderStatus) => void;
+  onGo: (
+    asks: FillAsk[],
+    service: FillService,
+    also: AiProviderStatus | undefined,
+    cover: boolean,
+  ) => void;
 }) {
   const here = rowsOf(host.platform);
   const [all, setAll] = useState(
@@ -735,12 +820,15 @@ function PlanPopover({
   // Without the video looked at, its cover is the person's to choose.
   const hidden = (r: FillRow) => unseen !== null && from === 'title' && r.field === 'cover';
   const chosen = listed.filter((r) => isPicked(r, picks) && !hidden(r));
-  const asks = asksFor(chosen, base, from);
+  const pickOnly = host.creating?.pickCover !== undefined;
+  const cover = pickOnly && chosen.some((r) => r.field === 'cover');
+  const written = pickOnly ? chosen.filter((r) => r.field !== 'cover') : chosen;
+  const asks = asksFor(written, base, from);
 
   const key = JSON.stringify([asks, service === null ? null : costKey(service), saved]);
-  const latest = useRef({ chosen, base, asks, service });
+  const latest = useRef({ chosen: written, base, asks, service });
   useEffect(() => {
-    latest.current = { chosen, base, asks, service };
+    latest.current = { chosen: written, base, asks, service };
   });
   useEffect(() => {
     const now = latest.current;
@@ -811,7 +899,7 @@ function PlanPopover({
     >
       <div className="fill-pop__head">
         <b>{t('fill.planButtonNone')}</b>
-        {only === null && host.platforms.length > 1 && (
+        {only === null && host.creating === undefined && host.platforms.length > 1 && (
           <SegmentedControl
             className="ui-seg ui-seg--sm"
             aria-label={t('fill.planScope')}
@@ -939,7 +1027,7 @@ function PlanPopover({
       <div className="fill-pop__foot">
         <span className="fill-cost" role="status">
           <span className={cost === null && !loading ? 'num fill-warn' : 'num'}>
-            {chosen.length === 0 ? '' : <CostText loading={loading} cost={cost} calls={calls} />}
+            {written.length === 0 ? '' : <CostText loading={loading} cost={cost} calls={calls} />}
           </span>
           {service !== null && <ModelButton service={service} />}
         </span>
@@ -957,7 +1045,7 @@ function PlanPopover({
           onClick={() => {
             if (service === null) return;
             if (cost === null) acknowledgeCost(costKey(service));
-            onGo(asks, service, viaVideo && gemini !== null ? gemini : undefined);
+            onGo(asks, service, viaVideo && gemini !== null ? gemini : undefined, cover);
           }}
         >
           {t(viaVideo ? 'fill.goUpload' : fresh ? 'fill.goAgree' : 'fill.go', {
@@ -1005,6 +1093,7 @@ function planText(r: FillRow, workType: WorkType, pictures: number, stuck: boole
   }
   const limit = r.limit ?? 0;
   if (r.need === 'over') {
+    if (cutsShared(r)) return t('fill.planShortenShared', { count: r.count, limit });
     if (r.mine)
       return t(tags ? 'fill.planMineOverTags' : 'fill.planMineOver', { count: r.count - limit });
     return t(tags ? 'fill.planShortenTags' : 'fill.planShorten', { count: r.count, limit });
@@ -1021,7 +1110,7 @@ function planText(r: FillRow, workType: WorkType, pictures: number, stuck: boole
   if (tags) return t('fill.planTags');
   if (r.field === 'title') return t('fill.planWriteTitle');
   const look = pictures > 0 ? t('fill.planLook', { count: pictures }) : '';
-  if (r.shared) return look + t('fill.planWriteShared');
+  if (r.own !== null) return look + t('fill.planWriteShared');
   return look + t(r.platform === 'wechat_mp' ? 'fill.planWriteLine' : 'fill.planWrite', { limit });
 }
 
@@ -1068,7 +1157,9 @@ function offerOf(run: ExtractState, row: FillRow): RunField | null {
 /** The run's word on one field, whichever kind it is. */
 export function runOf(fill: Fill, row: FillRow) {
   const { run } = fill;
-  return row.shared ? (run.description ?? run.descriptionOffer) : offerOf(run, row);
+  return row.own === null
+    ? offerOf(run, row)
+    : (run.own[row.own] ?? run.ownOffers[row.own] ?? null);
 }
 
 /** Being written now: the field's edge says so. */
@@ -1120,9 +1211,22 @@ export function fieldLive(fill: Fill, row: FillRow): string | null {
   );
 }
 
+/** It lost its lines, pictures or links: not written, to be tried again and not taken as it is. */
+export function refusedAsIs(fill: Fill, row: FillRow): boolean {
+  const r = runOf(fill, row);
+  return (
+    r?.status === 'failed' &&
+    (r.error_code === 'layout_lost' || r.error_code === 'references_changed')
+  );
+}
+
 /** Why this field alone was not written; a stop of the whole run is said above the fields. */
 export function fieldFailed(fill: Fill, row: FillRow): string | null {
   const r = runOf(fill, row);
+  if (!fill.running && refusedAsIs(fill, row))
+    return r !== null && 'references' in r && r.references !== undefined
+      ? t('fill.refsChanged', { changes: referenceText(r.references) })
+      : t('fill.layoutLost');
   return !fill.running &&
     r?.status === 'failed' &&
     r.error_code !== 'over_limit' &&
@@ -1132,9 +1236,15 @@ export function fieldFailed(fill: Fill, row: FillRow): string | null {
     : null;
 }
 
+/** The music's credits did not go into this description: the person adds them. */
+export function creditsLeft(fill: Fill, row: FillRow): boolean {
+  const r = runOf(fill, row);
+  return r?.status === 'written' && 'credits' in r && r.credits === 'left_out';
+}
+
 /** A run of that field alone goes on as it was asked; else the field is asked for again. */
 export function retryField(fill: Fill, row: FillRow, again: () => void): void {
-  if (fill.run.fields.length === 1 && !row.shared) fill.resume();
+  if (fill.run.fields.length === 1 && row.own === null) fill.resume();
   else again();
 }
 
@@ -1186,6 +1296,9 @@ export function FieldAi({
           <Icon name="alert" size={13} />
           {failed}
         </span>
+        {cutsShared(row) && fill.creating && (
+          <span className="fill-mark fill-mark--do">{t('fill.sharedOver')}</span>
+        )}
         <button
           ref={main}
           type="button"
@@ -1198,7 +1311,7 @@ export function FieldAi({
           }}
         >
           <Icon name="retry" size={13} />
-          {t('common.retry')}
+          {t(refusedAsIs(fill, row) ? 'fill.tryAgain' : 'common.retry')}
         </button>
       </>
     );
@@ -1278,7 +1391,13 @@ export function FieldAi({
           )}
         </span>
       )}
+      {cutsShared(row) && fill.creating && (
+        <span className="fill-mark fill-mark--do">{t('fill.sharedOver')}</span>
+      )}
       {mark}
+      {creditsLeft(fill, row) && (
+        <span className="fill-mark fill-mark--do">{t('fill.creditsLeft')}</span>
+      )}
       {r?.status === 'written' && r.over_target === true && (
         <span className="fill-mark">
           {t(
@@ -1349,6 +1468,8 @@ export function FieldOffer({ fill, field }: { fill: Fill; field: PublishField })
 // ---- Above the fields ----------------------------------------------------------------------
 
 interface Item {
+  /** One of the work's own fields; its description is 小紅書's in 適配. */
+  own: WorkTextField | null;
   platform: Platform;
   field: PublishField;
   status: string;
@@ -1356,22 +1477,17 @@ interface Item {
   reason: string | null;
 }
 
-/** Everything the run is about, the work's description as 小紅書's. */
+/** Everything the run is about: the work's own fields, then the platforms'. */
 function itemsOf(run: ExtractState): Item[] {
-  const d = run.description;
   return [
-    ...(d === null
-      ? []
-      : [
-          {
-            platform: 'xiaohongshu' as const,
-            field: 'summary' as const,
-            status: d.status,
-            error_code: d.error_code,
-            reason: d.reason,
-          },
-        ]),
-    ...run.fields,
+    ...(['title', 'description'] as const).flatMap((own): Item[] => {
+      const r = run.own[own];
+      if (r === undefined) return [];
+      const { status, error_code, reason } = r;
+      const field = own === 'title' ? 'title' : 'summary';
+      return [{ own, platform: 'xiaohongshu', field, status, error_code, reason }];
+    }),
+    ...run.fields.map((f) => ({ ...f, own: null })),
   ];
 }
 
@@ -1380,9 +1496,27 @@ export function isFilling(run: ExtractState | undefined, platform: Platform): bo
   return (
     run?.phase === 'running' &&
     itemsOf(run).some(
-      (f) => f.platform === platform && (f.status === 'pending' || f.status === 'running'),
+      (f) =>
+        f.own !== 'title' &&
+        f.platform === platform &&
+        (f.status === 'pending' || f.status === 'running'),
     )
   );
+}
+
+/** How far a fill of the platforms is, in a few words; null when none of theirs is under way. */
+export function fillProgress(run: ExtractState): string | null {
+  if (run.phase !== 'running' || run.fields.length === 0) return null;
+  const items = itemsOf(run);
+  const at = items.findIndex((i) => i.status === 'running' || i.status === 'pending');
+  const one = items[Math.max(0, at)];
+  if (one === undefined) return null;
+  const over = items.filter((i) => i.status !== 'pending' && i.status !== 'running').length;
+  return t('create.modeFilling', {
+    platform: one.own === null ? platformName(one.platform) : t('fill.ownWork'),
+    at: Math.min(over + 1, items.length),
+    total: items.length,
+  });
 }
 
 /** Where the run is, or what it came to; null when there is nothing to say of it. */
@@ -1393,17 +1527,16 @@ export function fillLine(
   const { run, platform } = fill;
   const items = itemsOf(run);
   if (items.length === 0 || run.phase === 'idle') return null;
-  const platforms = [...new Set(items.map((i) => i.platform))];
+  // The work's own fields are 創作's; in 適配 its description is 小紅書's, and its title is named.
+  type Group = Platform | 'work';
+  const groupOf = (i: Item): Group =>
+    i.own === 'title' || (i.own !== null && fill.creating) ? 'work' : i.platform;
+  const here: Group = fill.creating ? 'work' : platform;
+  const groupName = (g: Group) => (g === 'work' ? t('fill.ownWork') : platformName(g));
+  const prefix = (g: Group) => (g === here ? '' : t('fill.onPlatform', { platform: groupName(g) }));
+  const groups = [...new Set(items.map(groupOf))];
   const named = (list: readonly Item[]) =>
-    list
-      .map(
-        (i) =>
-          (i.platform === platform
-            ? ''
-            : t('fill.onPlatform', { platform: platformName(i.platform) })) +
-          fieldName(i.field, i.platform),
-      )
-      .join(sep());
+    list.map((i) => prefix(groupOf(i)) + fieldName(i.field, i.platform)).join(sep());
   if (run.phase === 'running') {
     const total = items.length;
     if (run.analysing) return { text: t('fill.lineVideo'), running: true, undo: false, ok: false };
@@ -1411,13 +1544,10 @@ export function fillLine(
     const one = writing[0];
     if (one === undefined)
       return { text: t('fill.lineWaiting', { total }), running: true, undo: false, ok: false };
-    const same = writing.filter((i) => i.platform === one.platform);
+    const same = writing.filter((i) => groupOf(i) === groupOf(one));
     return {
       text: t('fill.lineWriting', {
-        platform:
-          one.platform === platform
-            ? ''
-            : t('fill.onPlatform', { platform: platformName(one.platform) }),
+        platform: prefix(groupOf(one)),
         fields: same.map((i) => fieldName(i.field, i.platform)).join(sep()),
         done: items.filter((i) => i.status !== 'pending' && i.status !== 'running').length,
         total,
@@ -1429,10 +1559,7 @@ export function fillLine(
   }
   // A field taken back, or changed by hand since, is no longer the AI's.
   const written = items.filter(
-    (i) =>
-      i.status === 'written' &&
-      ((i.platform === 'xiaohongshu' && i.field === 'summary') ||
-        marksOf(i.platform)[i.field] === 'ai'),
+    (i) => i.status === 'written' && (i.own !== null || marksOf(i.platform)[i.field] === 'ai'),
   );
   const failed = items.filter(
     (i) => i.status === 'failed' && i.error_code !== 'over_limit' && !HALTS.has(i.error_code ?? ''),
@@ -1440,18 +1567,18 @@ export function fillLine(
   const kept = items.filter((i) => i.status === 'skipped' && i.error_code !== 'source_changed');
   const same = items.filter((i) => i.status === 'unchanged' && i.reason === 'same');
   const count = written.length;
-  const list = platforms
-    .map((p) => ({ p, n: written.filter((i) => i.platform === p).length }))
+  const list = groups
+    .map((p) => ({ p, n: written.filter((i) => groupOf(i) === p).length }))
     .filter((x) => x.n > 0);
   const text = [
     run.phase === 'cancelled' ? t('fill.lineStopped') : '',
     count === 0
       ? ''
-      : list.length === 1 && list[0]?.p === platform
+      : list.length === 1 && list[0]?.p === here
         ? t('fill.lineDone', { count })
         : t('fill.lineDoneOn', {
             list: list
-              .map((x) => t('fill.lineDoneItem', { platform: platformName(x.p), count: x.n }))
+              .map((x) => t('fill.lineDoneItem', { platform: groupName(x.p), count: x.n }))
               .join(sep()),
           }),
     failed.length === 0 ? '' : t('fill.lineFailed', { fields: named(failed) }),

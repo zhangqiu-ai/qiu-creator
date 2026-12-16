@@ -49,6 +49,7 @@ import { LanguageModelChip } from './AiChoices.js';
 import { RewriteCards } from './AiRewriteV2.js';
 import { BlockNotice, useStore } from './ai-parts.js';
 import { FAILURE_LABEL } from './ai-session.js';
+import { referenceText } from './reference-text.js';
 import { currentModel, useAiLibrary } from './ai-library.js';
 import { CHAR_DIFF_MAX, charDiff, graphemes } from './char-diff.js';
 import { ChatMemory, Sources } from './memory/ChatMemory.js';
@@ -521,6 +522,10 @@ export function YejianPanel(props: YejianPanelProps) {
     }
   }, [focusedFieldSeq]);
 
+  // 貼圖 and 視頻 have a title and a description, not a text.
+  const bodyFull = t(
+    about !== 'article' && stage === 'create' ? 'create.ownTarget' : 'yejian.bodyFull',
+  );
   const autoShown = (): Shown => {
     if (stage === 'adapt' || stage === 'publish') {
       const f: ConversationVariantField =
@@ -541,7 +546,7 @@ export function YejianPanel(props: YejianPanelProps) {
     if (range === null)
       return {
         target: { kind: 'body', scope: 'full' },
-        label: t('yejian.bodyFull'),
+        label: bodyFull,
         count: bodyWords,
         platform: null,
       };
@@ -559,7 +564,7 @@ export function YejianPanel(props: YejianPanelProps) {
       : choice.kind === 'full'
         ? {
             target: { kind: 'body', scope: 'full' },
-            label: t('yejian.bodyFull'),
+            label: bodyFull,
             count: bodyWords,
             platform: null,
           }
@@ -871,7 +876,9 @@ export function YejianPanel(props: YejianPanelProps) {
 
   const locate = (m: ConversationMessage) => {
     const r = m.result;
-    if (r?.kind === 'body') onLocate(r.range);
+    // A 貼圖's or 視頻's description is written as a whole, and its box counts from its own start.
+    if (r?.kind === 'body')
+      onLocate(about === 'article' ? r.range : { start: 0, end: bodyMarkdown.length });
     else if (r?.kind === 'variant') onLocateField(r.platform, r.field);
     else if (r?.kind === 'extract') onLocateField(r.platform, 'title');
     else if (m.target.kind === 'body')
@@ -1028,7 +1035,11 @@ export function YejianPanel(props: YejianPanelProps) {
           </span>
         </div>
         <p className="yj-card__note">
-          {m.target.kind === 'variant' ? t('yejian.candWhyVariant') : t('yejian.candWhyBody')}
+          {c.references !== undefined
+            ? t('ai.refsChanged', { changes: referenceText(c.references) })
+            : m.target.kind === 'variant'
+              ? t('yejian.candWhyVariant')
+              : t('yejian.candWhyBody')}
         </p>
         <div className="yj-cand__text">{c.candidate}</div>
         <div className="yj-card__acts">

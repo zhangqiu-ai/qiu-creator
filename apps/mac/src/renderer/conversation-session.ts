@@ -15,13 +15,14 @@ import type {
   Revision,
   WorkTextFieldResult,
 } from '@qiu-creator/contracts';
-import { bodyStart } from '@qiu-creator/domain/front-matter';
+import { bodyStart, parseWorkSource } from '@qiu-creator/domain';
 import { newChatOptions, type ChatOptions } from './memory/chat-options.js';
 import { interfaceLanguage } from './ai-library.js';
 import { blockOf, messageOf, nextWriteSeq, type AiBlock, type AiProviders } from './ai-session.js';
 import { t } from './i18n.js';
 import type { RevealSignal, RevealSource } from './RevealLayer.js';
 import type { WorkSession } from './work-session.js';
+import { ownTextOf } from './work-text.js';
 
 /*
  * 頁間 (QC-209, PT-20261205-001): the work's conversation as the right panel
@@ -97,10 +98,6 @@ export interface FilledField {
   field: PublishField;
   text: string;
 }
-
-/** A 貼圖's or 視頻's description: the text under its front matter. */
-const withoutFrontMatter = (md: string): string =>
-  md.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '').trim();
 
 export class ConversationSession implements RevealSource {
   private state: ConversationState = {
@@ -335,13 +332,18 @@ export class ConversationSession implements RevealSource {
     const written = now.draft.markdown;
     const seq = nextWriteSeq();
     this.lastWrite = { messageId: id, seq, written };
-    const original = sent === undefined ? '' : sent.base.slice(sent.range.start, sent.range.end);
+    // A 貼圖's or 視頻's draft is its description alone, the whole of which was written.
+    const typed = now.media !== null;
+    const full =
+      sent !== undefined && sent.range.start === 0 && sent.range.end === sent.base.length;
+    const from = full && !typed ? result.range.start : (sent?.range.start ?? 0);
+    const original = sent === undefined ? '' : sent.base.slice(from, sent.range.end);
     this.signal({
       kind: 'written',
       seq,
       original,
       written,
-      range: result.range,
+      range: typed ? { start: 0, end: written.length } : result.range,
       current: () => this.lastWrite?.seq === seq,
     });
   }
@@ -539,13 +541,12 @@ export class ConversationSession implements RevealSource {
     if (r == null || r.kind === 'extract') return null;
     try {
       if (r.kind === 'body') {
-        const sent = this.sent.get(msg.id);
-        const base =
-          sent?.base ?? (await this.client.works.revision(this.workId, r.before_revision)).markdown;
+        // Ranges are the file's; what was sent may be a description alone.
+        const base = (await this.client.works.revision(this.workId, r.before_revision)).markdown;
         const range =
           msg.target.kind === 'body' && msg.target.scope !== 'full'
             ? msg.target.range
-            : { start: 0, end: base.length };
+            : { start: r.range.start, end: base.length };
         const after = (await this.client.works.revision(this.workId, r.revision_id)).markdown;
         return {
           before: base.slice(range.start, range.end),
@@ -593,8 +594,7 @@ export class ConversationSession implements RevealSource {
       const field = f.field === 'title' ? 'title' : 'summary';
       try {
         const rev = await this.client.works.revision(this.workId, f.revision_id);
-        const text = f.field === 'title' ? rev.title : withoutFrontMatter(rev.markdown);
-        return [{ platform: null, field, text }];
+        return [{ platform: null, field, text: ownTextOf(rev, f.field) }];
       } catch {
         return [{ platform: null, field, text: '' }];
       }
@@ -642,11 +642,14 @@ export class ConversationSession implements RevealSource {
     }
     const current = w.draft.markdown;
     let next: string;
-    // The candidate is the text: pictures, cover and tags in the front matter stay.
     if (target.scope === 'full') {
-      const start = bodyStart(current);
-      const [gap = ''] = /^\s*/.exec(current.slice(start)) ?? [];
-      next = start === 0 ? candidate : `${current.slice(0, start)}${gap}${candidate.trim()}\n`;
+      // 全文 is the text after the front matter, which stays as it is now.
+      const front = w.media === null ? current.slice(0, bodyStart(current)) : '';
+      const own = (front !== '' || w.media !== null) && parseWorkSource(candidate).frontMatter;
+      const text =
+        own === false || own === null ? candidate : candidate.slice(bodyStart(candidate));
+      const lead = /^\s*/.exec(current.slice(front.length))?.[0] ?? '';
+      next = front === '' ? text : `${front}${lead}${text.trim()}\n`;
     } else {
       const base = await this.baseOf(msg);
       if (base === null) {

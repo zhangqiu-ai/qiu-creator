@@ -394,7 +394,7 @@ export function BodyScreen({ model, actions }: { model: PhoneModel; actions: Pho
   const goTitle = () => {
     actions.goEdit('title');
   };
-  const hint = (
+  const hint = model.ownText ? null : (
     <SourceHint
       onClick={() => {
         const at = model.current === null ? undefined : model.body.blocks[model.current];

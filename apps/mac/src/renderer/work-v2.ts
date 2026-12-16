@@ -1,4 +1,10 @@
-import type { Platform, PublishChecklist, PublishField, WorkStatus } from '@qiu-creator/contracts';
+import type {
+  Platform,
+  PublishChecklist,
+  PublishField,
+  WorkStatus,
+  WorkTextField,
+} from '@qiu-creator/contracts';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { PrefStorage } from './sidebar-prefs.js';
 import type { SaveStatus } from './work-session.js';
@@ -57,6 +63,12 @@ export interface AdaptAi {
   undo: (field: 'title' | 'summary') => void;
 }
 
+/** A fill of the platforms under way while 創作 is in front (QC-268): the mode bar says so. */
+export interface Filling {
+  text: string;
+  stop: () => void;
+}
+
 /** What the status bar can ask of a work's editor (QC-161 M3); not state, never emitted. */
 export interface EditorCommands {
   setView?: (view: 'visual' | 'source') => void;
@@ -105,6 +117,8 @@ export class WorkFrameStore {
   private checklists = new Map<string, Map<Platform, PublishChecklist>>();
   private commands = new Map<string, EditorCommands>();
   private extracts = new Map<string, number>();
+  private fillings = new Map<string, Filling>();
+  private readonly ownEdits = new Map<string, (field: WorkTextField) => void>();
   private seq = 0;
   private readonly listeners = new Set<() => void>();
   private version = 0;
@@ -206,6 +220,27 @@ export class WorkFrameStore {
       if (!this.adaptAis.delete(workId)) return;
     } else this.adaptAis.set(workId, value);
     this.emit();
+  }
+
+  filling(workId: string): Filling | null {
+    return this.fillings.get(workId) ?? null;
+  }
+
+  setFilling(workId: string, value: Filling | null): void {
+    if ((this.fillings.get(workId)?.text ?? null) === (value?.text ?? null)) return;
+    if (value === null) this.fillings.delete(workId);
+    else this.fillings.set(workId, value);
+    this.emit();
+  }
+
+  /** The person typed in the work's own title or description in 創作: what AI wrote is theirs now. */
+  ownEdited(workId: string, field: WorkTextField): void {
+    this.ownEdits.get(workId)?.(field);
+  }
+
+  setOwnEdited(workId: string, listener: ((field: WorkTextField) => void) | null): void {
+    if (listener === null) this.ownEdits.delete(workId);
+    else this.ownEdits.set(workId, listener);
   }
 
   /** The platform 適配 shows (QC-161 M4: the status bar names it first). */
@@ -323,6 +358,8 @@ export class WorkFrameStore {
   forget(workId: string): void {
     this.commands.delete(workId);
     this.adaptAis.delete(workId);
+    this.fillings.delete(workId);
+    this.ownEdits.delete(workId);
     this.extracts.delete(workId);
     this.reports.delete(workId);
     this.platforms.delete(workId);

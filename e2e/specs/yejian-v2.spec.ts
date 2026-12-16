@@ -162,6 +162,27 @@ test('頁間：送出後那段又被改過（409），改寫留成候選卡，�
   await expect(cand).toContainText('已套用到目前版本');
 });
 
+test('頁間：改寫弄丟連結時留成候選，說少了哪個、原稿沒有變動，仍可自己套用（QC-268）', async ({
+  desktop,
+}) => {
+  const { page, upstream } = desktop;
+  const { c, work, server } = await open(desktop);
+  const linked = BODY.replace('移进大盆', '移进大盆，见 https://example.com/pot');
+  await c.works.patch(work.id, { base_revision: work.current_revision_id, markdown: linked });
+  await expect(content(page)).toContainText('example.com/pot');
+  await content(page).getByText('三月中旬播种').click();
+  const lost = streamed('anthropic', { chunks: ['三月中旬播种，一周发芽。'] });
+  upstream.script('anthropic', lost, lost);
+  await panel(page).locator('.yj-qa').getByRole('button', { name: '/縮寫' }).click();
+  const cand = panel(page).locator('.yj-cand');
+  await expect(cand).toContainText('少了連結：https://example.com/pot');
+  await expect(cand).toContainText('原稿沒有變動');
+  await expect(cand).not.toContainText('又改過');
+  expect(await server()).toBe(linked);
+  await cand.getByRole('button', { name: '套用到目前版本' }).click();
+  await expect.poll(server).toBe(`${P1}\n\n三月中旬播种，一周发芽。\n`);
+});
+
 test('頁間：目標選「小紅書 · 標題」後切換平台不變，送出寫進小紅書標題，結果卡帶平台圖示（QC-209）', async ({
   desktop,
 }) => {
