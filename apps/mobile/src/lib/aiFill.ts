@@ -314,14 +314,19 @@ export class FillGuard {
 }
 
 /**
- * What a probe of the estimate route says about the Mac: no error means the
- * route is there; 404 means an old Mac; another API answer means the route
- * exists; no answer at all (offline) proves nothing yet.
+ * What a probe of the estimate route says about the Mac. No error: the route
+ * is there. The server's own "route not found" answer: an old Mac. A 404 for
+ * the work (deleted meanwhile) proves nothing about the Mac, nor does no answer
+ * at all (offline); any other API answer means the route exists.
  */
 export function supportFromProbe(
-  outcome: { ok: true } | { ok: false; status: number | null },
+  outcome: { ok: true } | { ok: false; status: number | null; message?: string | undefined },
 ): 'yes' | 'no' | 'unknown' {
   if (outcome.ok) return 'yes';
   if (outcome.status === null) return 'unknown';
-  return outcome.status === 404 ? 'no' : 'yes';
+  if (outcome.status === 404) return outcome.message === ROUTE_NOT_FOUND ? 'no' : 'unknown';
+  return 'yes';
 }
+
+/** The message the Mac's router answers an unknown route with. */
+export const ROUTE_NOT_FOUND = 'route not found';

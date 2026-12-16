@@ -66,7 +66,7 @@ export function useAdaptAi(input: AdaptAiInput) {
   } = input;
 
   // AI filling of the adapted fields (QC-274)
-  const aiSetup = useAiFillSetup(client, active, workId);
+  const aiSetup = useAiFillSetup(client, active, workId, online);
   const reloadVariants = useCallback(() => {
     void client.variants.list(workId).then((res) => {
       setVariants(res.items);

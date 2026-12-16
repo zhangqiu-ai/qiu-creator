@@ -135,7 +135,15 @@ void test('the guard never sends one field twice and keeps the key across a lost
 
 void test('an old Mac is told apart from a lost connection', () => {
   assert.equal(supportFromProbe({ ok: true }), 'yes');
-  assert.equal(supportFromProbe({ ok: false, status: 404 }), 'no');
+  assert.equal(supportFromProbe({ ok: false, status: 404, message: 'route not found' }), 'no');
   assert.equal(supportFromProbe({ ok: false, status: 409 }), 'yes');
   assert.equal(supportFromProbe({ ok: false, status: null }), 'unknown');
+});
+
+void test('a missing work is not an old Mac, and a probe that says unknown can be asked again', () => {
+  assert.equal(supportFromProbe({ ok: false, status: 404, message: 'work not found' }), 'unknown');
+  assert.equal(supportFromProbe({ ok: false, status: 404 }), 'unknown');
+  // An old answer never sticks: each probe stands alone (the hook asks again on
+  // open, reconnect and foreground), so a Mac updated meanwhile reads 'yes'.
+  assert.equal(supportFromProbe({ ok: true }), 'yes');
 });

@@ -1,6 +1,7 @@
 import { ApiError, type CreatorHubClient } from '@qiu-creator/api-client';
 import type { AiModelChoice, AiOutputLanguage, AiProviderStatus } from '@qiu-creator/contracts';
 import { supportFromProbe } from './aiFill.ts';
+import { AppState } from 'react-native';
 import { useCallback, useEffect, useState } from 'react';
 
 /**
@@ -31,6 +32,7 @@ export function useAiFillSetup(
   client: CreatorHubClient,
   enabled: boolean,
   workIdForProbe: string,
+  online: boolean,
 ): AiFillSetup {
   const [loaded, setLoaded] = useState(false);
   const [choice, setChoice] = useState<AiModelChoice | null>(null);
@@ -69,7 +71,11 @@ export function useAiFillSetup(
           setSupport(supportFromProbe({ ok: true }));
         } catch (err) {
           setSupport(
-            supportFromProbe({ ok: false, status: err instanceof ApiError ? err.status : null }),
+            supportFromProbe({
+              ok: false,
+              status: err instanceof ApiError ? err.status : null,
+              message: err instanceof ApiError ? err.body?.error.message : undefined,
+            }),
           );
         }
       }
@@ -82,8 +88,19 @@ export function useAiFillSetup(
     }
   }, [client, workIdForProbe]);
 
+  // Asked again whenever the screen opens, the connection comes back or the app
+  // returns to the foreground, so a Mac updated meanwhile is noticed.
   useEffect(() => {
-    if (enabled) void reload();
+    if (enabled && online) void reload();
+  }, [enabled, online, reload]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && enabled) void reload();
+    });
+    return () => {
+      sub.remove();
+    };
   }, [enabled, reload]);
 
   const agree = useCallback(async (): Promise<boolean> => {
