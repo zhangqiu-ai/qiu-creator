@@ -74,6 +74,7 @@ test('QC-268 capture 創作, 適配, 發布 for the AI prototype', async ({ desk
   await open(VIDEO_TITLE);
   await expect(pane(page).locator('main.vw video.vw__video')).toBeVisible();
   await showSideTab(page, 'AI');
+  await expect(pane(page).locator('.vw__strip img')).toHaveCount(8, { timeout: 30_000 });
   await capture('create-video-new');
   const ai = pane(page).locator('section.side').getByRole('complementary', { name: 'AI 理解' });
   await ai.getByRole('button', { name: '分析視頻' }).click();
@@ -89,6 +90,7 @@ test('QC-268 capture 創作, 適配, 發布 for the AI prototype', async ({ desk
   await showStage(page, 'adapt');
   await platform(/視頻號/);
   await showSideTab(page, 'AI');
+  await expect(pane(page).locator('.pd-strip img')).toHaveCount(8, { timeout: 30_000 });
   await capture('adapt-video');
   await showStage(page, 'publish');
   await platform(/視頻號/);

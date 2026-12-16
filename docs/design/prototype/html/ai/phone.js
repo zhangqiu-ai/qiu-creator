@@ -209,7 +209,7 @@ function acts(p, f) {
 function field(p, f) {
   const l = f === 'cover' ? null : LIMIT[p][f];
   const now = RUN?.items?.[RUN.at];
-  const live = now && now.p === p && now.f === f ? RUN.part : null;
+  const live = now && now.p === p && now.f === f && f !== 'tags' && f !== 'cover' ? RUN.part : null;
   const v = live ?? D[p][f].v;
   const count =
     f === 'cover'
