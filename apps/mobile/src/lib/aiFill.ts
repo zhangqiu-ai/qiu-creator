@@ -195,6 +195,44 @@ export function buildDescriptionRequest(input: {
   };
 }
 
+/**
+ * 「AI 補齊 N 項」 on the create page of a picture or video work: the work's own title and
+ * description, only the empty ones. A video is looked at only when the user agreed to its
+ * upload this time (`analyze`); that agreement is never kept for the next run.
+ */
+export function buildWorkFillRequest(input: {
+  platform: Platform;
+  workRevision: string;
+  fields: readonly ('title' | 'description')[];
+  provider: AiProvider;
+  model?: string | undefined;
+  language?: ExtractPublishDataRequest['language'];
+  analyze?: boolean | undefined;
+}): ExtractPublishDataRequest {
+  return {
+    platform: input.platform,
+    targets: [],
+    work_fields: [...input.fields],
+    base_revision: input.workRevision,
+    only_empty: true,
+    provider: input.provider,
+    ...(input.model !== undefined ? { model: input.model } : {}),
+    ...(input.language !== undefined ? { language: input.language } : {}),
+    ...(input.analyze === true ? { analyze_video: { upload_confirmed: true as const } } : {}),
+  };
+}
+
+/** Which of the work's own text fields are still empty, for 「AI 補齊 N 項」. */
+export function emptyWorkFields(input: {
+  title: string;
+  description: string;
+}): ('title' | 'description')[] {
+  const out: ('title' | 'description')[] = [];
+  if (input.title.trim() === '') out.push('title');
+  if (input.description.trim() === '') out.push('description');
+  return out;
+}
+
 /** The request for 「AI 補齊」 over several platforms: only what is missing, nothing the user wrote. */
 export function buildFillAllRequest(input: {
   targets: readonly { platform: Platform; fields: readonly PublishField[] }[];
@@ -311,6 +349,7 @@ export type RunErrorKey =
   | 'budget'
   | 'timeout'
   | 'busy'
+  | 'source_gone'
   | 'bad_key'
   | 'blocked'
   | 'offline'
@@ -341,6 +380,9 @@ export function runErrorKey(code: string | null, offline: boolean): RunErrorKey 
       return 'busy';
     case 'content_blocked':
       return 'blocked';
+    case 'source_unavailable':
+    case 'file_processing_failed':
+      return 'source_gone';
     case 'ai_budget_exceeded':
     case 'budget_exceeded':
       return 'budget';

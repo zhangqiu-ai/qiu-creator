@@ -1,5 +1,11 @@
 import { ApiError, rewriteOf, type CreatorHubClient } from '@qiu-creator/api-client';
-import type { AiJobRecord, Platform, RewriteRequest, WorkDetail } from '@qiu-creator/contracts';
+import type {
+  AiJobRecord,
+  ExtractPublishDataRequest,
+  Platform,
+  RewriteRequest,
+  WorkDetail,
+} from '@qiu-creator/contracts';
 import { AppState } from 'react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { af, runErrorTextOf } from '../i18n/aiFill';
@@ -8,6 +14,7 @@ import {
   buildDocRequest,
   buildDraftRequest,
   buildTitleRequest,
+  buildWorkFillRequest,
   canUndoWorkWrite,
   FillGuard,
   requestFingerprint,
@@ -74,6 +81,17 @@ export type DocPhase =
   | { kind: 'idle' }
   | { kind: 'running'; action: DocAction | 'draft' }
   | { kind: 'failed'; error: string; retry: (() => void) | null };
+
+/** The yes still needed before a video is uploaded for analysis: what, how big, what it costs. */
+export interface VideoAsk {
+  fields: readonly ('title' | 'description')[];
+  platform: Platform;
+  sizeBytes: number;
+  seconds: number;
+  /** Null: the price is not known. */
+  costUsd: number | null;
+  provider: string;
+}
 
 /** A finished rewrite waiting for the user's word instead of being written. */
 export interface PendingApply {
@@ -551,6 +569,44 @@ export function useCreateAi(input: CreateAiInput) {
   const [undone, setUndone] = useState<Record<string, true>>({});
   const workSlot = (field: 'title' | 'description') => aiFill.slots[slotOf('work', field)];
   const workUndone = (field: 'title' | 'description'): boolean => undone[field] === true;
+  const [videoAsk, setVideoAsk] = useState<VideoAsk | null>(null);
+  /**
+   * Send a run for the work's own fields. A work with nothing to write from is asked about
+   * first: a video that was never analysed needs the user's yes to the upload and its cost
+   * (every time); otherwise they are told what to add.
+   */
+  const submitWork = useCallback(
+    async (
+      request: ExtractPublishDataRequest,
+      slots: readonly string[],
+      ask: { fields: readonly ('title' | 'description')[]; platform: Platform },
+    ): Promise<void> => {
+      if (request.analyze_video === undefined) {
+        try {
+          const est = await client.ai.estimateExtract(workId, request);
+          const none = est.no_material;
+          if (none !== null) {
+            if (none.next === 'analyze_video' && est.analysis !== null) {
+              setVideoAsk({
+                ...ask,
+                sizeBytes: est.analysis.size_bytes,
+                seconds: Math.round(est.analysis.duration_seconds),
+                costUsd: est.analysis.estimate.max_cost_usd ?? null,
+                provider: request.provider,
+              });
+            } else {
+              setError(runErrorTextOf('no_material'));
+            }
+            return;
+          }
+        } catch {
+          // The estimate is only a pre-check: the run itself answers with its own error.
+        }
+      }
+      await aiFill.submit([{ request, slots: [...slots] }]);
+    },
+    [client, workId, aiFill, setError],
+  );
   const runWorkField = useCallback(
     (field: 'title' | 'description', platform: Platform, hasText: boolean) => {
       if (model === null) return;
@@ -585,12 +641,60 @@ export function useCreateAi(input: CreateAiInput) {
                   model: model.model,
                   language: aiSetup.language,
                 });
-          await aiFill.submit([{ request, slots: [slotOf('work', field)] }]);
+          await submitWork(request, [slotOf('work', field)], { fields: [field], platform });
         })();
       });
     },
-    [model, withConsent, flushWork, setError, aiFill, aiSetup.language],
+    [model, withConsent, flushWork, setError, submitWork, aiSetup.language],
   );
+
+  /** 「AI 補齊 N 項」: the work's empty title and description in one run. */
+  const fillWork = useCallback(
+    (fields: readonly ('title' | 'description')[], platform: Platform, analyze = false) => {
+      if (model === null || fields.length === 0) return;
+      hapticSelection();
+      setUndone((prev) => {
+        const kept: Record<string, true> = {};
+        for (const [k, v] of Object.entries(prev)) if (!fields.includes(k as 'title')) kept[k] = v;
+        return kept;
+      });
+      withConsent(() => {
+        void (async () => {
+          const flushed = await flushWork();
+          if (flushed === null) {
+            setError(af('saveFirstFailed'));
+            return;
+          }
+          const request = buildWorkFillRequest({
+            platform,
+            workRevision: flushed.revision,
+            fields,
+            provider: model.provider,
+            model: model.model,
+            language: aiSetup.language,
+            analyze,
+          });
+          await submitWork(
+            request,
+            fields.map((f) => slotOf('work', f)),
+            { fields, platform },
+          );
+        })();
+      });
+    },
+    [model, withConsent, flushWork, setError, submitWork, aiSetup.language],
+  );
+
+  /** The video is looked at only after a yes to its upload, asked again for every run. */
+  const confirmVideo = useCallback(() => {
+    const ask = videoAsk;
+    setVideoAsk(null);
+    if (ask === null) return;
+    fillWork(ask.fields, ask.platform, true);
+  }, [videoAsk, fillWork]);
+  const cancelVideo = useCallback(() => {
+    setVideoAsk(null);
+  }, []);
   const undoWorkField = useCallback(
     (field: 'title' | 'description') => {
       const slot = aiFill.slots[slotOf('work', field)];
@@ -638,6 +742,10 @@ export function useCreateAi(input: CreateAiInput) {
     rewrite,
     undo,
     runWorkField,
+    fillWork,
+    videoAsk,
+    confirmVideo,
+    cancelVideo,
     undoWorkField,
     workSlot,
     workUndone,

@@ -7,11 +7,14 @@ import {
   buildDraftRequest,
   buildPlanBatches,
   buildTitleRequest,
+  buildWorkFillRequest,
   canUndoWorkWrite,
+  emptyWorkFields,
   FillGuard,
   fixBarFor,
   hasCoverSource,
   requestFingerprint,
+  runErrorKey,
   slotStatesFromJob,
   slotsFromTask,
   writtenChars,
@@ -394,4 +397,25 @@ void test('a stopped job keeps what it wrote and drops the slots it never reache
   const none = slotStatesFromJob(job('n', { status: 'cancelled' }), names);
   assert.deepEqual(none.dropped, names);
   assert.deepEqual(none.next, {});
+});
+
+// 「AI 補齊 N 項」 on a picture or video work's create page
+void test('the create page fills only the empty own fields, and asks to upload a video only when told yes', () => {
+  assert.deepEqual(emptyWorkFields({ title: '阳台收成', description: '  ' }), ['description']);
+  assert.deepEqual(emptyWorkFields({ title: '', description: '' }), ['title', 'description']);
+  assert.deepEqual(emptyWorkFields({ title: 'a', description: 'b' }), []);
+  const base = {
+    platform: 'douyin' as const,
+    workRevision: 'r1',
+    fields: ['description' as const],
+    provider: 'openai' as const,
+  };
+  const plain = buildWorkFillRequest(base);
+  assert.equal(plain.only_empty, true);
+  assert.deepEqual(plain.work_fields, ['description']);
+  assert.equal(plain.analyze_video, undefined);
+  assert.deepEqual(buildWorkFillRequest({ ...base, analyze: true }).analyze_video, {
+    upload_confirmed: true,
+  });
+  assert.equal(runErrorKey('source_unavailable', false), 'source_gone');
 });
