@@ -1,3 +1,9 @@
+## QC-273: 快捷鍵會改到背景分頁的作品
+
+**Priority:** P0 | **Assignee:** qc-frontend | **Tags:** frontend, bug
+
+兩篇作品都停在適配時，按一次 AI 快捷鍵會連背景那篇一起改寫；背景分頁也會開出看不見的同意視窗，鎖住快捷鍵。真實模型實測發現。
+
 ## QC-272: 首頁推薦卡片快速滑動時錯亂
 
 **Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** frontend, mobile
@@ -27,6 +33,8 @@ AI 真實實操用。對原件只讀；副本切斷推播、外出連線、發�
 **Priority:** P0 | **Assignee:** qc-prototype → qc-frontend | **Tags:** prototype, frontend, mobile
 
 每個欄位旁直接有 AI 按鈕、一鍵補齊、發布檢查就地修正。原型經使用者看過後實作。
+
+Mac 適配頁原型已核准（PT-20261216-001），qc-frontend 施工中；創作、發布與手機版原型製作中。
 
 ## QC-033: Mac 生產可用實機驗收
 

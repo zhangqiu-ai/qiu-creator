@@ -23,6 +23,9 @@ import {
   withDefaultWechatMasterCrops,
   costUsd,
   CreateAiJobRequestSchema,
+  SendConversationMessageRequestSchema,
+  ExtractPublishDataResultSchema,
+  ExtractPublishDataRequestSchema,
   estimateTokens,
   SetAiKeyRequestSchema,
   classifyModelKind,
@@ -320,5 +323,133 @@ describe('WeChat 3.35:1 dual-window master cover contracts', () => {
       'wechat_mp',
     );
     expect(adapted.value).toEqual({ asset_id: assetId, ...generated });
+  });
+});
+
+describe('AI filling contracts (QC-266)', () => {
+  const field = {
+    field: 'title',
+    status: 'written',
+    reason: null,
+    revision: 1,
+    error_code: null,
+  };
+
+  it('still reads a request and a result from before it', () => {
+    expect(
+      ExtractPublishDataRequestSchema.safeParse({ platform: 'douyin', provider: 'openai' }).success,
+    ).toBe(true);
+    const old = {
+      type: 'platform_extract',
+      platform: 'douyin',
+      before_revision: 0,
+      fields: [field],
+      cover_choice: null,
+    };
+    expect(ExtractPublishDataResultSchema.parse(old)).toEqual(old);
+  });
+
+  it.each([
+    ['another with two fields', { fields: ['title', 'tags'], another: true }],
+    ['another on a cover', { fields: ['cover'], another: true }],
+    ['optimize without a field', { instruction: 'optimize' }],
+    ['another and optimize', { fields: ['title'], another: true, instruction: 'optimize' }],
+    ['a target length for tags', { fields: ['tags'], instruction: 'shorten', target_chars: 5 }],
+    ['only_empty and explicit', { fields: ['title'], only_empty: true, explicit: true }],
+    ['platforms without the platform', { platforms: ['wechat_mp'] }],
+    ['a platform twice', { platforms: ['douyin', 'douyin'] }],
+    [
+      'targets with platforms',
+      { targets: [{ platform: 'douyin', fields: ['title'] }], platforms: ['douyin'] },
+    ],
+    ['targets without the platform', { targets: [{ platform: 'wechat_mp', fields: ['title'] }] }],
+    ['no platform and no work field', { targets: [] }],
+    ['work fields without the revision seen', { targets: [], work_fields: ['title'] }],
+    ['a source text outside 縮短', { fields: ['title'], source_text: '一句建議' }],
+    [
+      'a source text for two platforms',
+      {
+        platforms: ['douyin', 'wechat_mp'],
+        fields: ['title'],
+        instruction: 'shorten',
+        source_text: '一句建議',
+      },
+    ],
+    ['a source text for tags', { fields: ['tags'], instruction: 'shorten', source_text: '標籤' }],
+    ['an upload nobody agreed to', { analyze_video: {} }],
+    ['an upload refused', { analyze_video: { upload_confirmed: false } }],
+    [
+      'the title alone and an analysis',
+      { title_only: true, analyze_video: { upload_confirmed: true } },
+    ],
+  ])('refuses %s', (_name, extra) => {
+    expect(
+      ExtractPublishDataRequestSchema.safeParse({
+        platform: 'douyin',
+        provider: 'openai',
+        ...extra,
+      }).success,
+    ).toBe(false);
+  });
+
+  it.each([
+    [
+      'other fields per platform',
+      {
+        targets: [
+          { platform: 'xiaohongshu', fields: ['title'] },
+          { platform: 'douyin', fields: ['summary', 'tags'] },
+        ],
+        only_empty: true,
+      },
+    ],
+    [
+      'only the work’s own text',
+      {
+        targets: [],
+        work_fields: ['title', 'description'],
+        base_revision: '00000000-0000-4000-8000-000000000001',
+      },
+    ],
+    [
+      'one of the work’s fields, improved',
+      {
+        targets: [],
+        work_fields: ['description'],
+        base_revision: '00000000-0000-4000-8000-000000000001',
+        instruction: 'optimize',
+      },
+    ],
+    [
+      'a suggestion shortened into a field',
+      {
+        fields: ['title'],
+        instruction: 'shorten',
+        source_text: '一句太長的標題建議',
+      },
+    ],
+    ['an analysis first', { analyze_video: { upload_confirmed: true, resolution: 'low' } }],
+  ])('takes %s', (_name, extra) => {
+    expect(
+      ExtractPublishDataRequestSchema.safeParse({
+        platform: 'douyin',
+        provider: 'openai',
+        ...extra,
+      }).error,
+    ).toBeUndefined();
+  });
+
+  it('allows extract on the body only with platforms', () => {
+    const parse = (command: object) =>
+      SendConversationMessageRequestSchema.safeParse({
+        text: '',
+        target: { kind: 'body', scope: 'full' },
+        base_revision: '00000000-0000-4000-8000-000000000001',
+        idempotency_key: 'a-long-enough-key',
+        command,
+      }).success;
+    expect(parse({ name: 'extract' })).toBe(false);
+    expect(parse({ name: 'extract', platforms: ['douyin'], only_empty: true })).toBe(true);
+    expect(parse({ name: 'polish', platforms: ['douyin'] })).toBe(false);
   });
 });
