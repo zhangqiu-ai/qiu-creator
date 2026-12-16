@@ -1,3 +1,9 @@
+## QC-269: 手機作品庫對齊 Bot 頁與 ChatGPT
+
+**Priority:** P1 | **Tags:** frontend, mobile
+
+**Done:** 2026-12-16。內容延伸到狀態列後，頁首改為浮動玻璃，底部改為漸層模糊，卡片精簡並修掉右側紅邊；iPad 一併對齊。手機測試 369 通過。真機流暢度、VoiceOver 朗讀、空庫畫面未驗，尚未發版。兩欄封面牆樣稿在 mobile-works-glass-wall，待使用者選擇。
+
 ## QC-267: 查證四個平台的發布規則
 
 **Priority:** P1 | **Tags:** backend
