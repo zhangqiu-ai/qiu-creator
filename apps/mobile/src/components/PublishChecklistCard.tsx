@@ -7,6 +7,7 @@ import type {
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocale, t, type MessageKey } from '../i18n';
+import { checklistGaps } from '../lib/publishGaps';
 import { af } from '../i18n/aiFill';
 import { formatApiError } from '../lib/client';
 import { platformLabel } from '../lib/format';
@@ -174,7 +175,8 @@ export function PublishChecklistCard({
 
   const blockingCount = checklist?.counts.blocking ?? 0;
   const suggestionCount = (checklist?.counts.suggestion ?? 0) + (checklist?.counts.unverified ?? 0);
-  const allReady = checklist !== null && blockingCount === 0 && suggestionCount === 0;
+  const summary = checklistGaps(checklist?.items ?? []);
+  const allReady = checklist !== null && blockingCount === 0 && summary.gaps === 0;
 
   const iconForLevel = (
     level: CheckLevel,
@@ -245,10 +247,10 @@ export function PublishChecklistCard({
                   </Text>
                 </View>
               )}
-              {inPlace === true && blockingCount + suggestionCount > 0 ? (
+              {inPlace === true && summary.gaps > 0 ? (
                 <View style={[styles.countPill, { backgroundColor: colors.warnSoft }]}>
                   <Text style={[styles.countPillText, { color: colors.warn }]}>
-                    {af('pubLeft', { count: blockingCount + suggestionCount })}
+                    {af('pubLeft', { count: summary.gaps })}
                   </Text>
                 </View>
               ) : null}
@@ -262,7 +264,11 @@ export function PublishChecklistCard({
               {allReady && (
                 <View style={[styles.countPill, { backgroundColor: colors.okSoft }]}>
                   <Text style={[styles.countPillText, { color: colors.ok }]}>
-                    {inPlace === true ? af('pubAllGood') : t('mobile.pubAllReady')}
+                    {inPlace === true
+                      ? summary.adviceOnly > 0
+                        ? af('pubAllGoodAdvice', { count: summary.adviceOnly })
+                        : af('pubAllGood')
+                      : t('mobile.pubAllReady')}
                   </Text>
                 </View>
               )}

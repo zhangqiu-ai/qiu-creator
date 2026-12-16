@@ -76,6 +76,8 @@ export interface AiFieldBarProps {
   onRetry?: (() => void) | undefined;
   /** Plain purple text instead of a pill, as the create page's title link is drawn. */
   link?: boolean | undefined;
+  /** Said before the press: what the button touches (e.g. the draft every platform shares). */
+  note?: string | undefined;
 }
 
 /**
@@ -134,6 +136,9 @@ export function AiFieldBar(props: AiFieldBarProps): React.JSX.Element {
           </Pressable>
         )}
       </View>
+      {props.note !== undefined && (
+        <Text style={[styles.line, { color: colors.ink3 }]}>{props.note}</Text>
+      )}
       <View style={styles.lineRow}>
         {outcome !== null && outcome !== undefined && !props.busy && (
           <>

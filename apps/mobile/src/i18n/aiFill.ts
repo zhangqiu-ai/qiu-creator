@@ -37,6 +37,11 @@ const messages = {
     'Not done yet; tap Fix',
   ],
   pubOtherOk: ['已處理', '已处理', 'Done'],
+  pubAllGoodAdvice: [
+    '都填好了 · {count} 項建議，仍可照發',
+    '都填好了 · {count} 项建议，仍可照发',
+    'All filled in · {count} suggestion, you can still publish',
+  ],
   pubAllGood: ['都好了', '都好了', 'All good'],
   fillOthers: ['AI 補齊其他平台', 'AI 补齐其他平台', 'Fill the other platforms'],
   fillAllDone: ['已補齊', '已补齐', 'All filled'],
@@ -70,6 +75,11 @@ const messages = {
     '寫進原稿，各平台共用',
     '写进原稿，各平台共用',
     'Saved in the draft, shared by every platform',
+  ],
+  descRewrites: [
+    '會改原稿，各平台共用',
+    '会改原稿，各平台共用',
+    'Changes the draft, shared by every platform',
   ],
   descPlaceholder: ['寫幾句話介紹這組圖片', '写几句话介绍这组图片', 'A few lines about this set'],
   coverNeedImage: [

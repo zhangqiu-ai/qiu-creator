@@ -13,6 +13,8 @@ import {
   buildDescriptionRequest,
   buildPlanBatches,
   canUndoWorkWrite,
+  descriptionAction,
+  descriptionInFillAll,
   hasCoverSource,
   parseTags,
   type PlanPick,
@@ -26,6 +28,7 @@ import {
   type FillKind,
   type RunErrorKey,
 } from './aiFill';
+import { PLATFORM_LIMITS } from '@qiu-creator/contracts';
 import { fillRules } from './aiFillRules';
 import { hapticSelection } from './haptics';
 import { slotOf, useAiFill } from './useAiFill';
@@ -324,7 +327,7 @@ export function useAdaptAi(input: AdaptAiInput) {
       const values = valuesOf(p);
       const coverOk = coverSourceOf(p);
       const lack = new Set<string>(missingFields(fillRules, p, values, aiWorkType, coverOk));
-      if (hasWorkDescription(p) && descriptionEmpty) lack.add('description');
+      if (hasWorkDescription(p) && descriptionInFillAll(description)) lack.add('description');
       const order: string[] = ['title'];
       if (hasWorkDescription(p)) order.push('description');
       if (fillRules.hasSummary(p)) order.push('summary');
@@ -632,6 +635,10 @@ export function useAdaptAi(input: AdaptAiInput) {
   const descKey = slotOf('work', 'description');
   const descSlot = aiFill.slots[descKey];
   const descUndone = undoneSlots[descKey] === true;
+  const descAction = descriptionAction(
+    description,
+    aiWorkType === 'image' ? PLATFORM_LIMITS.xiaohongshu.bodyMaxChars : null,
+  );
   const runDescription = useCallback(() => {
     const choice = aiSetup.choice;
     if (choice === null) return;
@@ -649,6 +656,7 @@ export function useAdaptAi(input: AdaptAiInput) {
           platform,
           workRevision: revision,
           hasText: description.trim() !== '',
+          shorten: descAction.kind === 'shorten' ? descAction.limit : null,
           provider: choice.provider,
           model: choice.model,
           language: aiSetup.language,
@@ -701,7 +709,14 @@ export function useAdaptAi(input: AdaptAiInput) {
     const direct = canUndoWorkWrite(workRevision, slot?.result?.revision_id);
     return (
       <AiFieldBar
-        label={descriptionEmpty ? af('btnFill') : af('btnOptimize', { field: af('descLabel') })}
+        note={descAction.rewritesDraft ? af('descRewrites') : af('descShared')}
+        label={
+          descAction.kind === 'fill'
+            ? af('btnFill')
+            : descAction.kind === 'shorten'
+              ? af('btnShorten', { limit: descAction.limit ?? 0 })
+              : af('btnOptimize', { field: af('descLabel') })
+        }
         busy={slot?.status === 'running'}
         disabled={!online || aiSetup.choice === null || aiSetup.support !== 'yes'}
         onPress={runDescription}

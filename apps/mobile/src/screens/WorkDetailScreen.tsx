@@ -2013,9 +2013,6 @@ export function WorkDetailScreen({
                       multiline
                     />
                     {renderDescriptionBar()}
-                    <Text style={[styles.descNote, { color: colors.ink3 }]}>
-                      {af('descShared')}
-                    </Text>
                   </AdaptCard>
                 )}
 
