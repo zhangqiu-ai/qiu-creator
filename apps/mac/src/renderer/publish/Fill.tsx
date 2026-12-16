@@ -39,6 +39,7 @@ import {
   type FillAsk,
   type FillService,
   type RevertResult,
+  type RunField,
 } from './extract-session.js';
 import {
   askForField,
@@ -60,6 +61,11 @@ import './fill-v2.css';
  * beside the button that sends; a video is uploaded only with a yes of its own, every time.
  */
 
+/** What was typed could not be saved, so AI would read and write over something else. */
+export class NotSaved extends Error {}
+
+const sayError = (err: unknown) => (err instanceof NotSaved ? t('fill.notSaved') : messageOf(err));
+
 export interface FillHost {
   client: CreatorHubClient;
   workId: string;
@@ -74,7 +80,7 @@ export interface FillHost {
   extract: ExtractSession;
   model: AiModelChoice | null;
   offline: boolean;
-  /** Saves everything typed, the work's and the platforms'; the work's revision then. */
+  /** Saves everything typed, the work's and the platforms'; the work's revision then. Or `NotSaved`. */
   save: () => Promise<string | null>;
   refresh: () => void;
   /** Writes the work's own description (a 貼圖's 描述 on 小紅書). */
@@ -248,7 +254,7 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
       known.clear();
       return;
     }
-    for (const f of run.fields) {
+    for (const f of [...run.fields, ...run.offers]) {
       const v = f.status === 'failed' ? host.valuesOf(f.platform) : null;
       if (v === null) continue;
       const key = rowKey(f);
@@ -280,7 +286,7 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
     setBusy(true);
     void work
       .catch((err: unknown) => {
-        host.onNotice(messageOf(err));
+        host.onNotice(sayError(err));
       })
       .finally(() => {
         setBusy(false);
@@ -332,7 +338,14 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
       (async () => {
         if (also !== undefined && !also.ready) await extract.agree(also);
         if (!service.agreed) await extract.agree(service.provider);
-        void extract.fill(asks, { ...service, agreed: true });
+        // The window may have been open while something was typed.
+        const base = await host.save();
+        void extract.fill(
+          asks.map((a) =>
+            a.description === undefined || base === null ? a : { ...a, description: { base } },
+          ),
+          { ...service, agreed: true },
+        );
       })(),
     );
   };
@@ -392,10 +405,20 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
       );
     },
     undoAll: () => {
-      during(extract.undoRun(host.revisionOf).then(report));
+      during(
+        host
+          .save()
+          .then(() => extract.undoRun(host.revisionOf))
+          .then(report),
+      );
     },
     undoDescription: () => {
-      during(extract.undoDescription().then(report));
+      during(
+        host
+          .save()
+          .then(() => extract.undoDescription())
+          .then(report),
+      );
     },
     useOffer: (row, candidate) => {
       if (row.shared) {
@@ -409,17 +432,18 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
           : row.field === 'tags'
             ? { tags: candidate.split('\n') }
             : { summary: candidate };
+      const job = offerOf(run, row)?.job_id;
       during(
-        host.client.variants
-          .patch(host.workId, row.platform, {
+        (async () => {
+          await host.save();
+          await host.client.variants.patch(host.workId, row.platform, {
             base_revision: host.revisionOf(row.platform),
             ...change,
-            ...(run.jobId === null ? {} : { ai_job_id: run.jobId }),
-          })
-          .then(() => {
-            extract.settle(row.platform, row.field);
-            host.refresh();
-          }),
+            ...(job === undefined ? {} : { ai_job_id: job }),
+          });
+          extract.settle(row.platform, row.field);
+          host.refresh();
+        })(),
       );
     },
     busy,
@@ -672,14 +696,23 @@ function PlanPopover({
 
   const { client, extract, save } = host;
   const saveOnce = useRef(save);
+  const giveUp = useRef(() => {
+    onClose();
+    host.onNotice(t('fill.notSaved'));
+  });
   useEffect(() => {
     const alive = { now: true };
     // What was typed goes in first: the estimate and the run read the saved work.
-    void saveOnce.current().then((revision) => {
-      if (!alive.now) return;
-      setBase(revision);
-      setSaved(true);
-    });
+    void saveOnce.current().then(
+      (revision) => {
+        if (!alive.now) return;
+        setBase(revision);
+        setSaved(true);
+      },
+      () => {
+        if (alive.now) giveUp.current();
+      },
+    );
     void client.ai
       .providers()
       .then(({ items }) => {
@@ -1024,11 +1057,18 @@ function PlanRow({
 
 // ---- Under a field -------------------------------------------------------------------------
 
+const isFor = (row: FillRow) => (f: RunField) =>
+  f.platform === row.platform && f.field === row.field;
+
+/** The platform field's result: this run's, else the text an earlier one still offers. */
+function offerOf(run: ExtractState, row: FillRow): RunField | null {
+  return run.fields.find(isFor(row)) ?? run.offers.find(isFor(row)) ?? null;
+}
+
 /** The run's word on one field, whichever kind it is. */
 export function runOf(fill: Fill, row: FillRow) {
-  return row.shared
-    ? fill.run.description
-    : (fill.run.fields.find((f) => f.platform === row.platform && f.field === row.field) ?? null);
+  const { run } = fill;
+  return row.shared ? (run.description ?? run.descriptionOffer) : offerOf(run, row);
 }
 
 /** Being written now: the field's edge says so. */

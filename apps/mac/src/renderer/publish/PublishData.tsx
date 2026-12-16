@@ -530,7 +530,7 @@ export function PublishData(props: PublishDataProps) {
   };
   const chip = (field: PublishField) => {
     if (field === 'summary' && values?.description !== undefined) {
-      if (run.description?.status !== 'written' || run.beforeWork === null) return null;
+      if (run.descriptionWrite === null) return null;
       return (
         <FieldChip
           key="ai"

@@ -47,6 +47,7 @@ import { WORK_STATUS } from './format.js';
 import { HistoryPanel } from './HistoryPanel.js';
 import { PostAiPanel } from './PostAiPanel.js';
 import { PreviewPanel } from './PreviewPanel.js';
+import { NotSaved } from './publish/Fill.js';
 import { codeText, t } from './i18n.js';
 import { Icon } from './Icon.js';
 import { useToast } from './toasts.js';
@@ -1228,6 +1229,7 @@ function PostEditor({
                   })}
               saveWork={async () => {
                 await session.save();
+                if (session.hasUnsavedChanges()) throw new NotSaved();
                 return session.snapshot.baseRevision;
               }}
               onTellAi={(field) => {

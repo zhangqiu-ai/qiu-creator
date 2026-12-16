@@ -220,7 +220,7 @@ export function PublishCheck({
               values={values}
               ai={
                 row.field === 'summary' && values.description !== undefined
-                  ? fill.run.description?.status === 'written'
+                  ? fill.run.descriptionWrite !== null
                   : marksOf(platform)[row.field] === 'ai'
               }
               workType={workType}

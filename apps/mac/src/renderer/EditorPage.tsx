@@ -63,6 +63,7 @@ import { externalSource, useMounts } from './mounts.js';
 import { TagEditor } from './TagEditor.js';
 import { ProjectTags } from './ProjectTags.js';
 import { PreviewPanel } from './PreviewPanel.js';
+import { NotSaved } from './publish/Fill.js';
 import { currentModel, useAiLibrary } from './ai-library.js';
 import type { TabStatusPatch, TabView } from './tabs.js';
 import { EditorSide, useSideStore } from './EditorSide.js';
@@ -1872,6 +1873,7 @@ function SessionEditor({
               }}
               saveWork={async () => {
                 await session.save();
+                if (session.hasUnsavedChanges()) throw new NotSaved();
                 return session.snapshot.baseRevision;
               }}
               onTellAi={(field) => {

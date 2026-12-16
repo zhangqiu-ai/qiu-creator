@@ -190,9 +190,58 @@ test('v2 縮到上限：改了幾次還是太長就不寫，「用這句」寫�
   await expect(box.getByRole('textbox')).toHaveValue('从播种到第一批红果的阳台番茄全过程');
   await expect(box).toContainText('AI 填入');
   await expect(tab(page, /視頻號/)).toContainText(/差 \d 項|標題超 1 字/);
+  await box.getByRole('button', { name: '撤銷' }).click();
+  await expect(box.getByRole('textbox')).toHaveValue(title);
+
+  // Another field filled in between: the first one's text is still there to take.
+  upstream.script('anthropic', long, long, long);
+  await box.getByRole('button', { name: '縮到 16 字' }).click();
+  await expect(box).toContainText('最短還是 17 字');
+  const summary = field(page, '描述');
+  upstream.script('anthropic', json({ wechat_channels: { summary: '四棵番茄的夏天。' } }));
+  await summary.getByRole('button', { name: 'AI 填充' }).click();
+  await expect(summary.getByRole('textbox')).toHaveValue('四棵番茄的夏天。');
+  await box.getByRole('button', { name: '用這句' }).click();
+  await expect(box.getByRole('textbox')).toHaveValue('从播种到第一批红果的阳台番茄全过程');
+  await box.getByRole('button', { name: '撤銷' }).click();
+  await expect(box.getByRole('textbox')).toHaveValue(title);
+  await expect(summary.getByRole('textbox')).toHaveValue('四棵番茄的夏天。');
+
   upstream.script('anthropic', json({ wechat_channels: { title: '阳台种番茄的一百天' } }));
   await box.getByRole('button', { name: '縮到 16 字' }).click();
   await expect(box.getByRole('textbox')).toHaveValue('阳台种番茄的一百天');
+});
+
+test('v2 剛打完還沒存的字：AI 讀到的是畫面上的字，旁邊正在打的也不會被蓋掉或要人選（QC-268）', async ({
+  desktop,
+}) => {
+  test.setTimeout(120_000);
+  const { page, backend, upstream } = desktop;
+  const c = backend.client;
+  await agree(desktop);
+  const work = await c.works.create({ title: '阳台种番茄', markdown: BODY, source: 'mac-app' });
+  await openAdapt(page, '阳台种番茄', /視頻號/);
+  const title = field(page, '標題');
+  const summary = field(page, '描述');
+  const typed = '刚刚打的这一个标题确实写得太长了一点';
+  upstream.script('anthropic', {
+    ...json({ wechat_channels: { title: '标题写得太长了' } }),
+    delayMs: 2500,
+  });
+  await title.getByRole('textbox').fill(typed);
+  await title.getByRole('button', { name: '縮到 16 字' }).click();
+  await expect(title).toContainText('正在縮短');
+  expect(JSON.stringify(upstream.seen.at(-1)?.body)).toContain(typed);
+  await summary.getByRole('textbox').pressSequentially('一边等一边写的描述。', { delay: 250 });
+  await expect(title.getByRole('textbox')).toHaveValue('标题写得太长了');
+  await expect(summary.getByRole('textbox')).toHaveValue('一边等一边写的描述。');
+  await expect
+    .poll(async () => {
+      const v = await c.variants.get(work.id, 'wechat_channels');
+      return [v.title, v.summary];
+    })
+    .toEqual(['标题写得太长了', '一边等一边写的描述。']);
+  await expect(page.getByRole('button', { name: '保留我的' })).toHaveCount(0);
 });
 
 test('v2 AI 沒寫成的欄位：就地重試；服務不接受就停下；正文改過先停（QC-268）', async ({

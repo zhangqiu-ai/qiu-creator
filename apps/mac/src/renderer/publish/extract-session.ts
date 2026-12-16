@@ -92,7 +92,11 @@ export function fillRequest(ask: FillAsk, service: FillService): ExtractPublishD
 }
 
 /** A fill's field with its platform (older services leave it out of one-platform runs). */
-export type RunField = ExtractFieldResult & { platform: Platform };
+export type RunField = ExtractFieldResult & {
+  platform: Platform;
+  /** The job that wrote it or offers its text: a run can be several. */
+  job_id?: string;
+};
 
 export interface ExtractFailure {
   code: string | null;
@@ -115,8 +119,11 @@ export interface ExtractState {
   fields: RunField[];
   /** The work's own description, when the run writes it (QC-268). */
   description: WorkTextFieldResult | null;
-  /** The work revision before the run wrote the description. */
-  beforeWork: string | null;
+  /** The work revision an AI last wrote the description as, kept through later runs (撤銷). */
+  descriptionWrite: string | null;
+  /** Texts over the limit that earlier runs came back with, still to be taken or not (用這句). */
+  offers: RunField[];
+  descriptionOffer: WorkTextFieldResult | null;
   /** Waiting for the video to be analysed first. */
   analysing: boolean;
   /** The platform's revision before the run's first write (全部撤銷). */
@@ -160,6 +167,10 @@ const PENDING_DESCRIPTION: WorkTextFieldResult = {
   revision_id: null,
 };
 
+/** It came back with a text that is too long, which the person may still take (用這句). */
+const isOffer = (f: { status: string; error_code: string | null; candidate?: string }): boolean =>
+  f.status === 'failed' && f.error_code === 'over_limit' && f.candidate !== undefined;
+
 /** Left to do: it failed, the run ended before it, or the text changed meanwhile. */
 export function isUnfinished(f: { status: string; error_code: string | null }): boolean {
   return (
@@ -185,7 +196,9 @@ const INITIAL: ExtractState = {
   jobId: null,
   fields: [],
   description: null,
-  beforeWork: null,
+  descriptionWrite: null,
+  offers: [],
+  descriptionOffer: null,
   analysing: false,
   beforeRevision: null,
   noImage: false,
@@ -427,13 +440,22 @@ export class ExtractSession {
     // A new run starts afresh for what it writes.
     const undone = { ...this.state.undone };
     for (const x of targets) undone[x.platform] = withoutFields(undone[x.platform], x.fields);
+    const again = (f: RunField) =>
+      targets.some((x) => x.platform === f.platform && x.fields.includes(f.field));
+    const text = asks.some((a) => a.description !== undefined);
+    const { description, descriptionOffer, fields, offers } = this.state;
     this.set({
       phase: 'running',
       platform: targets[0]?.platform ?? null,
       jobId: null,
       fields: targets.flatMap((x) => x.fields.map((f) => pendingField(x.platform, f))),
-      description: asks.some((a) => a.description !== undefined) ? PENDING_DESCRIPTION : null,
-      beforeWork: null,
+      description: text ? PENDING_DESCRIPTION : null,
+      offers: [...offers, ...fields.filter(isOffer)].filter((f) => !again(f)),
+      descriptionOffer: text
+        ? null
+        : description !== null && isOffer(description)
+          ? description
+          : descriptionOffer,
       analysing: false,
       beforeRevision: null,
       noImage: false,
@@ -531,6 +553,7 @@ export class ExtractSession {
             reason: reasonOf(f.reason),
             revision: f.revision,
             error_code: f.error_code,
+            job_id: job.id,
           })),
         ),
       });
@@ -538,7 +561,7 @@ export class ExtractSession {
     const text = progress?.work_fields?.find((f) => f.field === 'description');
     if (text !== undefined) {
       const parsed = WorkTextFieldResultSchema.safeParse(text);
-      if (parsed.success) this.set({ description: parsed.data });
+      if (parsed.success) this.setDescription(parsed.data);
     }
     this.set({
       analysing:
@@ -562,7 +585,8 @@ export class ExtractSession {
             code: job.error_code,
             message: t('ai.generateFailed'),
             detail: job.error_detail ?? null,
-            analysis: this.state.analysing,
+            // Going on without an upload agreed to anew would only fail the same way.
+            analysis: this.state.analysing || job.error_code === 'source_unavailable',
           },
         });
         return;
@@ -580,10 +604,12 @@ export class ExtractSession {
       return;
     }
     const r = parsed.data;
+    const wrote = r.work_fields?.find((f) => f.field === 'description');
+    if (wrote !== undefined) this.setDescription(wrote);
     this.set({
-      fields: this.merge(r.fields.map((f) => ({ ...f, platform: f.platform ?? r.platform }))),
-      description: r.work_fields?.find((f) => f.field === 'description') ?? this.state.description,
-      beforeWork: this.state.beforeWork ?? r.before_work_revision ?? null,
+      fields: this.merge(
+        r.fields.map((f) => ({ ...f, platform: f.platform ?? r.platform, job_id: job.id })),
+      ),
       beforeRevision: this.state.beforeRevision ?? r.before_revision,
       noImage:
         this.state.noImage ||
@@ -593,6 +619,15 @@ export class ExtractSession {
     this.at += 1;
     if (this.at < this.asks.length) void this.submit();
     else this.set({ phase: 'done' });
+  }
+
+  private setDescription(description: WorkTextFieldResult): void {
+    this.set({
+      description,
+      ...(description.status === 'written' && description.revision_id !== null
+        ? { descriptionWrite: description.revision_id }
+        : {}),
+    });
   }
 
   /** 停止: what was written stays. */
@@ -617,7 +652,8 @@ export class ExtractSession {
       phase: 'idle',
       fields: [],
       description: null,
-      beforeWork: null,
+      offers: [],
+      descriptionOffer: null,
       beforeRevision: null,
       failure: null,
       noImage: false,
@@ -701,31 +737,39 @@ export class ExtractSession {
     return outcomes.length > 0 && outcomes.every((o) => o === 'kept') ? 'kept' : 'done';
   }
 
-  /** The work's description back to before the AI wrote it, unless the work changed since. */
+  /**
+   * The work's description back to the revision right before the AI's, unless the work changed
+   * since: a restore would take those changes along, so it is refused (409) and all stays.
+   */
   async undoDescription(): Promise<RevertResult> {
-    const { description, beforeWork } = this.state;
-    if (description?.revision_id == null || beforeWork === null) return 'failed';
+    const { descriptionWrite: wrote } = this.state;
+    if (wrote === null) return 'failed';
     try {
-      await this.client.works.restore(this.workId, beforeWork, {
-        base_revision: description.revision_id,
-      });
-      this.set({ description: null });
+      const { items } = await this.client.works.revisions(this.workId);
+      const before = items.find((r) => r.revision_id === wrote)?.parent_revision_id ?? null;
+      if (before === null) return 'failed';
+      await this.client.works.restore(this.workId, before, { base_revision: wrote });
+      this.set({ description: null, descriptionWrite: null });
       return 'done';
     } catch (err) {
-      return err instanceof ApiError && err.status === 409 ? 'kept' : 'failed';
+      if (!(err instanceof ApiError) || err.status !== 409) return 'failed';
+      this.set({ descriptionWrite: null });
+      return 'kept';
     }
   }
 
   /** What failed is settled: the person took the AI's text (用這句), or wrote the field themselves. */
   settle(platform: Platform, field: PublishField): void {
-    const left = this.state.fields.filter(
-      (f) => f.platform !== platform || f.field !== field || f.status !== 'failed',
-    );
-    if (left.length !== this.state.fields.length) this.set({ fields: left });
+    const other = (f: RunField) =>
+      f.platform !== platform || f.field !== field || f.status !== 'failed';
+    const { fields, offers } = this.state;
+    if (!fields.every(other) || !offers.every(other))
+      this.set({ fields: fields.filter(other), offers: offers.filter(other) });
   }
 
   settleDescription(): void {
     if (this.state.description?.status === 'failed') this.set({ description: null });
+    if (this.state.descriptionOffer !== null) this.set({ descriptionOffer: null });
   }
 
   /**
@@ -736,14 +780,13 @@ export class ExtractSession {
     const fromRun = this.state.fields.find(
       (f) => f.platform === platform && f.field === field && f.status === 'written',
     )?.revision;
-    let aiRevision = fromRun ?? null;
-    if (aiRevision === null) {
-      try {
-        const history = await this.client.variants.revisions(this.workId, platform);
-        aiRevision = aiWriteOf(history.items, field);
-      } catch {
-        return 'failed';
-      }
+    let aiRevision: number | null;
+    try {
+      // The history first: the conversation or 用這句 may have written it after the run did.
+      const history = await this.client.variants.revisions(this.workId, platform);
+      aiRevision = aiWriteOf(history.items, field) ?? fromRun ?? null;
+    } catch {
+      return 'failed';
     }
     if (aiRevision === null) return 'failed';
     const { result: r } = await this.undo({

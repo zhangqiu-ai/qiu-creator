@@ -34,6 +34,7 @@ import { FrameGrabber } from './frames.js';
 import { HistoryPanel } from './HistoryPanel.js';
 import { PostAiPanel } from './PostAiPanel.js';
 import { PreviewPanel } from './PreviewPanel.js';
+import { NotSaved } from './publish/Fill.js';
 import { fieldName } from './publish/PublishData.js';
 import { VideoSuggestions, type PlatformSuggestion } from './publish/VideoSuggestions.js';
 import { progressStyle } from './motion.js';
@@ -1153,6 +1154,7 @@ function VideoEditor({
               videoAssetId={videoId}
               saveWork={async () => {
                 await session.save();
+                if (session.hasUnsavedChanges()) throw new NotSaved();
                 return session.snapshot.baseRevision;
               }}
               onTellAi={(field) => {

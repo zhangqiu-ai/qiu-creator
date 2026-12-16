@@ -24,7 +24,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { thumbnailUrl } from '../shared/bridge.js';
-import { isFilling, useFill, type Fill } from './publish/Fill.js';
+import { isFilling, NotSaved, useFill, type Fill } from './publish/Fill.js';
 import { AiProviders } from './ai-session.js';
 import { currentModel, useAiLibrary } from './ai-library.js';
 import { useChangeEvents, useEventStatus } from './events.js';
@@ -95,7 +95,7 @@ export interface PreviewPanelProps {
   /** A 貼圖's own description, which 適配 edits as 小紅書's 描述 (QC-268). */
   onDescription?: (text: string) => void;
   /** Saves what is typed in the work and gives its revision: AI reads the saved work (QC-268). */
-  saveWork?: () => Promise<string>;
+  saveWork?: () => Promise<string | null>;
   /** 適配's 告訴 AI 怎麼改…, where the AI tab has a conversation (QC-268). */
   onTellAi?: (field: PublishField) => void;
   /** Video works: title suggestions from the understanding result (QC-076). */
@@ -768,7 +768,7 @@ export function PreviewPanel({
           platform,
           valuesOf,
           marksOf: (p) => states.get(p)?.view.field_marks ?? {},
-          revisionOf: (p) => states.get(p)?.view.revision ?? 0,
+          revisionOf: (p) => sessions.get(p)?.snapshot.view.revision ?? 0,
           hasPictures:
             work.type === 'video'
               ? videoAssetId !== null
@@ -777,7 +777,9 @@ export function PreviewPanel({
           model: aiModel,
           offline,
           save: async () => {
-            await Promise.all([...sessions.values()].map((s) => s.save()));
+            const open = [...sessions.values()];
+            await Promise.all(open.map((s) => s.saveAll()));
+            if (open.some((s) => s.hasPending())) throw new NotSaved();
             return (await saveWork?.()) ?? null;
           },
           refresh: () => {

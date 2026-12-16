@@ -81,6 +81,12 @@ function patchOf(pending: Pending): PatchVariantOverridesRequest {
   return out;
 }
 
+/** Did `theirs` leave the fields in `pending` as they were in `mine`? Then nobody's change is lost. */
+function untouched(pending: Pending, mine: VariantView, theirs: VariantView): boolean {
+  const at = (v: VariantView, f: OverrideField) => JSON.stringify(overrideOf(v, f) ?? null);
+  return FIELDS.every((f) => !(f in pending) || at(mine, f) === at(theirs, f));
+}
+
 export class OverrideSession {
   private state: OverrideState;
   private readonly listeners = new Set<() => void>();
@@ -194,7 +200,7 @@ export class OverrideSession {
       } catch (err) {
         if (this.disposed) return;
         if (err instanceof ApiError && err.status === 409) {
-          await this.enterConflict(Object.keys(sent) as OverrideField[]);
+          await this.enterConflict(sent);
           return;
         }
         this.set({ status: 'error', errorMessage: serviceErrorText(err) });
@@ -208,10 +214,25 @@ export class OverrideSession {
     }
   }
 
-  private async enterConflict(fields: OverrideField[]): Promise<void> {
+  /** Until nothing typed is left, the keys pressed meanwhile too; a conflict or an error ends it. */
+  async saveAll(): Promise<void> {
+    for (let i = 0; i < 4; i += 1) {
+      await this.save();
+      if (!this.hasPending() || this.state.status !== 'dirty') return;
+    }
+  }
+
+  private async enterConflict(sent: Pending): Promise<void> {
+    const fields = Object.keys(sent) as OverrideField[];
     try {
       const theirs = await this.client.variants.get(this.workId, this.state.platform);
       if (this.disposed) return;
+      // Another field was written meanwhile (AI filling beside the one being typed): mine goes on top.
+      if (untouched(this.state.pending, this.state.view, theirs)) {
+        this.set({ view: theirs, status: 'dirty' });
+        this.schedule(0);
+        return;
+      }
       this.set({ status: 'conflict', conflict: { fields, theirs } });
     } catch (err) {
       if (!this.disposed) this.set({ status: 'error', errorMessage: serviceErrorText(err) });
@@ -242,7 +263,7 @@ export class OverrideSession {
   /**
    * Another window or device changed the overrides (`work.variant_changed`),
    * or the work changed (`work.updated`: images or the followed values).
-   * Adopted when nothing is pending; otherwise the next save meets the 409.
+   * Adopted unless it changed a field that is pending here: that save meets the 409.
    * Never rejects.
    */
   async refresh(revision?: number): Promise<void> {
@@ -253,8 +274,12 @@ export class OverrideSession {
       const view = await this.client.variants.get(this.workId, this.state.platform);
       if (this.isDisposed()) return;
       if (this.hasPending() || this.state.status === 'conflict') {
-        // Mine wins on the screen until saved; the newer revision shows up as a 409 then.
-        if (view.revision === this.state.view.revision) this.set({ view });
+        // Mine wins on the screen until saved. A newer revision of the same field is a 409 then.
+        if (
+          view.revision === this.state.view.revision ||
+          (this.state.status !== 'conflict' && untouched(this.state.pending, this.state.view, view))
+        )
+          this.set({ view });
         return;
       }
       const replaced = view.revision !== this.state.view.revision;
