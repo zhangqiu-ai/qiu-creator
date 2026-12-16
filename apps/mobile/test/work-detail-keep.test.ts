@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
  * delivery's manual list.
  */
 const screen = readFileSync(
-  new URL('../src/screens/WorkDetailScreen.tsx', import.meta.url),
+  join(dirname(fileURLToPath(import.meta.url)), '../src/screens/WorkDetailScreen.tsx'),
   'utf8',
 );
 
