@@ -137,6 +137,11 @@ const messages = {
     '已写入，比建议长度多 {over} 个',
     'Written, {over} over the suggested length',
   ],
+  outContentLost: [
+    'AI 刪掉了幾段內容，沒有寫入。可以再試一次，或自己刪減。',
+    'AI 删掉了几段内容，没有写入。可以再试一次，或自己删减。',
+    'The AI cut out several paragraphs, so nothing was written. Try again, or cut it yourself.',
+  ],
   outLayoutLost: [
     'AI 把分段接成了一行，沒有寫入。可以再試一次，或自己刪減。',
     'AI 把分段接成了一行，没有写入。可以再试一次，或自己删减。',
@@ -362,6 +367,13 @@ const messages = {
   ],
   docRunning: ['AI 正在寫…', 'AI 正在写…', 'AI is writing…'],
   noteDrafted: ['AI 起草好了', 'AI 起草好了', 'AI wrote a draft'],
+  noteDraftedChars: ['AI 起草了 {chars} 字', 'AI 起草了 {chars} 字', 'AI drafted {chars} chars'],
+  noteCheckFacts: ['發布前請核對事實', '发布前请核对事实', 'Check the facts before publishing'],
+  noteGaps: [
+    '還有 {count} 處【待補充】要你補',
+    '还有 {count} 处【待补充】要你补',
+    '{count|gap|gaps} marked 【待補充】 left for you',
+  ],
   noteMore: ['AI 接著寫了 {chars} 字', 'AI 接着写了 {chars} 字', 'AI added {chars} chars'],
   noteRewrote: ['AI 改好了', 'AI 改好了', 'AI changed the text'],
   draftSkipped: [
