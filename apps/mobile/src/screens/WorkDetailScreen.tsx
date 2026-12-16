@@ -1142,11 +1142,16 @@ export function WorkDetailScreen({
       { title: titleDraft, markdown: fullMarkdown, description: bodyDraft },
       platform,
     );
+    // 抖音／視頻號: the platform's own description (the variant summary) wins over the work's.
+    const ownDescription =
+      platform === 'douyin' || platform === 'wechat_channels'
+        ? (activeVariant?.summary ?? '').trim()
+        : '';
     const urls = platformPreviewImages.map((item) => item.uri);
     return buildPreviewModel({
       platform,
       title: activeVariant?.title ?? titleDraft,
-      body: derived.text,
+      body: ownDescription === '' ? derived.text : ownDescription,
       tags: activeVariant?.tags ?? work.tags,
       coverUrl: urls[0] ?? null,
       imageUrls: urls,
@@ -1154,6 +1159,35 @@ export function WorkDetailScreen({
       workType: work.type,
     });
   }, [work, titleDraft, fullMarkdown, bodyDraft, platform, activeVariant, platformPreviewImages]);
+
+  /** The video card's picture when the file has no thumbnail: the work's cover image, else a grabbed frame. */
+  const renderVideoOwnCover = (): React.JSX.Element | null => {
+    const coverId = work?.media?.cover?.kind === 'image' ? work.media.cover.item.asset_id : null;
+    const coverUri =
+      coverId === null
+        ? null
+        : (mediaBundle.assetFullUrls[coverId] ?? mediaBundle.assetThumbUrls[coverId] ?? null);
+    if (coverUri !== null) {
+      return <Image source={{ uri: coverUri }} style={styles.fullImg} contentFit="contain" />;
+    }
+    const frame = variants.find((v) => v.cover !== null && 'time_seconds' in v.cover)?.cover;
+    const videoId = work?.media?.video?.asset_id ?? null;
+    if (frame === undefined || frame === null || !('time_seconds' in frame) || videoId === null) {
+      return null;
+    }
+    return (
+      <VideoFrameCover
+        videoUrl={mediaBundle.assetFullUrls[videoId] ?? null}
+        assetId={videoId}
+        version="1"
+        seconds={frame.time_seconds}
+        crop={frame.crop}
+        waitForTap={!isLanUrl(activeServerUrl) && !isLoopbackUrl(activeServerUrl)}
+        width={253}
+        height={190}
+      />
+    );
+  };
 
   const handleJumpToAdapt = useCallback(
     (field: ChecklistJumpField) => {
@@ -1209,6 +1243,9 @@ export function WorkDetailScreen({
           }
           onStop={aiFill.run?.jobId != null ? aiFill.stop : undefined}
           stopLabel={af('btnStop')}
+          stopState={aiFill.stopState}
+          stoppingLabel={af('btnStopping')}
+          stopFailedLabel={af('errStopFailed')}
           label={
             aiFill.running
               ? af('btnBusy')
@@ -1555,6 +1592,15 @@ export function WorkDetailScreen({
                             setInsertModalOpen(true);
                           }}
                         />
+                        <AiFieldBar
+                          link
+                          label={af('btnGenImage')}
+                          busy={false}
+                          disabled={createAi.aiSetup.support !== 'yes'}
+                          onPress={() => {
+                            setAiImageStudioOpen(true);
+                          }}
+                        />
                       </MediaCard>
                     )}
                     {work.type === 'video' && (
@@ -1564,6 +1610,7 @@ export function WorkDetailScreen({
                           const video = mediaBundle.assets.find((a) => a.kind === 'video');
                           if (video !== undefined) handlePressStripAsset(video);
                         }}
+                        cover={renderVideoOwnCover()}
                       />
                     )}
                     {work.type === 'video' && (
@@ -1768,6 +1815,9 @@ export function WorkDetailScreen({
                     busyLabel={createAi.aiFill.running ? af('docRunning') : undefined}
                     onStop={createAi.aiFill.run?.jobId != null ? createAi.aiFill.stop : undefined}
                     stopLabel={af('btnStop')}
+                    stopState={createAi.aiFill.stopState}
+                    stoppingLabel={af('btnStopping')}
+                    stopFailedLabel={af('errStopFailed')}
                     disabled={!createAi.ready || createAi.aiFill.running}
                     bottomInset={0}
                     onPress={() => {
@@ -1784,6 +1834,9 @@ export function WorkDetailScreen({
                   busyLabel={createAi.phase.kind === 'running' ? af('docRunning') : undefined}
                   onStop={createAi.canStop ? createAi.stop : undefined}
                   stopLabel={af('btnStop')}
+                  stopState={createAi.stopState}
+                  stoppingLabel={af('btnStopping')}
+                  stopFailedLabel={af('errStopFailed')}
                   disabled={!createAi.ready || createAi.phase.kind === 'running'}
                   bottomInset={0}
                   onPress={() => {
@@ -2216,7 +2269,7 @@ export function WorkDetailScreen({
                   refreshKey={checklistRefreshKey}
                   onJumpToAdapt={handleJumpToAdapt}
                   inPlace
-                  fixRow={(item) => renderFixFor(item.id, item.level)}
+                  fixRow={(item) => renderFixFor(item.id, item.level, item.placeholders)}
                   valueOf={(item) =>
                     item.id === 'title'
                       ? variantTitle.trim() || null

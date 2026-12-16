@@ -32,6 +32,7 @@ import {
 import { createIdempotencyKey } from './format';
 import { hapticSelection } from './haptics';
 import { loadDismissedRewrites, saveDismissedRewrite } from './storage';
+import { requestStop, type StopState } from './stopJob';
 import { slotOf, useAiFill } from './useAiFill';
 import { useAiFillSetup } from './useAiFillSetup';
 
@@ -411,11 +412,22 @@ export function useCreateAi(input: CreateAiInput) {
   rewriteRef.current = rewrite;
 
   /** 「停止」: ask the service to cancel the running rewrite; the wait then ends by itself. */
+  const [stopState, setStopState] = useState<StopState>('idle');
+  useEffect(() => {
+    setStopState('idle');
+  }, [runJob]);
   const stop = useCallback(() => {
     const id = runJob;
-    if (id === null) return;
-    void client.ai.cancel(id).catch(() => undefined);
-  }, [client, runJob]);
+    if (id === null || stopState === 'stopping') return;
+    setStopState('stopping');
+    void requestStop(
+      (jobId) => client.ai.cancel(jobId),
+      id,
+      (err) => err instanceof ApiError && (err.status === 404 || err.status === 409),
+    ).then((out) => {
+      if (out === 'failed') setStopState('failed');
+    });
+  }, [client, runJob, stopState]);
 
   const canUndo =
     note !== null && note.historyOnly !== true && canUndoWorkWrite(workRevision, note.written);
@@ -737,6 +749,7 @@ export function useCreateAi(input: CreateAiInput) {
       setPhase({ kind: 'idle' });
     },
     stop,
+    stopState,
     canStop: runJob !== null,
     draft,
     rewrite,

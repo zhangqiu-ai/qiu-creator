@@ -104,6 +104,8 @@ export function ImageGrid(props: {
 export function VideoCard(props: {
   asset: ResolvedWorkAsset | null;
   onPlay: () => void;
+  /** The work's own cover (a picture or a grabbed frame): used while the file has no thumbnail. */
+  cover?: React.ReactNode;
 }): React.JSX.Element | null {
   if (props.asset === null) return null;
   const uri = stripThumbnailUri(props.asset);
@@ -114,7 +116,13 @@ export function VideoCard(props: {
       accessibilityLabel={props.asset.label}
       style={styles.video}
     >
-      {uri !== null && <Image source={{ uri }} style={styles.videoImg} contentFit="contain" />}
+      {uri !== null ? (
+        <Image source={{ uri }} style={styles.videoImg} contentFit="contain" />
+      ) : (
+        <View style={styles.videoCover} pointerEvents="none">
+          {props.cover}
+        </View>
+      )}
       <View style={styles.playCircle}>
         <SymbolIcon name="play.fill" size={22} color="#ffffff" weight="semibold" />
       </View>
@@ -221,6 +229,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 12,
+  },
+  videoCover: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
   videoImg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   playCircle: {

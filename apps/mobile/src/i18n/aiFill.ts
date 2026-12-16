@@ -121,6 +121,18 @@ const messages = {
     '已写入，比建议长度多 {over} 个',
     'Written, {over} over the suggested length',
   ],
+  outCreditsLeftOut: [
+    '已寫入，沒有附上配樂授權說明，發布前請自己加上',
+    '已写入，没有附上配乐授权说明，发布前请自己加上',
+    'Written without the music credits — add them yourself before publishing',
+  ],
+  btnGenImage: ['用 AI 生成圖片', '用 AI 生成图片', 'Generate a picture with AI'],
+  btnStopping: ['正在停止…', '正在停止…', 'Stopping…'],
+  errStopFailed: [
+    '沒停成，AI 還在寫',
+    '没停成，AI 还在写',
+    'Could not stop — the AI is still writing',
+  ],
   outSame: ['沒有更好的，維持原樣', '没有更好的，维持原样', 'Nothing better — kept as is'],
   outNoImage: [
     '作品裡沒有圖可挑，請先加圖',

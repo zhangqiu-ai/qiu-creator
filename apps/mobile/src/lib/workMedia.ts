@@ -148,6 +148,21 @@ function normalizeRelPath(raw: string): string {
 }
 
 /**
+ * The service signs a thumbnail URL for any asset, but a video without a generated frame has
+ * nothing behind it: such a URL is dropped, so an empty box is never shown (or counted) as the
+ * work's cover.
+ */
+export function withoutUnreadyVideoThumbs(
+  thumbs: Readonly<Record<string, string>>,
+  assets: readonly { id: string; kind: string; thumbnail_status: string }[],
+): Record<string, string> {
+  const unready = new Set(
+    assets.filter((a) => a.kind === 'video' && a.thumbnail_status !== 'ready').map((a) => a.id),
+  );
+  return Object.fromEntries(Object.entries(thumbs).filter(([id]) => !unready.has(id)));
+}
+
+/**
  * Load all media attached to or referenced by a work and resolve signed absolute URLs
  * (`client.media.absoluteUrl(...)`) so images render cleanly over Tailscale HTTPS.
  */
@@ -197,7 +212,7 @@ export async function loadWorkMediaBundle(
 
   // Batch-sign thumbnail and full-resolution stream URLs
   const idList = Array.from(assetIds).slice(0, 200);
-  const assetThumbUrls: Record<string, string> = {};
+  let assetThumbUrls: Record<string, string> = {};
   const assetFullUrls: Record<string, string> = {};
 
   if (idList.length > 0) {
@@ -212,6 +227,10 @@ export async function loadWorkMediaBundle(
     for (const item of thumbRes?.items ?? []) {
       assetThumbUrls[item.asset_id] = client.media.absoluteUrl(item.url);
     }
+    assetThumbUrls = withoutUnreadyVideoThumbs(
+      assetThumbUrls,
+      workAssets.map(({ asset }) => asset),
+    );
     for (const item of streamRes?.items ?? []) {
       assetFullUrls[item.asset_id] = client.media.absoluteUrl(item.url);
     }
