@@ -10,6 +10,7 @@ import {
   WorkAiJobResponseSchema,
   WorkDetailSchema,
   WorkIdParamsSchema,
+  ExtractEstimateResponseSchema,
   ExtractPublishDataRequestSchema,
 } from '@qiu-creator/contracts';
 import { revisionEtag } from '@qiu-creator/domain';
@@ -100,7 +101,7 @@ export function registerAiTextRoutes(
     {
       schema: {
         description:
-          "發布資料「從正文提取」(QC-138): one job for one platform. Title, 摘要／描述 and tags are written by AI one at a time (each its own revision marked `ai`, `ai_job_id` set); the cover is picked from the work’s own pictures (no AI image). Only empty fields, fields following the work, or fields an extraction wrote are filled; fields the user changed are skipped. Progress per field in `progress.fields`; the result has `before_revision` (revert to it to undo all) and each field’s outcome. A failed field can be extracted again alone with `fields`. QC-161 G4: `instruction` `optimize` (優化標題) or `shorten` (AI 縮短, `target_chars`) reworks one field's current value (title or summary; empty: `unchanged`/`no_value`); these, and `explicit: true` on one field, write even a field the user or an agent set (marked `ai`, undo with `POST …/variants/undo`), unless it changed after the request (`user_edited`)." +
+          'AI filling of 發布資料 (QC-138, QC-266): one job for `platform`, for every one of `platforms`, or for `targets` (other fields on each platform); `work_fields` with `base_revision` also writes the work’s own title and description, first. It writes from what the work has (text or description, an earlier video analysis, picture notes, title, tags, projects, and up to nine shrunk pictures of a picture post unless `use_images: false`; listed in the result as `materials`). With nothing to write from it is 409 `no_material`; `title_only` goes on with the title and tags. A video is analysed first only when the user agreed to its upload (`analyze_video`); when that fails nothing is filled. A model that cannot see pictures is 409 `ai_model_no_vision`. One AI call writes every field; the service checks length, characters and language against `PLATFORM_RULES`, and fields that miss are sent back together, at most twice. A field then over the AI’s own target but within the app’s limit is written and marked `over_target`; one past the limit, in the wrong language (`wrong_language`) or cut off (`output_truncated`) is not written: `failed` with `candidate`, `limit` and `actual` where they apply. `source_text` with `shorten` shortens that text instead of the field’s value. Each written field is its own revision marked `ai` (`ai_job_id`); covers are picked from the work’s own pictures or video (no AI image). Only empty fields, fields following the work, or fields an extraction wrote are filled (`only_empty`: not those either); fields the user changed are skipped. `instruction` `optimize` or `shorten` (`target_chars`), `another: true` (換一個) and `explicit: true` take one field and write it even when the user or an agent set it, unless it changed after the request. Progress per field in `progress.fields`. Undo the run with `POST …/variants/undo` and the job’s id, one change per platform. A failed field can be asked for again alone with `fields`.' +
           DEDUPE_NOTE,
         params: WorkIdParamsSchema,
         body: ExtractPublishDataRequestSchema,
@@ -118,6 +119,25 @@ export function registerAiTextRoutes(
         reply,
       );
     },
+  );
+
+  app.post(
+    '/api/v1/works/:id/ai/extract/estimate',
+    {
+      schema: {
+        description:
+          'The most that `POST …/ai/extract` with the same body can cost, both rewrites and answers cut off included, and what it would write from; `analysis` is the video analysis apart, `total_max_cost_usd` both. Sends nothing. `estimate.max_cost_usd` null: the price is not known, ask the user before running.',
+        params: WorkIdParamsSchema,
+        body: ExtractPublishDataRequestSchema,
+        response: {
+          200: ExtractEstimateResponseSchema,
+          409: ErrorResponseSchema,
+          413: ErrorResponseSchema,
+          ...errorResponses,
+        },
+      },
+    },
+    (req) => extract.estimate(req.params.id, req.body),
   );
 
   app.post(

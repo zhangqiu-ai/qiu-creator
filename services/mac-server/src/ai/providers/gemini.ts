@@ -8,6 +8,7 @@ import {
   isAbort,
   providerError,
   ProviderError,
+  TOOL_CUT_OFF,
   type AIProvider,
   type AiChatEvents,
   type AiChatRequest,
@@ -67,6 +68,7 @@ export class GeminiProvider implements AIProvider {
     });
     const text: string[] = [];
     let toolInput: unknown = null;
+    let toolName: string | null = null;
     let last: GenerateContentResponse | undefined;
     try {
       const stream = await ai.models.generateContentStream({
@@ -79,18 +81,16 @@ export class GeminiProvider implements AIProvider {
           maxOutputTokens: req.maxOutputTokens,
           abortSignal: req.signal,
           systemInstruction: `${req.system}\n\n${req.context}`,
-          ...(req.tool === undefined
+          ...(req.tools === undefined
             ? {}
             : {
                 tools: [
                   {
-                    functionDeclarations: [
-                      {
-                        name: req.tool.name,
-                        description: req.tool.description,
-                        parametersJsonSchema: req.tool.schema,
-                      },
-                    ],
+                    functionDeclarations: req.tools.map((tool) => ({
+                      name: tool.name,
+                      description: tool.description,
+                      parametersJsonSchema: tool.schema,
+                    })),
                   },
                 ],
                 toolConfig: {
@@ -107,7 +107,8 @@ export class GeminiProvider implements AIProvider {
         }
         for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
           if (part.functionCall !== undefined && toolInput === null) {
-            events.toolStarted();
+            toolName = part.functionCall.name ?? null;
+            events.toolStarted(toolName ?? '');
             toolInput = part.functionCall.args ?? {};
           } else if (part.thought !== true && part.text !== undefined && part.text !== '') {
             text.push(part.text);
@@ -123,12 +124,13 @@ export class GeminiProvider implements AIProvider {
       throw providerError('content_blocked', finish);
     }
     if (finish === 'MAX_TOKENS' && toolInput !== null) {
-      throw providerError('invalid_output', 'tool input was cut off');
+      throw providerError('invalid_output', TOOL_CUT_OFF);
     }
     const usage = last?.usageMetadata;
     return {
       text: text.join(''),
       toolInput,
+      toolName,
       model: last?.modelVersion ?? req.model,
       usage: {
         input_tokens: usage?.promptTokenCount ?? 0,
@@ -152,7 +154,18 @@ export class GeminiProvider implements AIProvider {
     try {
       response = await ai.models.generateContent({
         model: req.model,
-        contents: req.prompt,
+        contents:
+          req.images === undefined || req.images.length === 0
+            ? req.prompt
+            : [
+                {
+                  role: 'user',
+                  parts: [
+                    { text: req.prompt },
+                    ...req.images.map(({ mimeType, data }) => ({ inlineData: { mimeType, data } })),
+                  ],
+                },
+              ],
         config: {
           maxOutputTokens: req.maxOutputTokens,
           abortSignal: req.signal,

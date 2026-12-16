@@ -70,7 +70,8 @@ describe('Gemini video understanding', () => {
       model: 'gemini-3.8-flash',
       resolution: 'default',
       cached_job_id: null,
-      estimate: { provider: 'gemini', max_output_tokens: 4096, estimated: true },
+      // Room for thinking, and once more with twice as much if it is cut off.
+      estimate: { provider: 'gemini', max_output_tokens: 12_288 * 3, estimated: true },
     });
     expect(est.estimate.input_tokens).toBeGreaterThanOrEqual(30 * 300);
     expect(est.estimate.max_cost_usd).toBeGreaterThan(0);

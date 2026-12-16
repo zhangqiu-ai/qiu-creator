@@ -153,8 +153,12 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
   await test.step('E7：AI 智能完善只填空白與跟隨原稿的欄位；全部撤銷保留之後改過的欄位', async () => {
     upstream.script(
       'anthropic',
-      json({ summary: '六平米阳台、四棵番茄，一个夏天收了二十斤。' }),
-      json({ tags: ['阳台种菜', '番茄', '新手园艺'] }),
+      json({
+        wechat_mp: {
+          summary: '六平米阳台、四棵番茄，一个夏天收了二十斤。',
+          tags: ['阳台种菜', '番茄', '新手园艺'],
+        },
+      }),
     );
     await page.keyboard.press('Alt+Meta+KeyE');
     const intro = page.getByRole('dialog', { name: '第一次用 AI 智能完善' });

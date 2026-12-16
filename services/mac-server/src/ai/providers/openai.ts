@@ -4,15 +4,19 @@ import {
   isAbort,
   providerError,
   ProviderError,
+  TOOL_CUT_OFF,
   type AIProvider,
   type AiChatEvents,
   type AiChatRequest,
   type AiChatResult,
+  type AiImage,
   type AiTextRequest,
   type AiTextResult,
 } from '../provider.js';
 import type { AdapterOptions } from './anthropic.js';
 import { effectiveTimeout, fetchRelayModels } from './relay-models.js';
+
+const dataUrl = (image: AiImage): string => `data:${image.mimeType};base64,${image.data}`;
 
 /** GPT via the official `openai` SDK (Responses API). */
 export class OpenAIProvider implements AIProvider {
@@ -51,18 +55,16 @@ export class OpenAIProvider implements AIProvider {
           instructions: `${req.system}\n\n${req.context}`,
           input: req.messages.map((m) => ({ role: m.role, content: m.text })),
           max_output_tokens: req.maxOutputTokens,
-          ...(req.tool === undefined
+          ...(req.tools === undefined
             ? {}
             : {
-                tools: [
-                  {
-                    type: 'function' as const,
-                    name: req.tool.name,
-                    description: req.tool.description,
-                    parameters: req.tool.schema,
-                    strict: true,
-                  },
-                ],
+                tools: req.tools.map((tool) => ({
+                  type: 'function' as const,
+                  name: tool.name,
+                  description: tool.description,
+                  parameters: tool.schema,
+                  strict: true,
+                })),
               }),
           store: false,
           stream: true,
@@ -77,7 +79,7 @@ export class OpenAIProvider implements AIProvider {
           event.type === 'response.output_item.added' &&
           event.item.type === 'function_call'
         ) {
-          events.toolStarted();
+          events.toolStarted(event.item.name);
         } else if (event.type === 'response.completed' || event.type === 'response.incomplete') {
           final = event.response;
         } else if (event.type === 'response.failed' || event.type === 'error') {
@@ -89,6 +91,7 @@ export class OpenAIProvider implements AIProvider {
     }
     if (final === undefined) throw providerError('provider_unavailable', 'the stream ended early');
     let toolInput: unknown = null;
+    let toolName: string | null = null;
     for (const item of final.output) {
       if (item.type === 'message') {
         for (const content of item.content) {
@@ -96,16 +99,18 @@ export class OpenAIProvider implements AIProvider {
         }
       } else if (item.type === 'function_call' && toolInput === null) {
         toolInput = parseArguments(item.arguments);
+        toolName = item.name;
       }
     }
     const reason = final.incomplete_details?.reason;
     if (reason === 'content_filter') throw providerError('content_blocked');
     if (reason === 'max_output_tokens' && toolInput !== null) {
-      throw providerError('invalid_output', 'tool input was cut off');
+      throw providerError('invalid_output', TOOL_CUT_OFF);
     }
     return {
       text: text.join(''),
       toolInput,
+      toolName,
       model: final.model,
       usage: {
         input_tokens: final.usage?.input_tokens ?? 0,
@@ -128,7 +133,22 @@ export class OpenAIProvider implements AIProvider {
       response = await client.responses.create(
         {
           model: req.model,
-          input: req.prompt,
+          input:
+            req.images === undefined || req.images.length === 0
+              ? req.prompt
+              : [
+                  {
+                    role: 'user',
+                    content: [
+                      { type: 'input_text', text: req.prompt },
+                      ...req.images.map((image) => ({
+                        type: 'input_image' as const,
+                        image_url: dataUrl(image),
+                        detail: 'auto' as const,
+                      })),
+                    ],
+                  },
+                ],
           max_output_tokens: req.maxOutputTokens,
           ...(req.system === undefined ? {} : { instructions: req.system }),
           ...(req.jsonSchema === undefined
@@ -207,6 +227,7 @@ export class NewApiProvider implements AIProvider {
     });
     const text: string[] = [];
     const args: string[] = [];
+    let toolName: string | null = null;
     let called = false;
     let finish: string | null = null;
     let model = req.model;
@@ -220,20 +241,18 @@ export class NewApiProvider implements AIProvider {
             { role: 'system' as const, content: `${req.system}\n\n${req.context}` },
             ...req.messages.map((m) => ({ role: m.role, content: m.text })),
           ],
-          ...(req.tool === undefined
+          ...(req.tools === undefined
             ? {}
             : {
-                tools: [
-                  {
-                    type: 'function' as const,
-                    function: {
-                      name: req.tool.name,
-                      description: req.tool.description,
-                      parameters: req.tool.schema,
-                      strict: true,
-                    },
+                tools: req.tools.map((tool) => ({
+                  type: 'function' as const,
+                  function: {
+                    name: tool.name,
+                    description: tool.description,
+                    parameters: tool.schema,
+                    strict: true,
                   },
-                ],
+                })),
               }),
           stream: true,
           stream_options: { include_usage: true },
@@ -255,12 +274,13 @@ export class NewApiProvider implements AIProvider {
           text.push(delta.content);
           events.text(delta.content);
         }
-        // Only the first call counts: one tool, one target.
+        // Only the first call counts.
         const call = delta.tool_calls?.find((c) => c.index === 0);
         if (call !== undefined) {
           if (!called) {
             called = true;
-            events.toolStarted();
+            toolName = call.function?.name ?? null;
+            events.toolStarted(toolName ?? '');
           }
           if (call.function?.arguments !== undefined) args.push(call.function.arguments);
         }
@@ -274,11 +294,11 @@ export class NewApiProvider implements AIProvider {
       throw classify(err, req.signal);
     }
     if (finish === 'content_filter') throw providerError('content_blocked');
-    if (finish === 'length' && called)
-      throw providerError('invalid_output', 'tool input was cut off');
+    if (finish === 'length' && called) throw providerError('invalid_output', TOOL_CUT_OFF);
     return {
       text: text.join(''),
       toolInput: called ? parseArguments(args.join('')) : null,
+      toolName,
       model,
       usage,
       finish: finish === 'length' ? 'max_tokens' : 'stop',
@@ -305,7 +325,19 @@ export class NewApiProvider implements AIProvider {
           max_completion_tokens: req.maxOutputTokens,
           messages: [
             ...(req.system === undefined ? [] : [{ role: 'system' as const, content: req.system }]),
-            { role: 'user', content: req.prompt },
+            {
+              role: 'user',
+              content:
+                req.images === undefined || req.images.length === 0
+                  ? req.prompt
+                  : [
+                      { type: 'text', text: req.prompt },
+                      ...req.images.map((image) => ({
+                        type: 'image_url' as const,
+                        image_url: { url: dataUrl(image) },
+                      })),
+                    ],
+            },
           ],
           ...(req.jsonSchema === undefined
             ? {}
@@ -330,17 +362,18 @@ export class NewApiProvider implements AIProvider {
     if (choice?.finish_reason === 'content_filter' || choice?.message.refusal) {
       throw providerError('content_blocked');
     }
-    if (typeof choice?.message.content !== 'string' || choice.message.content.length === 0) {
-      throw providerError('invalid_output');
-    }
+    const cut = choice?.finish_reason === 'length';
+    const text = choice?.message.content ?? '';
+    // Nothing but thinking, cut off at the limit: the caller asks again with more room.
+    if (text === '' && !cut) throw providerError('invalid_output');
     return {
-      text: choice.message.content,
+      text,
       model: response.model || req.model,
       usage: {
         input_tokens: response.usage?.prompt_tokens ?? 0,
         output_tokens: response.usage?.completion_tokens ?? 0,
       },
-      finish: choice.finish_reason === 'length' ? 'max_tokens' : 'stop',
+      finish: cut ? 'max_tokens' : 'stop',
     };
   }
 }

@@ -450,7 +450,7 @@ describe('AI jobs with language and prompts (QC-075)', () => {
     const { prompt } = sent(fake, 0);
     expect(prompt).toContain('補充要求：微信視頻號標題要有數字，呼應《京都秋天》。');
     // The platform's own title limit is in the request.
-    expect(prompt).toContain('微信視頻號（wechat_channels）：標題 ≤ 16 字');
+    expect(prompt).toContain('微信視頻號（wechat_channels）：標題 8–15 字，上限 16 字');
     expect((await s.client.ai.preferences()).last_models.suggestions?.provider).toBe('openai');
   });
 

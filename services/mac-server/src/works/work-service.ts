@@ -647,6 +647,28 @@ export class WorkService {
     });
   }
 
+  /**
+   * Whether the title or description as it is now was written by AI (QC-266),
+   * not by the user: the newest revision that introduced it says so.
+   */
+  aiWrote(id: string, field: 'title' | 'description'): boolean {
+    const row = this.requireRow(id);
+    const read = (r: RevisionRow): string =>
+      field === 'title' ? r.title : parseWorkSource(this.readSnapshot(r)).body.trim();
+    let revision: RevisionRow | null = this.requireRevision(id, row.current_revision_id);
+    const now = read(revision);
+    // Far enough back for any real history; older than that counts as the user's.
+    for (let n = 0; n < 200; n += 1) {
+      const parent: RevisionRow | null =
+        revision.parent_revision_id === null
+          ? null
+          : this.requireRevision(id, revision.parent_revision_id);
+      if (parent === null || read(parent) !== now) return revision.source === 'ai_accepted';
+      revision = parent;
+    }
+    return false;
+  }
+
   /** One historical revision with its Markdown snapshot. */
   revision(id: string, revisionId: string): RevisionDetail {
     this.reconcileExternalChange(this.requireRow(id));

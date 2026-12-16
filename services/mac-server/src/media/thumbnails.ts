@@ -109,13 +109,30 @@ export async function renderThumbnail(
       throw new Error('Thumbnail must not replace the original');
     }
   }
+  const { buffer, meta } = await shrink(source, spec);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  atomicWriteFileSync(target, buffer);
+  return meta.autoOrient;
+}
+
+async function shrink(
+  source: string,
+  spec: ThumbnailSpec,
+): Promise<{ buffer: Buffer; meta: Metadata }> {
   const image = sharp(source, { failOn: 'error', limitInputPixels: 268_402_689 });
   const meta = await image.metadata();
   const buffer =
     process.platform === 'darwin' && meta.format === 'heif' && meta.compression === 'hevc'
       ? await hevcThumbnail(source, meta, spec)
       : await encode(image, spec);
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  atomicWriteFileSync(target, buffer);
-  return meta.autoOrient;
+  return { buffer, meta };
+}
+
+/** Longest edge of a picture sent to an AI model: text in it stays readable. */
+export const AI_IMAGE_MAX_EDGE = 1024;
+
+/** A smaller JPEG of a picture, for an AI model (QC-266). Without the original's metadata. */
+export async function renderForAi(source: string): Promise<Buffer> {
+  const { buffer } = await shrink(source, { maxEdge: AI_IMAGE_MAX_EDGE, quality: 90 });
+  return sharp(buffer).flatten({ background: '#ffffff' }).jpeg({ quality: 82 }).toBuffer();
 }

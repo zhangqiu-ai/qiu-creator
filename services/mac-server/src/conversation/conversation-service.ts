@@ -14,9 +14,11 @@ import {
   ConversationWriteResultSchema,
   estimateTokens,
   ExtractPublishDataResultSchema,
+  NoMaterialDetailsSchema,
   PLATFORM_LIMITS,
   PlatformSchema,
   PublishChecklistSchema,
+  PublishFieldSchema,
   SendConversationMessageRequestSchema,
   TagSchema,
   type AiConcreteLanguage,
@@ -34,18 +36,31 @@ import {
   type ConversationStreamEvent,
   type ConversationTarget,
   type ConversationWriteResult,
+  type ExtractPublishDataRequest,
+  type ExtractPublishDataResult,
   type Platform,
   type Prompt,
   type PublishChecklist,
   type SendConversationMessageRequest,
   type SendConversationMessageResponse,
+  type WorkType,
 } from '@qiu-creator/contracts';
 import { z } from 'zod';
 import type { AiService, AiTaskExecutor } from '../ai/ai-service.js';
 import type { ExtractAiService } from '../ai/extract-tasks.js';
+import type { Problem } from '../ai/fill-prompts.js';
 import { LANGUAGE_NAMES, resolveLanguage } from '../ai/language.js';
 import { builtinRewriteMode, expandPrompt, type PromptService } from '../ai/prompt-service.js';
-import { providerError, type AiChatRequest, type AiTextResult } from '../ai/provider.js';
+import {
+  ProviderError,
+  providerError,
+  retryLimit,
+  TOOL_CUT_OFF,
+  type AiChatEvents,
+  type AiChatRequest,
+  type AiChatResult,
+  type AiTextResult,
+} from '../ai/provider.js';
 import type { Principal } from '../auth/token-service.js';
 import type { Db } from '../db/database.js';
 import { notFound, ServiceError } from '../errors.js';
@@ -60,6 +75,11 @@ import {
   commandSystem,
   conflictLine,
   extractedLine,
+  FILL_TOOL,
+  FILL_TOOL_NAME,
+  noMaterialLine,
+  overLimitLine,
+  overTargetLine,
   fullBodyDeleteNotAllowedLine,
   rewriteTool,
   rewroteLine,
@@ -99,6 +119,12 @@ interface MessageRow {
   updated_at: string;
 }
 
+const FillInputSchema = z.object({
+  platforms: z.array(PlatformSchema).min(1),
+  fields: z.array(PublishFieldSchema),
+  only_empty: z.boolean(),
+  title_only: z.boolean().default(false),
+});
 const TextInputSchema = z.object({ text: z.string() });
 const TagsInputSchema = z.object({ tags: z.array(z.string()) });
 
@@ -410,9 +436,13 @@ export class ConversationService {
       }
       const provider = req.provider ?? this.defaultProvider(target);
       const submitted =
-        command?.name === 'extract' && target.kind === 'variant'
+        command?.name === 'extract'
           ? this.extract.create(workId, {
-              platform: target.platform,
+              platform: extractPlatform(command, target),
+              ...(command.platforms === undefined ? {} : { platforms: command.platforms }),
+              ...(command.only_empty === undefined ? {} : { only_empty: command.only_empty }),
+              ...(command.another === undefined ? {} : { another: command.another }),
+              ...(command.title_only === undefined ? {} : { title_only: command.title_only }),
               provider,
               ...(req.model === undefined ? {} : { model: req.model }),
               ...(command.fields === undefined ? {} : { fields: command.fields }),
@@ -510,7 +540,10 @@ export class ConversationService {
         // For the estimate and the record: the work and the message. The
         // executor builds the turn itself (history, target, tool).
         input: {
-          system: command === null ? chatSystem(ids.language) : commandSystem(),
+          system:
+            command === null
+              ? chatSystem(ids.language, this.works.get(workId).type)
+              : commandSystem(),
           prompt: `${workContext(this.works.get(workId).title, base)}\n\n${req.text || '（指令）'}`,
           max_output_tokens: outputBudget,
         },
@@ -667,9 +700,18 @@ export class ConversationService {
     };
     const ctxNotes = this.memory?.buildContext(turn);
     this.memory?.track(author.id, ctxNotes?.used ?? [], ctx.job.id);
+    // What each field was when the author asked: a field changed since is theirs.
+    const asked = new Map(
+      PlatformSchema.options.flatMap((p) =>
+        PublishFieldSchema.options.map(
+          (f) => [`${p}.${f}`, JSON.stringify(this.variants.fieldState(workId, p, f))] as const,
+        ),
+      ),
+    );
     const request: AiChatRequest = {
       model: ctx.job.model,
-      system: command === null ? chatSystem(language) : commandSystem(),
+      system:
+        command === null ? chatSystem(language, this.works.get(workId).type) : commandSystem(),
       context:
         workContext(this.works.get(workId).title, base) +
         (ctxNotes?.notes.length
@@ -678,19 +720,32 @@ export class ConversationService {
           : ''),
       messages: [
         ...this.history(workId, author.seq, turn),
-        { role: 'user', text: this.turnText(author.text, target, current, command, library, base) },
+        {
+          role: 'user',
+          text: this.turnText(
+            author.text,
+            target,
+            current,
+            command,
+            library,
+            base,
+            this.works.get(workId).type,
+          ),
+        },
       ],
-      ...(command === null ? { tool: rewriteTool(target) } : {}),
+      ...(command === null ? { tools: [rewriteTool(target), FILL_TOOL] } : {}),
       maxOutputTokens: ctx.input.max_output_tokens,
       signal: ctx.signal,
     };
-    const result = await this.ai.streamChat(ctx.job.provider, request, ctx.apiKey, ctx.baseUrl, {
+    const result = await this.stream(ctx, request, command !== null, reply, {
       text: (delta) => {
         // Commands stream the new text into the body, not the conversation.
         if (command !== null) return;
         this.appendText(workId, reply.id, delta);
       },
-      toolStarted: () => {
+      toolStarted: (name) => {
+        // The target is not what a fill changes.
+        if (name === FILL_TOOL_NAME) return;
         this.emit({ type: 'tool_started', work_id: workId, message_id: reply.id, target });
       },
     });
@@ -698,6 +753,9 @@ export class ConversationService {
 
     // What to write: a command's whole output, or the tool's input.
     const said = command === null ? (this.live.get(reply.id) ?? result.text).trim() : '';
+    if (command === null && result.toolName === FILL_TOOL_NAME) {
+      return this.fill(ctx, reply, result, asked, language);
+    }
     let rewrite: string | string[] | null = null;
     let fallbackReply: string | null = null;
     if (command !== null) {
@@ -740,6 +798,31 @@ export class ConversationService {
       this.finishReply(reply, { status: 'done', text: fallbackReply ?? said });
       return result;
     }
+    const usage = { ...result.usage };
+    let marked: Problem | null = null;
+    if (target.kind === 'variant') {
+      const value =
+        target.field === 'tags'
+          ? Array.isArray(rewrite)
+            ? rewrite
+            : cleanTags(rewrite.split('\n'))
+          : Array.isArray(rewrite)
+            ? rewrite.join('')
+            : rewrite;
+      const fitted = await this.extract.fit(ctx, workId, target.platform, target.field, value);
+      marked = fitted.refused ? null : fitted.violation;
+      usage.input_tokens += fitted.usage.input_tokens;
+      usage.output_tokens += fitted.usage.output_tokens;
+      rewrite = fitted.value;
+      if (fitted.refused && fitted.violation !== null) {
+        const last = Array.isArray(rewrite) ? rewrite.join('、') : rewrite;
+        this.finishReply(reply, {
+          status: 'done',
+          text: overLimitLine(label, fitted.violation, last, language),
+        });
+        return { ...result, usage };
+      }
+    }
     const outcome =
       target.kind === 'body'
         ? this.writeBody(workId, reply, target, base, rewrite, ctx.job.id)
@@ -747,7 +830,10 @@ export class ConversationService {
     if (outcome.kind === 'written') {
       this.finishReply(reply, {
         status: 'done',
-        text: said === '' ? rewroteLine(label, language) : said,
+        text: [
+          said === '' ? rewroteLine(label, language) : said,
+          ...(marked === null ? [] : [overTargetLine(label, marked, language)]),
+        ].join('\n\n'),
         result: outcome.result,
       });
     } else {
@@ -757,8 +843,111 @@ export class ConversationService {
         conflict: outcome.conflict,
       });
     }
-    return result satisfies AiTextResult;
+    return { ...result, usage } satisfies AiTextResult;
   };
+
+  /**
+   * One turn; asked again once, with twice the room, when what it was to
+   * write was cut off: half a rewrite must never reach the work.
+   */
+  private async stream(
+    ctx: Parameters<AiTaskExecutor>[0],
+    request: AiChatRequest,
+    rewrites: boolean,
+    reply: MessageRow,
+    events: AiChatEvents,
+  ): Promise<AiChatResult> {
+    const once = (maxOutputTokens: number): Promise<AiChatResult> =>
+      this.ai.streamChat(
+        ctx.job.provider,
+        { ...request, maxOutputTokens },
+        ctx.apiKey,
+        ctx.baseUrl,
+        events,
+      );
+    const cutOff = (err: unknown): boolean =>
+      err instanceof ProviderError && err.detail === TOOL_CUT_OFF;
+    let first: AiChatResult | null = null;
+    try {
+      first = await once(request.maxOutputTokens);
+      if (!rewrites || first.finish !== 'max_tokens' || ctx.signal.aborted) return first;
+    } catch (err) {
+      if (!cutOff(err)) throw err;
+    }
+    this.live.set(reply.id, '');
+    this.saveText(reply.id, '');
+    const second = await once(retryLimit(request.maxOutputTokens));
+    if (rewrites && second.finish === 'max_tokens') {
+      throw providerError('invalid_output', 'the rewrite was cut off');
+    }
+    return first === null
+      ? second
+      : {
+          ...second,
+          usage: {
+            input_tokens: first.usage.input_tokens + second.usage.input_tokens,
+            output_tokens: first.usage.output_tokens + second.usage.output_tokens,
+          },
+        };
+  }
+
+  /** The model asked to fill platform fields: the same engine as the buttons (QC-266). */
+  private async fill(
+    ctx: Parameters<AiTaskExecutor>[0],
+    reply: MessageRow,
+    said: AiChatResult,
+    asked: ReadonlyMap<string, string>,
+    language: AiConcreteLanguage,
+  ): Promise<AiTextResult> {
+    const parsed = FillInputSchema.safeParse(said.toolInput);
+    if (!parsed.success) throw providerError('invalid_output', 'tool input does not match');
+    const platforms = [...new Set(parsed.data.platforms)];
+    const fields = [...new Set(parsed.data.fields)];
+    const [first] = platforms;
+    const [only] = fields;
+    if (first === undefined) throw providerError('invalid_output', 'no platform to fill');
+    // One field named: the author means it, whoever wrote it, unless it changed since.
+    const explicit =
+      !parsed.data.only_empty &&
+      only !== undefined &&
+      fields.length === 1 &&
+      platforms.every(
+        (p) =>
+          asked.get(`${p}.${only}`) ===
+          JSON.stringify(this.variants.fieldState(reply.work_id, p, only)),
+      );
+    const request: ExtractPublishDataRequest = {
+      platform: first,
+      platforms,
+      provider: ctx.job.provider,
+      interface_language: language,
+      ...(fields.length === 0 ? {} : { fields }),
+      ...(parsed.data.only_empty ? { only_empty: true } : {}),
+      ...(parsed.data.title_only ? { title_only: true } : {}),
+      ...(explicit ? { explicit: true } : {}),
+    };
+    // The engine's result is the reply.
+    this.live.set(reply.id, '');
+    try {
+      const ran = await this.extract.fill(ctx, reply.work_id, request);
+      this.finishReply(reply, extractEnding(ctx.job.id, ran.result, language));
+      return {
+        ...said,
+        usage: {
+          input_tokens: said.usage.input_tokens + ran.usage.input_tokens,
+          output_tokens: said.usage.output_tokens + ran.usage.output_tokens,
+        },
+      };
+    } catch (err) {
+      if (!(err instanceof ServiceError) || err.code !== 'no_material') throw err;
+      const next = NoMaterialDetailsSchema.safeParse(err.details);
+      this.finishReply(reply, {
+        status: 'done',
+        text: noMaterialLine(next.success ? next.data.next : 'write_text', language),
+      });
+      return said;
+    }
+  }
 
   /** Earlier messages for the turn: finished ones, newest kept first within the budget. */
   private history(
@@ -797,8 +986,9 @@ export class ConversationService {
     command: ConversationCommand | null,
     library: Prompt | null,
     base: string,
+    workType: WorkType,
   ): string {
-    const block = targetBlock(target, current);
+    const block = targetBlock(target, current, workType);
     if (command === null) return `${block}\n\n作者：${text}`;
     const builtin = library?.builtin === true ? builtinRewriteMode(library.id) : undefined;
     const instruction =
@@ -1096,12 +1286,16 @@ export class ConversationService {
       return;
     }
     if (!this.db.open) return;
-    const reply = this.db
+    // More than one reply when the same extraction was asked for twice.
+    const replies = this.db
       .prepare<[string], MessageRow>(
         `SELECT * FROM work_conversation_messages WHERE ai_job_id = ? AND status = 'streaming'`,
       )
-      .get(event.entity_id);
-    if (reply === undefined) return;
+      .all(event.entity_id);
+    for (const reply of replies) this.onJobEnd(event, reply);
+  }
+
+  private onJobEnd(event: ChangeEvent, reply: MessageRow): void {
     if (event.action === 'ai_job.cancelled') {
       this.finishReply(reply, { status: 'stopped' });
       return;
@@ -1123,17 +1317,42 @@ export class ConversationService {
       return;
     }
     const language = AiConcreteLanguageSchema.catch('zh-Hant').parse(reply.language);
-    this.finishReply(reply, {
-      status: 'done',
-      text: extractedLine(outcome.data.platform, language),
-      result: {
-        kind: 'extract',
-        ai_job_id: job.id,
-        platform: outcome.data.platform,
-        before_revision: outcome.data.before_revision,
-        fields: outcome.data.fields,
-        restorable: outcome.data.fields.some((f) => f.status === 'written'),
-      },
+    this.finishReply(reply, extractEnding(job.id, outcome.data, language));
+  }
+}
+
+/** The platform an `extract` command starts from. */
+function extractPlatform(command: ConversationCommand, target: ConversationTarget): Platform {
+  if (target.kind === 'variant' && command.platforms?.includes(target.platform) !== false) {
+    return target.platform;
+  }
+  const first = command.platforms?.[0];
+  if (first === undefined) {
+    throw new ServiceError(400, 'validation_error', 'extract needs a platform', {
+      field: 'command',
     });
   }
+  return first;
+}
+
+/** How a reply that filled platform fields ends. */
+function extractEnding(
+  jobId: string,
+  result: ExtractPublishDataResult,
+  language: AiConcreteLanguage,
+): { status: 'done'; text: string; result: ConversationWriteResult } {
+  const written = result.fields.filter((f) => f.status === 'written');
+  return {
+    status: 'done',
+    text: extractedLine(result, language),
+    result: {
+      kind: 'extract',
+      ai_job_id: jobId,
+      platform: result.platform,
+      before_revision: result.before_revision,
+      fields: result.fields,
+      platforms: [...new Set(written.map((f) => f.platform ?? result.platform))],
+      restorable: written.length > 0,
+    },
+  };
 }
