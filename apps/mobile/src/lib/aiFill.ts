@@ -671,8 +671,11 @@ export function fixBarFor(args: {
   canCover: boolean;
   /** The field (or description) has an AI result still to undo. */
   ran: boolean;
+  /** 【待補充】 left in the field: only the author can fill those, so the AI button stays away. */
+  placeholders?: number | undefined;
 }): 'title' | 'summary' | 'tags' | 'cover' | 'description' | null {
   const { id, level, ran } = args;
+  if (args.placeholders !== undefined && args.placeholders > 0 && !ran) return null;
   if (id === 'body') {
     return args.hasWorkDescription && (level !== 'ok' || ran) ? 'description' : null;
   }

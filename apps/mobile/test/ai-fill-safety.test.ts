@@ -243,6 +243,13 @@ void test('a publish-check row gets the AI bar of its own field only while it ne
   assert.equal(fixBarFor({ ...base, id: 'title', level: 'ok', ran: true }), 'title');
   assert.equal(fixBarFor({ ...base, id: 'cover', level: 'blocking', canCover: false }), null);
   assert.equal(fixBarFor({ ...base, id: 'account', level: 'blocking' }), null);
+  // 【待補充】 left: only the author fixes it, so no AI button; an AI result to undo keeps its bar.
+  assert.equal(fixBarFor({ ...base, id: 'body', level: 'blocking', placeholders: 2 }), null);
+  assert.equal(fixBarFor({ ...base, id: 'title', level: 'blocking', placeholders: 1 }), null);
+  assert.equal(
+    fixBarFor({ ...base, id: 'title', level: 'blocking', placeholders: 1, ran: true }),
+    'title',
+  );
   assert.equal(fixBarFor({ ...base, id: 'images', level: 'blocking' }), null);
 });
 
