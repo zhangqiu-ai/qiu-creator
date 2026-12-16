@@ -10,6 +10,7 @@ import type {
 import { AppState } from 'react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { af, runErrorTextOf } from '../i18n/aiFill';
+import { generatedNote, placeholderTotal } from './createNote';
 import { applyRoute, heldForReferences, referencesFromError } from './referenceChanges';
 import {
   buildDescriptionRequest,
@@ -284,7 +285,16 @@ export function useCreateAi(input: CreateAiInput) {
         if (draft?.status === 'written' && draft.revision_id !== null) {
           setNote({
             kind: 'draft',
-            text: typed ? af('mineKept') : af('noteDrafted'),
+            text: typed
+              ? af('mineKept')
+              : generatedNote(
+                  {
+                    written: af('noteDraftedChars', { chars: writtenChars(result.text) }),
+                    checkFacts: af('noteCheckFacts'),
+                    gaps: (count) => af('noteGaps', { count }),
+                  },
+                  placeholderTotal(result.full_markdown),
+                ),
             before: source,
             written: draft.revision_id,
             ...(typed ? { historyOnly: true } : {}),
@@ -328,7 +338,14 @@ export function useCreateAi(input: CreateAiInput) {
         kind: action === 'continue' ? 'continue' : 'rewrite',
         text:
           action === 'continue'
-            ? af('noteMore', { chars: writtenChars(result.text) })
+            ? generatedNote(
+                {
+                  written: af('noteMore', { chars: writtenChars(result.text) }),
+                  checkFacts: af('noteCheckFacts'),
+                  gaps: (count) => af('noteGaps', { count }),
+                },
+                placeholderTotal(result.text),
+              )
             : af('noteRewrote'),
         before: source,
         written: saved.current_revision_id,

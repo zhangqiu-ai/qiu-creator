@@ -367,6 +367,13 @@ const messages = {
   ],
   docRunning: ['AI 正在寫…', 'AI 正在写…', 'AI is writing…'],
   noteDrafted: ['AI 起草好了', 'AI 起草好了', 'AI wrote a draft'],
+  noteDraftedChars: ['AI 起草了 {chars} 字', 'AI 起草了 {chars} 字', 'AI drafted {chars} chars'],
+  noteCheckFacts: ['發布前請核對事實', '发布前请核对事实', 'Check the facts before publishing'],
+  noteGaps: [
+    '還有 {count} 處【待補充】要你補',
+    '还有 {count} 处【待补充】要你补',
+    '{count|gap|gaps} marked 【待補充】 left for you',
+  ],
   noteMore: ['AI 接著寫了 {chars} 字', 'AI 接着写了 {chars} 字', 'AI added {chars} chars'],
   noteRewrote: ['AI 改好了', 'AI 改好了', 'AI changed the text'],
   draftSkipped: [

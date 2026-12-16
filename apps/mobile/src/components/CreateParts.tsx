@@ -108,7 +108,12 @@ export function AiNoteLine(props: {
     <View style={styles.note} accessibilityRole="alert">
       <SymbolIcon name="checkmark.circle.fill" size={15} color={colors.ok} />
       <Text style={[styles.noteText, { color: colors.ok }]}>{props.text}</Text>
-      <Pressable onPress={props.onUndo} accessibilityRole="button" hitSlop={8}>
+      <Pressable
+        onPress={props.onUndo}
+        accessibilityRole="button"
+        hitSlop={8}
+        style={styles.noteUndoBtn}
+      >
         <Text style={[styles.noteUndo, { color: colors.accent }]}>{props.undoLabel}</Text>
       </Pressable>
     </View>
@@ -372,6 +377,7 @@ const styles = StyleSheet.create({
   pendingBtn: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
   note: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 28 },
   noteText: { flexShrink: 1, fontSize: 14 },
+  noteUndoBtn: { flexShrink: 0 },
   noteUndo: { fontSize: 14, fontWeight: '600' },
   modalRoot: { flex: 1, justifyContent: 'flex-end' },
   scrim: { ...StyleSheet.absoluteFill },
