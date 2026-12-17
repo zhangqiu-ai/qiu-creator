@@ -5,7 +5,9 @@ import type {
   VariantView,
   WorkDetail,
 } from '@qiu-creator/contracts';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { t } from '../i18n';
+import { platformLabel } from './format';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AiFieldBar, type PlanItem } from '../components/AiFillParts';
 import { af, runErrorTextOf } from '../i18n/aiFill';
 import {
@@ -15,7 +17,6 @@ import {
   canUndoWorkWrite,
   descriptionAction,
   descriptionGapOf,
-  descriptionInFillAll,
   hasCoverSource,
   parseTags,
   type PlanPick,
@@ -26,6 +27,12 @@ import {
   type FieldOutcome,
   type PlatformValues,
   fixBarFor,
+  summarizeUndo,
+  defaultUnpicked,
+  type UndoSummary,
+  candidateCheck,
+  type DescriptionSent,
+  undoAllChanges,
   type FillBatch,
   type FillKind,
   type RunErrorKey,
@@ -36,6 +43,10 @@ import { hapticSelection } from './haptics';
 import { precheckMaterial, withVideoConfirmed, type VideoAskInfo } from './videoAsk';
 import { slotOf, useAiFill } from './useAiFill';
 import { useAiFillSetup } from './useAiFillSetup';
+
+/** What writing an AI's suggested description came to: the revisions around it, or why not. */
+export type AdoptResult =
+  { status: 'ok'; before: string; after: string } | { status: 'conflict' | 'failed' };
 
 export interface AdaptAiInput {
   client: CreatorHubClient;
@@ -54,6 +65,10 @@ export interface AdaptAiInput {
   setVariantTitle: (value: string) => void;
   setVariantSummary: (value: string) => void;
   setError: (value: string | null) => void;
+  /** 「用這句」 for the work's own description: save this text as the description (true: saved). */
+  applyDescription?: ((text: string, jobId: string) => Promise<AdoptResult>) | undefined;
+  /** True while the description has typing not saved yet. */
+  descriptionUnsaved?: boolean | undefined;
   /** Every platform's variant, for what the platform row says about each. */
   variants: readonly VariantView[];
   /** The platforms this work type has, in order. */
@@ -101,6 +116,8 @@ export function useAdaptAi(input: AdaptAiInput) {
     setVariantTitle,
     setVariantSummary,
     setError,
+    applyDescription,
+    descriptionUnsaved,
     variants,
     platforms,
     description,
@@ -129,6 +146,30 @@ export function useAdaptAi(input: AdaptAiInput) {
   const [consentFailed, setConsentFailed] = useState(false);
   const [pendingFill, setPendingFill] = useState<(() => void) | null>(null);
   const [undoneSlots, setUndoneSlots] = useState<Record<string, true>>({});
+  /** What the last undo said about itself (kept fields, fields it could not undo). */
+  const [undoNote, setUndoNote] = useState<string | null>(null);
+  /** Fields an undo kept because they were changed since: not offered to 「全部撤銷」 again. */
+  const [keptSlots, setKeptSlots] = useState<Record<string, true>>({});
+  /** What the last description request was sent with (text and revision); see `candidateCheck`. */
+  const descSentRef = useRef<DescriptionSent | null>(null);
+  const nameOfSlot = (key: string): string => {
+    const [p, f] = key.split(':');
+    if (p === undefined || f === undefined) return key;
+    return `${platformLabel(p as CreatorPlatform)}${fieldWordsFor(p as CreatorPlatform, f as PublishField)}`;
+  };
+  const noteFor = (sum: {
+    undone: string[];
+    kept: string[];
+    conflicted: string[];
+  }): string | null => {
+    const parts: string[] = [];
+    if (sum.kept.length > 0)
+      parts.push(af('undoAllKept', { names: sum.kept.map(nameOfSlot).join('、') }));
+    if (sum.conflicted.length > 0)
+      parts.push(af('undoAllLeft', { names: sum.conflicted.map(nameOfSlot).join('、') }));
+    if (parts.length === 0) return null;
+    return [af('undoAllDone', { count: sum.undone.length }), ...parts].join('；');
+  };
   /** Suggestions the user took with 「用這句」: written as the job's, so undoable like a fill. */
   const [usedSlots, setUsedSlots] = useState<Record<string, string>>({});
   const aiWorkType = work?.type ?? 'article';
@@ -304,7 +345,6 @@ export function useAdaptAi(input: AdaptAiInput) {
   /** Image works on 小紅書: the post's text is the work's own description. */
   const hasWorkDescription = (p: CreatorPlatform): boolean =>
     aiWorkType === 'image' && p === 'xiaohongshu';
-  const descriptionEmpty = description.trim() === '';
   /** The post's text is a gap when empty, and when over the limit (shortening it is the user's call). */
   const descriptionGap = descriptionGapOf(
     description,
@@ -354,7 +394,14 @@ export function useAdaptAi(input: AdaptAiInput) {
   });
 
   /** What 「AI 補齊」 counts on this platform. */
-  const fillCount = missing.length + (hasWorkDescription(platform) && descriptionEmpty ? 1 : 0);
+  const fillCount =
+    missing.length + (hasWorkDescription(platform) && description.trim() === '' ? 1 : 0);
+  /** Only the shared description is left, and it is over its limit: shortening it is the author's call. */
+  const onlySharedLeft =
+    hasWorkDescription(platform) &&
+    descriptionGap.over > 0 &&
+    fillCount === 0 &&
+    missing.length === 0;
   const othersNeed = platformStates.some((x) => x.platform !== platform && x.todo);
 
   // ---- the plan sheet: scope, ticks, cost ----
@@ -364,7 +411,8 @@ export function useAdaptAi(input: AdaptAiInput) {
   useEffect(() => {
     if (!planOpen) return;
     setScope('one');
-    setUnpicked(new Set());
+    // The shared description is rewritten only when the author ticks it; an empty one is written as usual.
+    setUnpicked(new Set(defaultUnpicked(descriptionGap.over)));
   }, [planOpen]);
 
   const plan = useMemo(() => {
@@ -375,7 +423,7 @@ export function useAdaptAi(input: AdaptAiInput) {
       const values = valuesOf(p);
       const coverOk = coverSourceOf(p);
       const lack = new Set<string>(missingFields(fillRules, p, values, aiWorkType, coverOk));
-      if (hasWorkDescription(p) && descriptionInFillAll(description)) lack.add('description');
+      if (hasWorkDescription(p) && descriptionGap.gap) lack.add('description');
       const order: string[] = ['title'];
       if (hasWorkDescription(p)) order.push('description');
       if (fillRules.hasSummary(p)) order.push('summary');
@@ -405,6 +453,11 @@ export function useAdaptAi(input: AdaptAiInput) {
         else if (field === 'tags') say = af('planTagsRow');
         else if (field === 'cover')
           say = af(aiWorkType === 'video' ? 'planCoverRow' : 'planCoverRowPicture');
+        else if (field === 'description' && descriptionGap.over > 0)
+          say = t('fill.planShortenShared', {
+            count: Array.from(description).length,
+            limit: PLATFORM_LIMITS.xiaohongshu.bodyMaxChars ?? 0,
+          });
         else if (field === 'description')
           say = aiWorkType === 'image' ? af('planWriteImages') : af('planWriteBody');
         else say = af('planWrite');
@@ -438,7 +491,8 @@ export function useAdaptAi(input: AdaptAiInput) {
     variants,
     work,
     description,
-    descriptionEmpty,
+    descriptionGap.gap,
+    descriptionGap.over,
     unpicked,
   ]);
   const planItems = plan.items;
@@ -455,13 +509,19 @@ export function useAdaptAi(input: AdaptAiInput) {
       const desc = chosen.some((i) => i.key.endsWith(':description'));
       return buildPlanBatches({
         picks,
-        workDescription: desc && revision !== null ? { workRevision: revision } : undefined,
+        workDescription:
+          desc && revision !== null
+            ? {
+                workRevision: revision,
+                shorten: descriptionGap.over > 0 ? PLATFORM_LIMITS.xiaohongshu.bodyMaxChars : null,
+              }
+            : undefined,
         provider: choice.provider,
         model: choice.model,
         language: aiSetup.language,
       });
     },
-    [aiSetup.choice, aiSetup.language, planItems, plan.picks],
+    [aiSetup.choice, aiSetup.language, planItems, plan.picks, descriptionGap.over],
   );
 
   useEffect(() => {
@@ -515,6 +575,12 @@ export function useAdaptAi(input: AdaptAiInput) {
         }
       }
       const batches = buildBatches(revision);
+      if (
+        wantsDescription &&
+        revision !== null &&
+        batches.some((b) => b.slots.includes('work:description'))
+      )
+        descSentRef.current = { text: description, revision, jobId: null };
       clearMarks(batches.flatMap((b) => b.slots));
       await submitBatches(batches);
     })();
@@ -614,7 +680,10 @@ export function useAdaptAi(input: AdaptAiInput) {
           } else {
             reloadVariants();
           }
-          setUndoneSlots((prev) => ({ ...prev, [slotOf(platform, field)]: true }));
+          const sum = summarizeUndo(res.items, [{ platform, fields: [field] }]);
+          if (sum.undone.length > 0)
+            setUndoneSlots((prev) => ({ ...prev, [slotOf(platform, field)]: true }));
+          else setUndoNote(noteFor(sum));
         })
         .catch(() => {
           setError(af('undoFailed'));
@@ -622,6 +691,77 @@ export function useAdaptAi(input: AdaptAiInput) {
     },
     [aiFill.slots, usedSlots, activeVariant, client, workId, platform, reloadVariants],
   );
+
+  const changesToUndo = undoAllChanges(
+    Object.fromEntries(
+      Object.entries(aiFill.slots).map(([k, v]) => [
+        k,
+        {
+          status: v.status,
+          ...(v.jobId !== undefined ? { jobId: v.jobId } : {}),
+          written: v.result?.status === 'written',
+        },
+      ]),
+    ),
+    { ...undoneSlots, ...keptSlots },
+  );
+  const undoAllCount = changesToUndo.reduce((n, c) => n + c.fields.length, 0);
+  /** What the last 「全部撤銷」 or field undo left: nothing is claimed that the service did not do. */
+  /** 「全部撤銷」: every field the last AI runs wrote, one platform and job at a time. */
+  const undoAll = (): void => {
+    setUndoNote(null);
+    void (async () => {
+      const revisions = new Map(variants.map((v) => [v.platform, v.revision] as const));
+      const total: UndoSummary = { undone: [], kept: [], conflicted: [] };
+      let failedAt = -1;
+      for (const [i, change] of changesToUndo.entries()) {
+        const base = revisions.get(change.platform);
+        if (base === undefined) {
+          total.conflicted.push(...change.fields.map((f) => slotOf(change.platform, f)));
+          continue;
+        }
+        try {
+          const res = await client.variants.undo(workId, {
+            changes: [
+              {
+                platform: change.platform,
+                base_revision: base,
+                ai_job_id: change.jobId,
+                fields: change.fields,
+              },
+            ],
+          });
+          const next = res.items[0]?.variant;
+          if (next != null) revisions.set(change.platform, next.revision);
+          const sum = summarizeUndo(res.items, [
+            { platform: change.platform, fields: change.fields },
+          ]);
+          total.undone.push(...sum.undone);
+          total.kept.push(...sum.kept);
+          total.conflicted.push(...sum.conflicted);
+        } catch {
+          failedAt = i;
+          break;
+        }
+      }
+      // A request that did not get through leaves its fields and every later one untouched.
+      if (failedAt >= 0)
+        for (const rest of changesToUndo.slice(failedAt))
+          total.conflicted.push(...rest.fields.map((f) => slotOf(rest.platform, f)));
+      setUndoneSlots((prev) => ({
+        ...prev,
+        ...Object.fromEntries(total.undone.map((k) => [k, true as const])),
+      }));
+      setKeptSlots((prev) => ({
+        ...prev,
+        ...Object.fromEntries(total.kept.map((k) => [k, true as const])),
+      }));
+      const note = noteFor(total);
+      if (failedAt >= 0) setError(af('undoFailed'));
+      setUndoNote(note);
+      reloadVariants();
+    })();
+  };
 
   const renderAiBar = (field: PublishField): React.JSX.Element => {
     const slot = aiFill.slots[slotOf(platform, field)];
@@ -709,6 +849,7 @@ export function useAdaptAi(input: AdaptAiInput) {
           model: choice.model,
           language: aiSetup.language,
         });
+        descSentRef.current = { text: description, revision, jobId: null };
         await submitBatches([{ request, slots: [descKey] }]);
       })();
     });
@@ -750,8 +891,55 @@ export function useAdaptAi(input: AdaptAiInput) {
     })();
   }, [descSlot, client, workId, flushWork, openHistory, reloadWork, setError, descKey]);
 
+  const [adopted, setAdopted] = useState<{ jobId: string; before: string; after: string } | null>(
+    null,
+  );
+  const descCandidate = descSlot?.result?.candidate;
+  const descJob = descSlot?.jobId;
+  // The first job to show for a request just sent is that request's: bound once, never moved.
+  if (descJob !== undefined && descSentRef.current !== null && descSentRef.current.jobId === null)
+    descSentRef.current.jobId = descJob;
+  const useDescriptionCandidate = (): void => {
+    if (descCandidate === undefined || descJob === undefined || applyDescription === undefined)
+      return;
+    const check = candidateCheck(descSentRef.current, descJob, {
+      text: description,
+      revision: workRevision,
+      unsaved: descriptionUnsaved === true,
+    });
+    if (check !== 'ok') {
+      setError(af(check === 'stale' ? 'candidateStale' : 'candidateUnknown'));
+      return;
+    }
+    void applyDescription(descCandidate, descJob).then((res) => {
+      if (res.status === 'ok') {
+        setAdopted({ jobId: descJob, before: res.before, after: res.after });
+        setUndoneSlots((prev) =>
+          Object.fromEntries(Object.entries(prev).filter(([k]) => k !== descKey)),
+        );
+      } else setError(af(res.status === 'conflict' ? 'candidateStale' : 'applyFailed'));
+    });
+  };
+  const undoAdopted = (): void => {
+    if (adopted === null) return;
+    if (!canUndoWorkWrite(workRevision, adopted.after)) {
+      openHistory();
+      return;
+    }
+    void client.works
+      .restore(workId, adopted.before, { base_revision: adopted.after })
+      .then(() => {
+        setUndoneSlots((prev) => ({ ...prev, [descKey]: true }));
+        reloadWork();
+      })
+      .catch(() => {
+        setError(af('undoFailed'));
+      });
+  };
+
   const renderDescriptionBar = (): React.JSX.Element => {
     const slot = descSlot;
+    const candidateUsed = adopted !== null && descJob === adopted.jobId && !descUndone;
     const written = slot?.status === 'done' && slot.result?.status === 'written' && !descUndone;
     // Undoing here restores the whole work as it was: only direct while nothing came after.
     const direct = canUndoWorkWrite(workRevision, slot?.result?.revision_id);
@@ -768,10 +956,39 @@ export function useAdaptAi(input: AdaptAiInput) {
         busy={slot?.status === 'running'}
         disabled={!online || aiSetup.choice === null || aiSetup.support !== 'yes'}
         onPress={runDescription}
-        outcome={descUndone ? null : slot?.result === undefined ? null : fieldOutcome(slot.result)}
-        onUndo={written ? (direct ? undoDescription : openHistory) : undefined}
-        undoLabel={written && !direct ? af('btnHistory') : undefined}
+        outcome={
+          descUndone
+            ? null
+            : candidateUsed
+              ? { key: 'written', tone: 'ok' }
+              : slot?.result === undefined
+                ? null
+                : fieldOutcome(slot.result)
+        }
+        onUndo={
+          candidateUsed
+            ? undoAdopted
+            : written
+              ? direct
+                ? undoDescription
+                : openHistory
+              : undefined
+        }
+        undoLabel={
+          candidateUsed
+            ? canUndoWorkWrite(workRevision, adopted.after)
+              ? undefined
+              : af('btnHistory')
+            : written && !direct
+              ? af('btnHistory')
+              : undefined
+        }
         onRetry={runDescription}
+        onUseCandidate={
+          descCandidate !== undefined && applyDescription !== undefined && !candidateUsed
+            ? useDescriptionCandidate
+            : undefined
+        }
       />
     );
   };
@@ -804,6 +1021,12 @@ export function useAdaptAi(input: AdaptAiInput) {
 
   return {
     renderFixFor,
+    undoAllCount,
+    undoAll,
+    undoNote,
+    dismissUndoNote: () => {
+      setUndoNote(null);
+    },
     videoAsk,
     confirmVideo,
     cancelVideo,
@@ -815,6 +1038,7 @@ export function useAdaptAi(input: AdaptAiInput) {
     consentFailed,
     missing,
     fillCount,
+    onlySharedLeft,
     othersNeed,
     canCover,
     platformStates,

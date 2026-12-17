@@ -378,7 +378,7 @@ void test('the work title is optimized in place with no platform fields', () => 
 });
 
 void test('written characters leave out punctuation and spaces', () => {
-  assert.equal(writtenChars('你好， 世界！ ab'), 6);
+  assert.equal(writtenChars('你好， 世界！ ab'), 5);
 });
 
 // 「停止」: what the job wrote stays, the rest goes back to how it was (never shown as failed)

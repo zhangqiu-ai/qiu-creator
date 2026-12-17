@@ -104,6 +104,7 @@ import {
   fieldOutcome,
   parseTags,
   writtenChars,
+  adoptFailure,
   type DocLength,
 } from '../lib/aiFill';
 import { useAdaptAi } from '../lib/useAdaptAi';
@@ -414,6 +415,11 @@ export function WorkDetailScreen({
     startFillAll,
     renderAiBar,
     renderFixFor,
+    undoAllCount,
+    undoAll,
+    undoNote,
+    dismissUndoNote,
+    onlySharedLeft,
     runErrorText,
     videoAsk: adaptVideoAsk,
     confirmVideo: confirmAdaptVideo,
@@ -433,6 +439,23 @@ export function WorkDetailScreen({
     setVariantTitle,
     setVariantSummary,
     setError,
+    descriptionUnsaved: dirty,
+    applyDescription: async (text, jobId) => {
+      if (work === null || dirty) return { status: 'conflict' };
+      const before = work.current_revision_id;
+      try {
+        // The AI's own write (an ai_accepted revision, as Mac does it): undoable, named in history.
+        const next = await client.works.patch(work.id, {
+          base_revision: before,
+          description: text,
+          ai_job_id: jobId,
+        });
+        await loadWork();
+        return { status: 'ok', before, after: next.current_revision_id };
+      } catch (err) {
+        return { status: adoptFailure(err instanceof ApiError ? err.status : null) };
+      }
+    },
     variants,
     platforms: platformsForWorkType(work?.type ?? 'article'),
     description: bodyDraft,
@@ -502,9 +525,12 @@ export function WorkDetailScreen({
     });
   const titleCounts = countsOf(titleDraft, (p) => PLATFORM_LIMITS[p].titleMaxChars);
   // A picture post on 小紅書 has no summary: its text is the description, up to its body limit.
+  // The other platforms write their own 摘要 for it, so only 小紅書's limit applies to this text.
   const descCounts = countsOf(bodyDraft, (p) =>
-    p === 'xiaohongshu' && work?.type === 'image'
-      ? PLATFORM_LIMITS[p].bodyMaxChars
+    work?.type === 'image'
+      ? p === 'xiaohongshu'
+        ? PLATFORM_LIMITS[p].bodyMaxChars
+        : null
       : PLATFORM_LIMITS[p].summaryMaxChars,
   );
   const imageCounts = platformsForWorkType('image').map((platform) => ({
@@ -1218,6 +1244,30 @@ export function WorkDetailScreen({
   /** The running line and the run's own error, above the fields (adapt and publish). */
   const renderAiNotices = (): React.JSX.Element => (
     <>
+      {undoNote !== null && (
+        <View
+          style={[styles.aiError, { backgroundColor: colors.surface, borderColor: colors.line }]}
+          accessibilityRole="alert"
+        >
+          <Text style={[styles.aiErrorText, { color: colors.ink2 }]}>{undoNote}</Text>
+          <Pressable onPress={dismissUndoNote} accessibilityRole="button" hitSlop={8}>
+            <Text style={[styles.aiErrorClose, { color: colors.accent }]}>{af('close')}</Text>
+          </Pressable>
+        </View>
+      )}
+      {undoAllCount > 1 && !aiFill.running && (
+        <View
+          style={[styles.aiError, { backgroundColor: colors.surface, borderColor: colors.line }]}
+          accessibilityRole="summary"
+        >
+          <Text style={[styles.aiErrorText, { color: colors.ink2 }]}>
+            {af('filledN', { count: undoAllCount })}
+          </Text>
+          <Pressable onPress={undoAll} accessibilityRole="button" hitSlop={8}>
+            <Text style={[styles.aiErrorClose, { color: colors.accent }]}>{af('undoAllBtn')}</Text>
+          </Pressable>
+        </View>
+      )}
       {aiFill.run?.error !== null && aiFill.run?.error !== undefined && !aiFill.running && (
         <View
           style={[styles.aiError, { backgroundColor: colors.surface, borderColor: colors.line }]}
@@ -1239,6 +1289,16 @@ export function WorkDetailScreen({
       {aiSetup.support === 'no' && (
         <Text style={[styles.aiProgress, { color: colors.bad, paddingHorizontal: 20 }]}>
           {af('errOldMac')}
+        </Text>
+      )}
+      {onlySharedLeft && !aiFill.running && aiSetup.support === 'yes' && (
+        <Text
+          style={[
+            styles.aiProgress,
+            { color: colors.ink2, paddingHorizontal: 20, paddingBottom: insets.bottom + 8 },
+          ]}
+        >
+          {t('fill.onlyShared')}
         </Text>
       )}
       {(fillCount > 0 || othersNeed || aiFill.running) && aiSetup.support === 'yes' && (
@@ -2638,7 +2698,7 @@ export function WorkDetailScreen({
             ? writtenChars(bodyDraft.slice(sel.start, sel.end))
             : null;
         })()}
-        totalChars={writtenChars(displayBody(bodyDraft, titleDraft))}
+        totalChars={writtenChars(bodyDraft)}
         onClose={() => {
           setDocSheetOpen(false);
         }}
