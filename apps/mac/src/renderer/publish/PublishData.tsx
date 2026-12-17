@@ -43,10 +43,12 @@ import type { OverrideSession, OverrideState } from '../preview/override-session
 import type { PhoneImage } from '../preview/phone-model.js';
 import { addTags } from '../TagEditor.js';
 import { ApplyDialog } from './ApplyDialog.js';
+import { CopyButton } from './CopyButton.js';
 import { CoverCard } from './CoverCard.js';
 import { FieldAi, FieldOffer, FillBanners, fillLine, isWriting, type Fill } from './Fill.js';
 import type { ExtractSession, ExtractState, RevertResult } from './extract-session.js';
 import {
+  copyOf,
   fieldsShown,
   frequentTags,
   gapsOf,
@@ -607,6 +609,7 @@ export function PublishData(props: PublishDataProps) {
         <FormHead
           platform={platform}
           gaps={gapsOf(platform, values)}
+          copy={<CopyAll platform={platform} values={values} />}
           fill={props.fill ?? null}
           marksOf={(p) => states.get(p)?.view.field_marks ?? {}}
           onGap={(field) => {
@@ -839,6 +842,7 @@ function FieldTools({
 function FormHead({
   platform,
   gaps,
+  copy,
   fill,
   marksOf,
   onGap,
@@ -850,6 +854,7 @@ function FormHead({
   marksOf: (platform: Platform) => OverrideState['view']['field_marks'];
   /** What is still missing (QC-268); each one leads to its field. */
   gaps: readonly Gap[];
+  copy: React.ReactNode;
   onGap: (field: PublishField) => void;
   sourceOpen: boolean;
   onToggleSource?: () => void;
@@ -906,6 +911,7 @@ function FormHead({
           ))}
         </p>
       </div>
+      {copy}
       {onToggleSource !== undefined && (
         <button
           type="button"
@@ -918,6 +924,21 @@ function FormHead({
         </button>
       )}
     </div>
+  );
+}
+
+/** 「複製全部」 (QC-283): the title, the description and the tags as one text. */
+export function CopyAll({ platform, values }: { platform: Platform; values: PublishValues }) {
+  return (
+    <CopyButton
+      key={platform}
+      all
+      text={copyOf(platform, values).all}
+      what={fieldsShown(platform, values)
+        .filter((f) => f !== 'cover')
+        .map((f) => fieldName(f, platform))
+        .join(t('publish.listSep'))}
+    />
   );
 }
 
@@ -1068,6 +1089,7 @@ export function FieldFoot({
   mark,
   hint,
   count,
+  copy,
   menu,
   next,
 }: {
@@ -1076,6 +1098,7 @@ export function FieldFoot({
   mark: React.ReactNode;
   hint?: React.ReactNode;
   count?: React.ReactNode;
+  copy?: React.ReactNode;
   menu?: React.ReactNode;
   next?: () => void;
 }) {
@@ -1104,6 +1127,7 @@ export function FieldFoot({
         <span className="pd-card__grow" />
         {hint}
         {count}
+        {copy}
         {menu}
       </div>
       {fill != null && <FieldOffer fill={fill} field={field} />}
@@ -1244,6 +1268,13 @@ function TitleCard(
           field="title"
           mark={chip}
           count={<Count count={charCount(values.title)} limit={limit} />}
+          copy={
+            <CopyButton
+              key={platform}
+              text={copyOf(platform, values).title}
+              what={fieldName('title', platform)}
+            />
+          }
           menu={
             <FieldMenu
               field="title"
@@ -1431,6 +1462,7 @@ function SummaryCard(
             )
           }
           count={<Count count={count} limit={limit} reference={platform === 'wechat_mp'} />}
+          copy={<CopyButton key={platform} text={copyOf(platform, values).summary} what={name} />}
           menu={
             // The work's description is every platform's already: nothing to copy.
             shared ? null : <FieldMenu field="summary" platform={platform} onSync={props.onApply} />
@@ -1624,6 +1656,15 @@ function TagsCard(
             ) : (
               <Count count={tags.length} limit={limit} />
             )
+          }
+          copy={
+            <CopyButton
+              key={platform}
+              // A tag still being typed counts: it is on screen.
+              text={copyOf(platform, { ...values, tags: addTags(tags, draft) }).tags}
+              what={fieldName('tags', platform)}
+              keepFocus
+            />
           }
           menu={
             <FieldMenu

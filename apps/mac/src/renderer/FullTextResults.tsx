@@ -8,7 +8,7 @@ import { countWords } from './format.js';
 import { Icon } from './Icon.js';
 import { currentLocale, t } from './i18n.js';
 
-async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string): Promise<boolean> {
   try {
     if (window.creatorhub !== undefined) await window.creatorhub.copyText(text);
     else await navigator.clipboard.writeText(text);
