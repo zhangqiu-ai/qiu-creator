@@ -45,3 +45,22 @@ void describe('Reminder once flag', async () => {
     assert.equal(withOnce(once, true), once);
   });
 });
+
+void describe('Change confirmation text', async () => {
+  const { parseChanges } = await import('../src/lib/botCards.ts');
+  void it('splits places and notes', () => {
+    const parsed = parseChanges(
+      '「旧一」\n→「新一」\n「旧二」\n→「新二」\n其中 1 处较长，只列出开头\n另外还有 4 处没有列出',
+    );
+    assert.equal(parsed?.places.length, 2);
+    assert.equal(parsed.places[0], '「旧一」\n→「新一」');
+    assert.deepEqual(parsed.notes, ['其中 1 处较长，只列出开头', '另外还有 4 处没有列出']);
+  });
+  void it('takes removals and title changes as places', () => {
+    assert.equal(parseChanges('删掉「这一句。」')?.places.length, 1);
+    assert.equal(parseChanges('《旧标题》→《新标题》')?.places.length, 1);
+  });
+  void it('is null for plain text', () => {
+    assert.equal(parseChanges('标题不超过 18 字'), null);
+  });
+});

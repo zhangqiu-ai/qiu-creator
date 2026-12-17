@@ -183,3 +183,28 @@ export function missingWords(
 ): readonly string[] {
   return missing.map(word);
 }
+
+/**
+ * The text of a change confirmation: 「old」 / →「new」 pairs, single 「刪掉…」 / 「加上…」 lines and
+ * plain notes (「另外還有 4 處沒有列出」). Null when it is not that shape.
+ */
+export function parseChanges(text: string): { places: string[]; notes: string[] } | null {
+  const lines = text.split('\n');
+  const places: string[] = [];
+  const notes: string[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? '';
+    const next = lines[i + 1];
+    if (line.startsWith('「') && next?.startsWith('→「') === true) {
+      places.push(line + '\n' + next);
+      i += 1;
+    } else if (/^(刪掉|删掉|加上|Remove|Add)\b/u.test(line) || /^(刪掉|删掉|加上)「/u.test(line)) {
+      places.push(line);
+    } else if (line.includes('→') && !line.startsWith('→')) {
+      places.push(line);
+    } else if (line.trim() !== '') {
+      notes.push(line);
+    }
+  }
+  return places.length === 0 ? null : { places, notes };
+}

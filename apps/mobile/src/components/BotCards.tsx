@@ -535,7 +535,7 @@ function ChangeList(props: {
         showsVerticalScrollIndicator
       >
         {props.changes.map((line, i) => {
-          const [before = '', after = ''] = line.split('\n→');
+          const [before = '', after] = line.split('\n→');
           return (
             <View
               key={String(i) + line}
@@ -543,7 +543,9 @@ function ChangeList(props: {
               style={[styles.changeItem, { backgroundColor: c.fill }]}
             >
               <Text style={[styles.changeOld, { color: c.ink2 }]}>{before}</Text>
-              <Text style={[styles.changeNew, { color: c.ink }]}>{'→' + after}</Text>
+              {after !== undefined && (
+                <Text style={[styles.changeNew, { color: c.ink }]}>{'→' + after}</Text>
+              )}
             </View>
           );
         })}
@@ -568,6 +570,8 @@ export function ConfirmCard(props: {
   notes?: readonly string[];
   main: string;
   expired?: boolean;
+  /** The second button when it is not 更改 (an applied change: 打開作品). */
+  editLabel?: string;
   /** Already done: the head says so, the details stay, and only change / take back remain. */
   done?: boolean;
   skipLabel?: string;
@@ -631,7 +635,9 @@ export function ConfirmCard(props: {
             onPress={props.onEdit}
             style={[styles.askBtn, stack && styles.askBtnStack, { backgroundColor: c.fill }]}
           >
-            <Text style={[styles.askBtnText, { color: c.ink }]}>{br('edit')}</Text>
+            <Text style={[styles.askBtnText, { color: c.ink }]}>
+              {props.editLabel ?? br('edit')}
+            </Text>
           </Pressable>
           {props.onSkip !== undefined && (
             <Pressable
