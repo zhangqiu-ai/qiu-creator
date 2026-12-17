@@ -190,6 +190,69 @@ test('Mac 選稿後手機已存新版，交辦保留輸入並要求重新選稿'
   expect(upstream.seen).toHaveLength(0);
 });
 
+test('一步沒改成、模型又中斷：整則只有一個重試，再失敗也還在', async ({ desktop }) => {
+  const { backend, upstream, page } = desktop;
+  const c = backend.client;
+  await enableFakeAI(desktop);
+  const work = await c.works.create({ title: '旅行', markdown: '清晨的河岸。' });
+  const text = '請幫我改寫這篇';
+  const rewrite = (markdown: string) =>
+    uses('article_edit', {
+      work_id: work.id,
+      markdown,
+      author_words: text,
+      author_wants: 'do_now',
+    });
+  const broken = fail('anthropic', 400, 'invalid request');
+  upstream.script(
+    'anthropic',
+    uses('work_read', { work_id: work.id }),
+    { ...rewrite('改寫自舊稿。'), delayMs: 1500 },
+    broken,
+  );
+  await c.bot.send({
+    text,
+    idempotency_key: 'bot-two-failures',
+    work_id: work.id,
+    base_revision: work.current_revision_id,
+    provider: 'anthropic',
+  });
+  await expect.poll(() => upstream.for('anthropic').length).toBe(2);
+  await c.works.patch(work.id, {
+    base_revision: work.current_revision_id,
+    markdown: '作者寫下的新段落。',
+  });
+  const turn = async () => (await c.bot.list()).items[0];
+  await expect.poll(turn).toMatchObject({ status: 'failed', attempt: 1 });
+
+  const dialog = await openBot(page);
+  const row = dialog.getByRole('article');
+  const retry = row.getByRole('button', { name: '重試', exact: true });
+  await expect(row.getByText('原稿剛剛有更新，沒有覆蓋')).toBeVisible();
+  await expect(retry).toHaveCount(1);
+  await retry.click();
+  upstream.script('anthropic', broken);
+  await row.getByRole('button', { name: '用最新內容重試' }).click();
+  await expect.poll(turn).toMatchObject({ status: 'failed', attempt: 2 });
+  await expect(
+    row.getByRole('alert').getByRole('button', { name: '重試', exact: true }),
+  ).toBeVisible();
+  await expect(retry).toHaveCount(1);
+
+  const rewritten = '作者寫下的新段落，核對後改寫。';
+  upstream.script(
+    'anthropic',
+    uses('work_read', { work_id: work.id }),
+    rewrite(rewritten),
+    says('改好了。'),
+  );
+  await retry.click();
+  await expect.poll(turn).toMatchObject({ status: 'succeeded', attempt: 3 });
+  await expect(row).toContainText('改好了。');
+  await expect(retry).toHaveCount(0);
+  expect((await c.works.get(work.id)).markdown).toBe(rewritten);
+});
+
 test('手機改寫途中 Mac 存入新版，Bot 保留新稿，核對新版本才重試', async ({ desktop }) => {
   const phone = await pairPhone(desktop);
   const { backend, upstream } = desktop;
