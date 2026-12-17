@@ -53,6 +53,11 @@ const messages = {
     '原文已经改过，这句建议不再适用，请再试一次',
     'The text changed since this suggestion was made; please try again',
   ],
+  candidateUnknown: [
+    '無法確認原文有沒有改過，請再試一次',
+    '无法确认原文有没有改过，请再试一次',
+    'Cannot tell whether the text changed since; please try again',
+  ],
   applyFailed: [
     '沒能套用這句，請再試一次',
     '没能套用这句，请再试一次',

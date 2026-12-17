@@ -30,7 +30,8 @@ import {
   summarizeUndo,
   defaultUnpicked,
   type UndoSummary,
-  candidateFits,
+  candidateCheck,
+  type DescriptionSent,
   undoAllChanges,
   type FillBatch,
   type FillKind,
@@ -149,6 +150,8 @@ export function useAdaptAi(input: AdaptAiInput) {
   const [undoNote, setUndoNote] = useState<string | null>(null);
   /** Fields an undo kept because they were changed since: not offered to 「全部撤銷」 again. */
   const [keptSlots, setKeptSlots] = useState<Record<string, true>>({});
+  /** What the last description request was sent with (text and revision); see `candidateCheck`. */
+  const descSentRef = useRef<DescriptionSent | null>(null);
   const nameOfSlot = (key: string): string => {
     const [p, f] = key.split(':');
     if (p === undefined || f === undefined) return key;
@@ -572,6 +575,12 @@ export function useAdaptAi(input: AdaptAiInput) {
         }
       }
       const batches = buildBatches(revision);
+      if (
+        wantsDescription &&
+        revision !== null &&
+        batches.some((b) => b.slots.includes('work:description'))
+      )
+        descSentRef.current = { text: description, revision, jobId: null };
       clearMarks(batches.flatMap((b) => b.slots));
       await submitBatches(batches);
     })();
@@ -840,6 +849,7 @@ export function useAdaptAi(input: AdaptAiInput) {
           model: choice.model,
           language: aiSetup.language,
         });
+        descSentRef.current = { text: description, revision, jobId: null };
         await submitBatches([{ request, slots: [descKey] }]);
       })();
     });
@@ -886,14 +896,19 @@ export function useAdaptAi(input: AdaptAiInput) {
   );
   const descCandidate = descSlot?.result?.candidate;
   const descJob = descSlot?.jobId;
-  // The text the suggestion was made from: what the description was while the job ran.
-  const descSentRef = useRef<string | null>(null);
-  if (descSlot?.status === 'running') descSentRef.current = description;
+  // The first job to show for a request just sent is that request's: bound once, never moved.
+  if (descJob !== undefined && descSentRef.current !== null && descSentRef.current.jobId === null)
+    descSentRef.current.jobId = descJob;
   const useDescriptionCandidate = (): void => {
     if (descCandidate === undefined || descJob === undefined || applyDescription === undefined)
       return;
-    if (!candidateFits(descSentRef.current, description, descriptionUnsaved === true)) {
-      setError(af('candidateStale'));
+    const check = candidateCheck(descSentRef.current, descJob, {
+      text: description,
+      revision: workRevision,
+      unsaved: descriptionUnsaved === true,
+    });
+    if (check !== 'ok') {
+      setError(af(check === 'stale' ? 'candidateStale' : 'candidateUnknown'));
       return;
     }
     void applyDescription(descCandidate, descJob).then((res) => {

@@ -941,16 +941,28 @@ export function undoAllChanges(
   return [...out.values()];
 }
 
+/** What a description request was made from, noted at the moment it was sent and never updated. */
+export interface DescriptionSent {
+  text: string;
+  revision: string;
+  /** The job that request became (bound once, when it first shows). */
+  jobId: string | null;
+}
+
 /**
  * Whether an AI's suggested description may be written: only while the description is still the
- * text it was made from. Anything the author typed since is theirs; nothing is overwritten.
+ * text, and the work still the revision, the job was sent with. `unknown`: nothing recorded for
+ * this job (the work was reopened), so it cannot be told whether the text moved on.
  */
-export function candidateFits(
-  sentText: string | null,
-  currentText: string,
-  unsaved: boolean,
-): boolean {
-  return sentText !== null && !unsaved && sentText === currentText;
+export function candidateCheck(
+  sent: DescriptionSent | null,
+  jobId: string,
+  current: { text: string; revision: string | null; unsaved: boolean },
+): 'ok' | 'stale' | 'unknown' {
+  if (sent === null || sent.jobId !== jobId) return 'unknown';
+  return !current.unsaved && sent.text === current.text && sent.revision === current.revision
+    ? 'ok'
+    : 'stale';
 }
 
 /** A failed write of a suggestion: the text moved on (409) is told apart from any other failure. */

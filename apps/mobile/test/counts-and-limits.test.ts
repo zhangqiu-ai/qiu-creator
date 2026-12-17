@@ -4,7 +4,7 @@ import { countWords } from '../src/lib/wordCount.ts';
 import {
   adoptFailure,
   buildPlanBatches,
-  candidateFits,
+  candidateCheck,
   defaultUnpicked,
   summarizeUndo,
   undoAllChanges,
@@ -56,11 +56,20 @@ void test('全部撤銷 takes back what the runs wrote, per platform and job, an
   ]);
 });
 
-void test('a suggested description is written only while it is still the text it was made from', () => {
-  assert.equal(candidateFits('原文', '原文', false), true);
-  assert.equal(candidateFits('原文', '原文再加一句', false), false);
-  assert.equal(candidateFits('原文', '原文', true), false);
-  assert.equal(candidateFits(null, '原文', false), false);
+void test('a suggested description is written only for the text and revision it was sent with', () => {
+  const sent = { text: '原文', revision: 'r1', jobId: 'j1' };
+  const now = { text: '原文', revision: 'r1', unsaved: false };
+  assert.equal(candidateCheck(sent, 'j1', now), 'ok');
+  // Edited and saved while the job ran: the text and the revision are the author's now.
+  assert.equal(
+    candidateCheck(sent, 'j1', { ...now, text: '原文再加一句', revision: 'r2' }),
+    'stale',
+  );
+  assert.equal(candidateCheck(sent, 'j1', { ...now, revision: 'r2' }), 'stale');
+  assert.equal(candidateCheck(sent, 'j1', { ...now, unsaved: true }), 'stale');
+  // Another job, or nothing recorded (the work was reopened): it cannot be told.
+  assert.equal(candidateCheck(sent, 'j2', now), 'unknown');
+  assert.equal(candidateCheck(null, 'j1', now), 'unknown');
 });
 
 void test('a 409 on writing a suggestion is the text having changed, not a plain failure', () => {
