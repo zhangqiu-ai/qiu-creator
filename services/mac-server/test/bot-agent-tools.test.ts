@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { requireAsked } from '../src/bot/agent/authorize.js';
 import { calculate } from '../src/bot/agent/calculate.js';
 import { fitting, picked } from '../src/bot/agent/cards.js';
+import { dateGroupName } from '../src/bot/agent/find.js';
 import { rangeOf } from '../src/bot/agent/time.js';
 import { ToolError } from '../src/bot/agent/tool.js';
 import { HOME_TOOLS, TOOLS } from '../src/bot/agent/tools.js';
@@ -31,6 +32,18 @@ describe('dates', () => {
     ['2026-12-01..2026-12-07', '2026-11-30T16:00:00.000Z', '2026-12-07T16:00:00.000Z'],
   ])('%s starts and ends at midnight where the author is', (name, start, end) => {
     expect(at(name)).toEqual([start, end]);
+  });
+  it.each([
+    ['day', '2026-12-14', '12/14 週一', '12/14 周一', '12/14 Mon'],
+    ['day', '2025-12-14', '2025/12/14 週日', '2025/12/14 周日', '2025/12/14 Sun'],
+    ['week', '2026-12-14', '12/14–12/20', '12/14–12/20', '12/14–12/20'],
+    ['week', '2025-12-29', '2025/12/29–01/04', '2025/12/29–01/04', '2025/12/29–01/04'],
+    ['month', '2026-12-01', '2026年12月', '2026年12月', '12/2026'],
+  ] as const)('calls the %s of %s by a name one reads', (by, day, ...names) => {
+    const zone = 'Asia/Shanghai';
+    expect(
+      [0, 1, 2].map((i) => dateGroupName(by, day, { zone, now, t: (...said) => said[i] ?? '' })),
+    ).toEqual(names);
   });
   it('follows the zone, and days of 23 and 25 hours', () => {
     expect(at('today', 'America/Los_Angeles')).toEqual([

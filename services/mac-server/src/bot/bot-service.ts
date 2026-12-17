@@ -251,7 +251,16 @@ export class BotService {
     return this.loopx.available() ? 'loopx' : 'local';
   }
   private present(task: BotTask): BotTask {
-    return BotTaskSchema.parse({ ...task, memory_used: this.deps.memory.used(task.id) });
+    // A work it changed, or tried to, has its card: it is no source of the reply.
+    const changed = new Set(
+      task.cards?.flatMap((c) =>
+        (c.kind === 'edit' || c.kind === 'done') && c.work !== null ? [c.work.id] : [],
+      ),
+    );
+    const memory_used = this.deps.memory
+      .used(task.id)
+      .filter((use) => use.kind !== 'work' || !changed.has(use.id));
+    return BotTaskSchema.parse({ ...task, memory_used });
   }
   /** The task as the history shows it: recalled or deleted parts are emptied. */
   private view(row: Row): BotTask {

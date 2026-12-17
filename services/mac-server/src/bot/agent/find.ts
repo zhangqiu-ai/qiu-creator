@@ -228,6 +228,36 @@ export function rowOf(id: string, ctx: Services): BotWork | null {
 export type GroupBy = 'project' | 'type' | 'status' | 'day' | 'week' | 'month' | 'tag';
 type Row = BotCardOf<'groups'>['rows'][number];
 
+/** Groups by date carry it as their `id`: 「2026-12-14」, 「2026-12」. */
+export const isDated = (by: GroupBy): boolean => by === 'day' || by === 'week' || by === 'month';
+
+const WEEKDAYS = {
+  zh: ['日', '一', '二', '三', '四', '五', '六'],
+  en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+};
+type Names = Pick<ToolContext, 't' | 'zone' | 'now'>;
+
+/** 「12/14」, with the year when it is not this one. */
+const shortDay = (day: string, { zone, now }: Names): string =>
+  (day.slice(0, 4) === dayOf(now, zone).slice(0, 4) ? day.slice(5) : day).replaceAll('-', '/');
+/** What a group by date is called; `day` is its day, or the Monday of its week. */
+export function dateGroupName(by: 'day' | 'week' | 'month', day: string, ctx: Names): string {
+  const { t } = ctx;
+  const start = Date.parse(`${day}T00:00:00Z`);
+  if (by === 'week') {
+    const sunday = new Date(start + 6 * 86_400_000).toISOString().slice(0, 10);
+    return `${shortDay(day, ctx)}–${shortDay(sunday, ctx)}`;
+  }
+  if (by === 'month') {
+    const [year = '', month = ''] = day.split('-');
+    const name = `${year}年${String(Number(month))}月`;
+    return t(name, name, `${month}/${year}`);
+  }
+  const at = new Date(start).getUTCDay();
+  const zh = WEEKDAYS.zh[at] ?? '';
+  return `${shortDay(day, ctx)} ${t(`週${zh}`, `周${zh}`, WEEKDAYS.en[at] ?? '')}`;
+}
+
 /** How many of each, most first; dates in order. Nothing is left out: no project is a row too. */
 export function groupWorks(
   works: readonly DatedWork[],
@@ -258,11 +288,11 @@ export function groupWorks(
         return own.length === 0 ? [[null, t('未歸項目', '未归项目', 'No project')]] : own;
       }
       case 'day':
-        return [[dayOf(when, zone), dayOf(when, zone)]];
+        return [[dayOf(when, zone), dateGroupName(by, dayOf(when, zone), ctx)]];
       case 'week':
-        return [[weekOf(when, zone), t('週一 ', '周一 ', 'Week of ') + weekOf(when, zone)]];
+        return [[weekOf(when, zone), dateGroupName(by, weekOf(when, zone), ctx)]];
       case 'month':
-        return [[dayOf(when, zone).slice(0, 7), dayOf(when, zone).slice(0, 7)]];
+        return [[dayOf(when, zone).slice(0, 7), dateGroupName(by, dayOf(when, zone), ctx)]];
     }
   };
   const rows = new Map<string | null, Row>();
@@ -273,8 +303,10 @@ export function groupWorks(
       if (row.work_ids.length < BOT_CARD_ITEMS_MAX) row.work_ids.push(w.id);
       rows.set(id, row);
     }
-  const dates = by === 'day' || by === 'week' || by === 'month';
+  const dates = isDated(by);
   return [...rows.values()].sort((a, b) =>
-    dates ? a.name.localeCompare(b.name) : b.count - a.count || a.name.localeCompare(b.name),
+    dates
+      ? (a.id ?? '').localeCompare(b.id ?? '')
+      : b.count - a.count || a.name.localeCompare(b.name),
   );
 }

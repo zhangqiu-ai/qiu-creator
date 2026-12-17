@@ -504,6 +504,7 @@ describe('taking back', () => {
   it('undoes and redoes a text, and never over something newer', async () => {
     const { s, fake } = await start();
     const work = await s.client.works.create({ title: '河流', markdown: '河水向東。' });
+    const other = await s.client.works.create({ title: '山路', markdown: '山路向北。' });
     const edit = (find: string, replace: string) =>
       uses([
         'article_edit',
@@ -511,7 +512,7 @@ describe('taking back', () => {
       ]);
     fake.script(
       'openai',
-      uses(['work_read', { work_id: work.id }]),
+      uses(['work_read', { work_id: work.id }], ['work_read', { work_id: other.id }]),
       edit('向東', '向西'),
       edit('向西', '向南'),
       says('改好了。'),
@@ -521,6 +522,8 @@ describe('taking back', () => {
     const [card] = t.cards ?? [];
     expect(t.cards).toMatchObject([{ kind: 'edit', change: { state: 'done', can_undo: true } }]);
     const change_id = card?.kind === 'edit' ? card.change.id : '';
+    // The changed work has its card; the other one is what the reply drew on.
+    expect(t.memory_used).toMatchObject([{ kind: 'work', id: other.id }]);
     const text = async () => (await s.client.works.get(work.id)).markdown;
     expect(await text()).toBe('河水向南。');
     await s.client.bot.undo(t.id, { change_id });

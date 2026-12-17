@@ -14,7 +14,16 @@ import { groupsOf, workGroupsOf } from '../../projects/project-groups.js';
 import type { DatedWork } from '../../works/work-service.js';
 import { describeReminder } from '../reminder-tools.js';
 import { calculate } from './calculate.js';
-import { findWorks, groupWorks, platformName, projectOf, rangeFor, rowsOf, rowOf } from './find.js';
+import {
+  findWorks,
+  groupWorks,
+  isDated,
+  platformName,
+  projectOf,
+  rangeFor,
+  rowsOf,
+  rowOf,
+} from './find.js';
 import { checkedField, descriptionOn, hasDescription, platformsFor } from './platform-text.js';
 import { clockOf, RANGE_HELP, weekdayOf } from './time.js';
 import { tool, ToolError, type ToolContext, type ToolOutcome } from './tool.js';
@@ -127,7 +136,13 @@ const find = tool({
         total: works.length,
         ...(groups === null
           ? {}
-          : { groups: groups.map((g) => ({ name: g.name, count: g.count })) }),
+          : {
+              groups: groups.map((g) => ({
+                name: g.name,
+                ...(group_by !== undefined && isDated(group_by) ? { date: g.id } : {}),
+                count: g.count,
+              })),
+            }),
         items: shown.map((w) => ({
           id: w.id,
           title: w.title,
