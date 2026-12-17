@@ -1,6 +1,6 @@
 # QC-286 Mac 端：Bot 回覆畫面
 
-依原型 [mac.html](../../design/prototype/html/bot/mac.html)（PT-20261217-002）。還沒接真的服務端，畫面用契約的假資料（`@qiu-creator/contracts/fixtures/bot`）經過真正的 App、IPC 和事件串流擷取。假資料裡的作品和素材真的建在臨時資料庫裡（`e2e/fixtures/bot-library.ts`）：封面是手繪的合成圖，視頻作品有真的視頻檔。
+依原型 [mac.html](../../design/prototype/html/bot/mac.html)（PT-20261217-002）。畫面用契約的假資料（`@qiu-creator/contracts/fixtures/bot`）經過真正的 App、IPC 和事件串流擷取。假資料裡的作品和素材真的建在臨時資料庫裡（`e2e/fixtures/bot-library.ts`）：封面是手繪的合成圖，視頻作品有真的視頻檔。
 
 ## 怎麼重做
 
@@ -27,8 +27,26 @@ QC_BOT_CAPTURE_DIR=/tmp/qc286 node e2e/run.mjs --mode both --workers 2 -- specs/
 ## 檢查結果
 
 - 單元測試：Mac 867 項、i18n 33 項全過；型別、eslint、prettier 通過。
-- `creator-bot-replies`：一般與動效各 8 項全過（開始負載 6.85）。新增一項，核對素材、作品清單、改稿卡的縮圖都解碼成功，視頻作品只有抖音和視頻號，貼圖在小紅書帶自己的描述。
-- `creator-bot`、`creator-bot-confirmation`、`creator-bot-layout`：一般與動效各 16 項全過（開始負載 10.94）。這次改動後沒有重跑 v1。
+- `creator-bot-replies`：一般與動效各 8 項（開始負載 7.83）、v1 8 項（10.81）全過。新增一項，核對素材、作品清單、改稿卡的縮圖都解碼成功，視頻作品只有抖音和視頻號，貼圖在小紅書帶自己的描述。
+- `creator-bot`、`creator-bot-confirmation`、`creator-bot-layout`：一般與動效各 16 項全過（開始負載 10.94）。跑在修「已複製」顏色之前，也沒有重跑 v1。
+
+## 接真的服務走一遍
+
+qc-backend 的測試服務（`pnpm serve:bot`，提交 76b8f870 與 935d2e63）：真的服務和 API、合成作品庫、假模型逐字回答。Mac App 用正式建置、在畫面外執行，中間隔一個可以切斷的本機轉接。
+
+| 走過的 | 結果 |
+| --- | --- |
+| 17 句問句，各種卡片 | 都出現，內容和作品庫一致 |
+| 說到一半停止，再繼續 | 停止後 0.2 秒出現「已停止」；繼續接在原文後面，不多出訊息 |
+| 想的時候補一句 | 併進同一則，回答裡提到補充 |
+| 說的時候再送一句 | 先停舊的，0.2 秒後出現新的一則 |
+| 失敗後重試 | 在原位重試成功 |
+| 撤銷、重做改稿 | 都成功，卡片跟著換 |
+| 確認、更改、取消提醒；記住一條 | 都成功，一次就好，不重複問 |
+| 斷線 9 秒再連上 | 24 段文字不缺不重；斷線時寫「本機服務未響應」 |
+| 複製全部 | 測試用的剪貼簿收到正確文字 |
+
+修好一個問題：按下「複製全部」後，「已複製」是深綠字配近黑底，看不清。現在沿用按鈕自己的文字顏色，並補了測試。
 
 ## 設計參考庫
 
@@ -44,5 +62,5 @@ qiuge-design `40f2fed`，關鍵字：逐字、串流、streaming、思考中，�
 
 ## 未驗證
 
-- NOT_VERIFIED：接真的服務端與真的模型（QC-285 實作後再驗）。
+- NOT_VERIFIED：真的模型（服務端用的是假模型）。
 - NOT_VERIFIED：真實剪貼簿、VoiceOver、打包版、整套 gate。

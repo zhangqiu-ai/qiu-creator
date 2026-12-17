@@ -454,6 +454,21 @@ test('素材、作品清單、改稿卡都有真的縮圖；視頻只有抖音�
   await expect(turns.nth(1).getByText(/三月播种/)).toBeVisible();
   await turns.nth(1).scrollIntoViewIfNeeded();
   await shot(page, 'state-video');
+  // The answer stays as readable as the button it is on.
+  const all = turns.nth(1).getByRole('button', name('workV2.copyAll'));
+  const color = () =>
+    all.evaluate(
+      (el) =>
+        (
+          globalThis as unknown as { getComputedStyle: (of: unknown) => { color: string } }
+        ).getComputedStyle(el).color,
+    );
+  const before = await color();
+  await all.click();
+  await expect(all).toHaveText(translate('zh-Hant', 'common.copied'));
+  await settle(page);
+  // Read once: a retry would wait until the answer is gone.
+  expect(await color()).toBe(before);
 
   await turns
     .nth(2)
