@@ -11,7 +11,7 @@ export const CALLS_PER_TURN = 8;
 export const CALL_TOKENS = { input: 30_000, output: 8_000 };
 
 /** Ten questions, at least one of every kind, long and short: run first, to learn what one costs. */
-export const SAMPLE = ['D01', 'D26', 'F06', 'F14', 'M04', 'M30', 'W01', 'R01', 'H06', 'L02'];
+export const SAMPLE = ['D01', 'D26', 'F06', 'F14', 'M19', 'W01', 'R01', 'H06', 'H19', 'L02'];
 /**
  * The most the sample may cost. With no measurement the worst case is far above
  * what questions really take, so the sample goes by this instead: the ledger

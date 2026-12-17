@@ -13,7 +13,7 @@ pnpm eval:bot --real --confirm --out <資料夾>              # 小樣本跑過�
 pnpm eval:bot --rehearse --confirm --only D01 --ledger <另一本帳>   # 假模型走一遍真實流程
 ```
 
-`--out` 會寫 `report.md`（分數、不合格原因、逐題對話與人工檢查項目）和 `results.json`。`--workers` 預設 2，真實模型固定 1。
+`--out` 會寫 `report.md`（分數、不合格原因、逐題對話與人工檢查項目）和 `results.json`，另在 `trace/` 每題留一份逐步記錄（工具參數、每次往返的時間與用量），給人查原因用，判分不看。`--workers` 預設 2，真實模型固定 1。
 
 ## 怎麼跑
 

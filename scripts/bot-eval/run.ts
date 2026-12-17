@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import { brain, type BrainName } from './brains.js';
 import { MustStop, needsModel, planRun, refusal, SAMPLE } from './budget.js';
@@ -12,6 +13,7 @@ import { FakeModel } from './fake-model.js';
 import { grade } from './grade.js';
 import { ask, idsOf, openSession, seedLibrary, tryUndo, type ModelChoice } from './harness.js';
 import { askedLine, markdown, scores, type Outcome } from './report.js';
+import { databaseOf } from './snapshot.js';
 import { CATEGORIES, type Question } from './types.js';
 
 const { values } = parseArgs({
@@ -127,6 +129,25 @@ async function settled(on: { ledger: Ledger; run: string }): Promise<void> {
     await new Promise((r) => setTimeout(r, 50));
 }
 
+/**
+ * What the bot did step by step, for a person working out why an answer is
+ * wrong. Only kept with the report; the judging never looks at it.
+ */
+function keepTrace(id: string, home: string, out: string): void {
+  const db = new DatabaseSync(databaseOf(home), { readOnly: true });
+  try {
+    const all = (sql: string): unknown[] => db.prepare(sql).all();
+    const trace = {
+      turns: all('SELECT seq, request, state FROM bot_tasks ORDER BY seq'),
+      jobs: all('SELECT * FROM ai_jobs WHERE input IS NOT NULL'),
+    };
+    fs.mkdirSync(path.join(out, 'trace'), { recursive: true });
+    fs.writeFileSync(path.join(out, 'trace', `${id}.json`), JSON.stringify(trace, null, 2));
+  } finally {
+    db.close();
+  }
+}
+
 async function one(question: Question, fake: FakeModel): Promise<Outcome> {
   fake.reset();
   fake.fault = question.fault ?? null;
@@ -173,6 +194,7 @@ async function one(question: Question, fake: FakeModel): Promise<Outcome> {
       calls: choice.fakeUrl === null ? null : fake.calls,
     };
   } finally {
+    if (values.out !== undefined) keepTrace(question.id, session.home, values.out);
     await session.close();
   }
 }
