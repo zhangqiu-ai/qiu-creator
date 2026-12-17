@@ -32,9 +32,7 @@ export const ABOUT: Readonly<Record<string, RegExp>> = {
   s5: /最近|刚改|改过|动过|recent|edited|changed/u,
 };
 
-export function snapshot(ctx: ToolContext): Snapshot {
-  const to = wording(ctx.lang);
-  const say = phrase(to);
+function lists(ctx: ToolContext) {
   const project = ctx.input.project_id;
   const all = ctx.works
     .dated()
@@ -49,6 +47,22 @@ export function snapshot(ctx: ToolContext): Snapshot {
   const yesterday = published('yesterday');
   const week = published('this_week');
   const recent = all.slice(0, RECENT);
+  return { project, all, today, yesterday, week, recent };
+}
+
+/**
+ * The works the snapshot names. Told only for counting and for what was
+ * published when: a work the author describes is looked up by their words.
+ */
+export function namedInSnapshot(ctx: ToolContext): DatedWork[] {
+  const { today, yesterday, week, recent } = lists(ctx);
+  return [today, yesterday, week].flatMap((w) => w.slice(0, TITLES)).concat(recent);
+}
+
+export function snapshot(ctx: ToolContext): Snapshot {
+  const to = wording(ctx.lang);
+  const say = phrase(to);
+  const { project, all, today, yesterday, week, recent } = lists(ctx);
   const titles = (works: readonly DatedWork[]) => works.slice(0, TITLES).map((w) => w.title);
   const list = (works: readonly DatedWork[], show: 'published' | 'status'): BotCard[] =>
     works.length === 0

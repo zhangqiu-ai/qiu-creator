@@ -1470,6 +1470,13 @@ export class BotService {
       openWork: r.sentWork,
       left: this.left(r),
       seen: r.seen,
+      found: new Set(
+        r.results.flatMap(([ref, cards]) =>
+          ref.startsWith('s')
+            ? []
+            : cards.flatMap((c) => (c.kind === 'works' ? c.items.map((w) => w.id) : [])),
+        ),
+      ),
       provider: { provider: this.provider(r), model: r.choice?.model ?? r.input.model },
     };
   }

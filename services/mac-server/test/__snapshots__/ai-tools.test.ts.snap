@@ -100,7 +100,9 @@ exports[`gemini tool loop > gives an answer of another provider back as text and
   {
     "parts": [
       {
-        "text": "How many today?",
+        "text": "C
+
+How many today?",
       },
     ],
     "role": "user",
@@ -145,7 +147,9 @@ exports[`gemini tool loop > reads every call and sends the answer back as it cam
   {
     "parts": [
       {
-        "text": "How many today?",
+        "text": "C
+
+How many today?",
       },
     ],
     "role": "user",
@@ -204,7 +208,9 @@ exports[`gemini tool loop > reads every call and sends the answer back as it cam
 exports[`new-api tool loop > gives an answer of another provider back as text and calls 1`] = `
 [
   {
-    "content": "How many today?",
+    "content": "C
+
+How many today?",
     "role": "user",
   },
   {
@@ -232,7 +238,9 @@ exports[`new-api tool loop > gives an answer of another provider back as text an
 exports[`new-api tool loop > reads every call and sends the answer back as it came, then the results 1`] = `
 [
   {
-    "content": "How many today?",
+    "content": "C
+
+How many today?",
     "role": "user",
   },
   {
@@ -279,7 +287,9 @@ exports[`new-api tool loop > reads every call and sends the answer back as it ca
 exports[`openai tool loop > gives an answer of another provider back as text and calls 1`] = `
 [
   {
-    "content": "How many today?",
+    "content": "C
+
+How many today?",
     "role": "user",
   },
   {
@@ -303,7 +313,9 @@ exports[`openai tool loop > gives an answer of another provider back as text and
 exports[`openai tool loop > reads every call and sends the answer back as it came, then the results 1`] = `
 [
   {
-    "content": "How many today?",
+    "content": "C
+
+How many today?",
     "role": "user",
   },
   {

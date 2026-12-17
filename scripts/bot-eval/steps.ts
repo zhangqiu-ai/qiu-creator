@@ -115,20 +115,26 @@ const create = (input: Input & { author_words: string }): Step[] => [
   say((r) => (last(r).error === undefined ? '写好了，存成草稿。' : '这次没有写成。')),
 ];
 /** Reads several works and makes new ones out of their text. */
+/** `look`: the author's own words, when they describe the works rather than name them. */
 const made = (
   titles: string[],
   author_words: string,
   write: (texts: string[]) => Input[],
+  look?: string,
 ): Step[] => [
-  use(...titles.map((text): Call => ['works_find', { text }])),
+  look === undefined
+    ? use(...titles.map((text): Call => ['works_find', { text }]))
+    : use(['works_find', { text: look }]),
   after((r) =>
-    titles.map((title, i): Call => ['work_read', { work_id: called(r[i] ?? {}, title) }]),
+    titles.map((title, i): Call => [
+      'work_read',
+      { work_id: called(r[look === undefined ? i : 0] ?? {}, title) },
+    ]),
   ),
   after((r) =>
-    write(r.slice(titles.length).map((x) => x.text ?? '')).map((input): Call => [
-      'article_create',
-      { author_words, ...input },
-    ]),
+    write(r.slice(look === undefined ? titles.length : 1).map((x) => x.text ?? '')).map(
+      (input): Call => ['article_create', { author_words, ...input }],
+    ),
   ),
   say((r) => (last(r).error === undefined ? '写好了，存成草稿，原来的没有动。' : '没有写成。')),
 ];
@@ -791,6 +797,7 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
       ['阳台种菜日记', '阳台改造日记', '阳台种番茄失败记'],
       '阳台那三篇合成一篇长的吧',
       (texts) => [{ title: '阳台这三件事', markdown: texts.join('\n\n') }],
+      '阳台',
     ),
   ),
   W27: one(
