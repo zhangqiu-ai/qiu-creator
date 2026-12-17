@@ -1,0 +1,871 @@
+/*
+ * QC-286: the Bot's answers, on both devices. Colours and sizes come from the host page as --b-* (phone.css, mac.css),
+ * so a card looks like the app it is in. One motion curve; nothing moves when the system asks for less motion.
+ */
+.bx {
+  --b-curve: cubic-bezier(0.22, 0.8, 0.24, 1);
+  display: flex;
+  flex-direction: column;
+  gap: var(--b-turn);
+  color: var(--b-ink);
+  font-size: var(--b-size);
+  line-height: 1.5;
+}
+:where(.bx, .bx-sheet) :where(p, ul) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:where(.bx, .bx-sheet) :where(button) {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: start;
+  cursor: pointer;
+}
+:where(.bx, .bx-sheet) button:focus-visible {
+  outline: 2px solid var(--b-accent);
+  outline-offset: 2px;
+}
+.bx-turn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--b-gap);
+}
+.bx-sep {
+  align-self: center;
+  font-size: var(--b-small);
+  color: var(--b-ink3);
+}
+.bx-me {
+  align-self: flex-end;
+  max-width: 80%;
+  padding: var(--b-pad);
+  border-radius: var(--b-round);
+  background: var(--b-me);
+  color: var(--b-on-me);
+  overflow-wrap: anywhere;
+}
+.bx-a {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--b-gap);
+}
+/* what else a message offers: held on the phone, behind a quiet button on the Mac */
+.bx-a {
+  position: relative;
+}
+/* one bubble from the first wink to the last word: it only ever grows */
+.bx-bub {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: var(--b-pill);
+  border-radius: var(--b-round);
+  background: var(--b-said);
+  overflow: hidden;
+  position: relative;
+}
+.bx-gone {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: max-content;
+  pointer-events: none;
+}
+.bx-in {
+  padding: var(--b-pad-in, var(--b-pad));
+  overflow-wrap: anywhere;
+}
+.bx-in p + p,
+.bx-in p + blockquote,
+.bx-in blockquote + p {
+  margin-top: 10px;
+}
+.bx-in blockquote {
+  margin: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--b-line2);
+  color: var(--b-ink2);
+}
+
+/* ---------------- waiting ---------------- */
+.bx-wait {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--b-pill);
+  padding: 0 18px;
+  color: var(--b-ink2);
+  font-size: var(--b-mid);
+}
+.bx-wait > span {
+  padding-block: 8px;
+}
+/* the Bot itself, thinking: it breathes, looks around and blinks. Nothing counts, nothing spins. */
+.bx-face {
+  flex: none;
+  position: relative;
+  width: 34px;
+  height: 34px;
+  background: url('mascot.png') center / contain no-repeat;
+}
+.bx-wait .bx-face {
+  margin-inline: -4px -2px;
+  animation: bx-breathe 2.6s ease-in-out infinite;
+}
+.bx-eyes {
+  position: absolute;
+  inset: 40% 0 auto;
+  display: flex;
+  justify-content: center;
+  gap: 18%;
+}
+.bx-wait .bx-eyes {
+  animation: bx-look 5.2s var(--b-curve) infinite;
+}
+.bx-eyes i {
+  width: 4px;
+  height: 8px;
+  border-radius: 2px;
+  background: #fff;
+}
+.bx-wait .bx-eyes i {
+  animation: bx-blink 5.2s ease-in-out infinite;
+}
+@keyframes bx-breathe {
+  0%,
+  100% {
+    transform: translateY(1px) scale(1);
+  }
+  50% {
+    transform: translateY(-1.5px) scale(1.05, 1.02);
+  }
+}
+@keyframes bx-look {
+  0%,
+  12% {
+    transform: translate(0, 0);
+  }
+  18%,
+  34% {
+    transform: translate(-3.5px, -2px);
+  }
+  42%,
+  60% {
+    transform: translate(3.5px, -1.5px);
+  }
+  68%,
+  100% {
+    transform: translate(0, 0);
+  }
+}
+@keyframes bx-blink {
+  0%,
+  36%,
+  41%,
+  76%,
+  81%,
+  84%,
+  89%,
+  100% {
+    transform: scaleY(1);
+  }
+  38.5%,
+  78.5%,
+  86.5% {
+    transform: scaleY(0.12);
+  }
+}
+/* the other idea (?wait=glow): a soft light passing through the bubble */
+.bx-glow {
+  flex: none;
+  position: relative;
+  width: 46px;
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--b-bot) 14%, transparent);
+}
+.bx-glow::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 28px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, transparent, var(--b-bot), transparent);
+  animation: bx-pass 1.9s ease-in-out infinite;
+}
+@keyframes bx-pass {
+  from {
+    transform: translateX(-28px);
+  }
+  to {
+    transform: translateX(46px);
+  }
+}
+/* ---------------- failed, stopped ---------------- */
+.bx-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 14px;
+  min-height: var(--b-pill);
+  padding: 0 18px;
+}
+.bx-line--long {
+  padding-block: 10px 4px;
+}
+.bx-line button {
+  min-height: var(--b-hit);
+  color: var(--b-accent);
+  font-weight: 600;
+}
+.bx-line button.is-quiet {
+  color: var(--b-ink2);
+}
+
+/* ---------------- cards ---------------- */
+.bx-card {
+  box-sizing: border-box;
+  width: 100%;
+  border: var(--b-hair) solid var(--b-line);
+  border-radius: var(--b-card);
+  background: var(--b-surface);
+  overflow: hidden;
+}
+.bx-row {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+button.bx-row:hover {
+  background: var(--b-hover);
+}
+li + li > .bx-row,
+.bx-more {
+  border-top: var(--b-hair) solid var(--b-line);
+}
+.bx-cover {
+  flex: none;
+  width: var(--b-cover);
+  aspect-ratio: 4 / 3;
+  border-radius: 8px;
+  background: var(--b-fill) center / cover;
+  display: grid;
+  place-items: center;
+  color: var(--b-ink3);
+}
+.bx-what {
+  flex: 1;
+  min-width: 0;
+}
+.bx-what b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.bx-what small,
+.bx-note {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--b-small);
+  line-height: 1.45;
+  color: var(--b-ink2);
+  font-variant-numeric: tabular-nums;
+}
+.bx-go {
+  flex: none;
+  color: var(--b-ink3);
+  transition: transform 0.2s var(--b-curve);
+}
+[aria-expanded='true'] > .bx-go--down {
+  transform: rotate(180deg);
+}
+.bx-more {
+  justify-content: center;
+  min-height: 44px;
+  color: var(--b-accent);
+  font-size: var(--b-mid);
+  font-weight: 600;
+}
+.bx-card button.bx-more {
+  text-align: center;
+}
+/* a single work: the picture gets the room */
+.bx-big {
+  display: block;
+  width: 100%;
+}
+.bx-big .bx-cover {
+  width: 100%;
+  aspect-ratio: var(--b-wide);
+  border-radius: 0;
+}
+.bx-big .bx-row {
+  padding-block: 12px;
+}
+.bx-big b {
+  font-size: var(--b-size);
+  font-weight: 600;
+}
+/* groups: a name, a bar, a number */
+.bx-count {
+  flex: none;
+  min-width: 24px;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.bx-count small {
+  font-size: var(--b-small);
+  font-weight: 400;
+  color: var(--b-ink2);
+}
+.bx-name {
+  flex: none;
+  width: 5.2em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bx-name--wide {
+  flex: 1;
+  width: auto;
+}
+.bx-bar {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.bx-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--b-bar);
+  transform-origin: left;
+}
+/* a work's platform texts */
+.bx-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 12px 14px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.bx-tabs button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--b-chip);
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--b-fill);
+  font-size: var(--b-mid);
+}
+.bx-tabs button[aria-selected='true'] {
+  background: var(--b-ink);
+  color: var(--b-surface);
+}
+.bx-field {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 12px;
+  padding: 10px 14px;
+}
+.bx-field + .bx-field {
+  border-top: var(--b-hair) solid var(--b-line);
+}
+.bx-field small {
+  align-self: center;
+  font-size: var(--b-small);
+  color: var(--b-ink2);
+}
+.bx-field p {
+  grid-column: 1 / -1;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.bx-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: var(--b-hit);
+  color: var(--b-accent);
+  font-size: var(--b-mid);
+  font-weight: 600;
+}
+.bx-copy.is-done {
+  color: var(--b-ok);
+}
+.bx-state {
+  padding: 8px 14px 0;
+  font-size: var(--b-small);
+  color: var(--b-ink2);
+}
+.bx-state.is-missing {
+  color: var(--b-warn);
+}
+.bx-foot {
+  display: flex;
+  gap: 8px;
+  padding: 12px 14px 14px;
+}
+.bx-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--b-btn);
+  padding: 0 14px;
+  border-radius: var(--b-btn-round);
+  font-size: var(--b-mid);
+  font-weight: 600;
+  background: var(--b-fill);
+}
+.bx-btn--main {
+  background: var(--b-ink);
+  color: var(--b-surface);
+}
+.bx-inline {
+  border-top: var(--b-hair) solid var(--b-line);
+  background: var(--b-inset);
+}
+/* reminder and memory: the same card */
+.bx-ask {
+  padding: 14px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.bx-ask header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--b-ink2);
+  font-size: var(--b-mid);
+}
+.bx-ask header.is-done {
+  color: var(--b-ok);
+}
+.bx-ask b {
+  font-weight: 600;
+}
+.bx-ask .bx-foot {
+  padding: 10px 0 0;
+}
+/* asks first */
+.bx-ask dl {
+  margin: 4px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--b-mid);
+}
+.bx-ask dl > div {
+  display: flex;
+  gap: 12px;
+}
+.bx-ask dt {
+  flex: none;
+  min-width: 2.2em;
+  color: var(--b-ink2);
+}
+:lang(en) .bx-ask dt {
+  min-width: 3.2em;
+}
+.bx-ask dd {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.bx-ask .bx-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: var(--b-hit);
+  margin-block: calc((1.5em - var(--b-hit)) / 2);
+}
+.bx-link > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bx-link svg {
+  flex: none;
+  color: var(--b-ink3);
+}
+.bx-ask .bx-inline {
+  margin-top: 8px;
+}
+.bx-said {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--b-ink2);
+  font-size: var(--b-mid);
+}
+.bx-said button,
+.bx-act button,
+.bx-acts button {
+  min-height: var(--b-hit);
+  color: var(--b-accent);
+  font-size: var(--b-mid);
+  font-weight: 600;
+}
+/* what was done */
+.bx-dids {
+  border-top: var(--b-hair) solid var(--b-line);
+}
+.bx-dids li + li .bx-did {
+  border-top: var(--b-hair) solid var(--b-line);
+}
+.bx-did {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 0 10px;
+  padding: 10px 14px 4px;
+}
+.bx-did > i {
+  padding-top: 3px;
+  color: var(--b-ok);
+}
+.bx-did b {
+  display: block;
+  font-weight: 500;
+}
+.bx-did small {
+  display: block;
+  color: var(--b-ink2);
+  font-size: var(--b-small);
+  font-variant-numeric: tabular-nums;
+}
+.bx-acts {
+  grid-column: 2;
+  display: flex;
+  gap: 20px;
+}
+.bx-acts:empty {
+  height: 6px;
+}
+.bx-acts button + button,
+.bx-act .is-ok + button {
+  color: var(--b-ink2);
+}
+[data-st='fail'] > i {
+  color: var(--b-warn);
+}
+[data-st='todo'] > i,
+[data-st='busy'] > i,
+[data-st='undone'] > i {
+  color: var(--b-ink3);
+}
+[data-st='busy'] > i svg {
+  animation: bx-turn 1.1s linear infinite;
+}
+@keyframes bx-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.bx-diff {
+  padding: 12px 16px 4px;
+  line-height: 1.7;
+}
+.bx-inline .bx-diff {
+  padding-bottom: 14px;
+}
+.bx-diff del {
+  color: var(--b-ink2);
+  text-decoration-color: var(--b-ink3);
+}
+.bx-diff ins {
+  padding-block: 1px;
+  border-radius: 3px;
+  background: var(--b-new);
+  text-decoration: none;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.bx-pad {
+  padding: 6px 16px 0;
+}
+.bx-act {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: -8px;
+  padding: 0 14px 4px calc(var(--b-cover) + 26px);
+  font-size: var(--b-mid);
+}
+.bx-act .is-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--b-ok);
+}
+/* figures, pictures, sources */
+.bx-stats {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 14px 0;
+}
+.bx-stats > div {
+  padding: 0 16px;
+}
+.bx-stats > div + div {
+  border-inline-start: var(--b-hair) solid var(--b-line);
+}
+.bx-stats b {
+  display: block;
+  font-size: var(--b-figure);
+  font-weight: 600;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.bx-stats small,
+.bx-tiles small {
+  display: block;
+  color: var(--b-ink2);
+  font-size: var(--b-small);
+}
+.bx-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding: 12px;
+}
+.bx-tiles span {
+  display: block;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  background: var(--b-fill) center / cover;
+}
+.bx-tiles small {
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bx-srcs > small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--b-ink2);
+  font-size: var(--b-small);
+}
+.bx-srcs .bx-what {
+  flex: none;
+}
+.bx-srcs .bx-go {
+  margin-inline-start: auto;
+}
+.bx-num,
+.bx-cite {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--b-fill);
+  color: var(--b-ink2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.bx .bx-cite {
+  position: relative;
+  min-width: 18px;
+  height: 18px;
+  margin-inline: 3px;
+  background: color-mix(in srgb, var(--b-ink) 9%, transparent);
+  vertical-align: 2px;
+  text-align: center;
+}
+.bx .bx-cite[hidden] {
+  display: none;
+}
+/* a finger needs more than the number itself */
+.bx-cite::after {
+  content: '';
+  position: absolute;
+  inset: -13px -8px;
+}
+.bx-row.is-on {
+  background: var(--b-hover);
+}
+/* ---------------- speaking, stopping, adding ---------------- */
+.bx-line--bare {
+  min-height: 0;
+  color: var(--b-ink2);
+  font-size: var(--b-mid);
+}
+.bx-me--more {
+  margin-top: calc(2px - var(--b-gap) / 2);
+}
+.bx-latest {
+  position: sticky;
+  bottom: var(--b-above);
+  z-index: 4;
+  flex: none;
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-top: -40px;
+  padding: 0;
+  border: var(--b-hair) solid var(--b-line2);
+  border-radius: 20px;
+  background: var(--b-surface);
+  color: var(--b-ink);
+  box-shadow: 0 3px 12px rgb(0 0 0 / 0.12);
+  cursor: pointer;
+}
+.bx-latest[hidden] {
+  display: none;
+}
+/* ---------------- nothing said yet ---------------- */
+.bx-hello .bx-face {
+  width: 72px;
+  height: 72px;
+}
+.bx-hello .bx-eyes i {
+  width: 8px;
+  height: 17px;
+  border-radius: 4px;
+}
+.bx-starts {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bx .bx-starts button {
+  min-height: 48px;
+  padding: 10px 16px;
+  border: var(--b-hair) solid var(--b-line2);
+  border-radius: var(--b-card);
+}
+.bx-starts button:hover {
+  background: var(--b-hover);
+}
+.bx-starts b {
+  display: block;
+  font-weight: 500;
+}
+.bx-starts small {
+  color: var(--b-ink2);
+  font-size: var(--b-small);
+}
+/* ---------------- sources, menu, technical details: there for who looks for them ---------------- */
+.bx-quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--b-hit);
+  margin-block: -6px;
+  color: var(--b-ink2);
+  font-size: var(--b-small);
+}
+.bx-used,
+.bx-tech {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: var(--b-btn-round);
+  background: var(--b-fill);
+  color: var(--b-ink2);
+  font-size: var(--b-small);
+  line-height: 1.6;
+}
+.bx-menu {
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  overflow: hidden;
+  border: var(--b-hair) solid var(--b-line2);
+  border-radius: var(--b-btn-round);
+  background: var(--b-surface);
+  box-shadow: 0 8px 30px rgb(0 0 0 / 0.14);
+}
+.bx-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--b-hit);
+  padding: 0 14px;
+  font-size: var(--b-mid);
+}
+.bx-menu button:hover {
+  background: var(--b-hover);
+}
+/* ---------------- what to ask next ---------------- */
+.bx-next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bx-next button {
+  min-height: var(--b-chip);
+  padding: 0 14px;
+  border: var(--b-hair) solid var(--b-line2);
+  border-radius: 999px;
+  font-size: var(--b-mid);
+}
+.bx-next button:hover {
+  background: var(--b-hover);
+}
+.bx-hello {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.bx-hello .bx-next {
+  flex-direction: column;
+  align-items: center;
+}
+.bx-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .bx-wait .bx-face,
+  .bx-wait .bx-eyes,
+  .bx-wait .bx-eyes i,
+  [data-st='busy'] > i svg,
+  .bx-glow::after {
+    animation: none;
+  }
+  .bx-glow::after {
+    width: 100%;
+    background: var(--b-bot);
+    opacity: 0.5;
+  }
+  .bx-go {
+    transition: none;
+  }
+}

@@ -1,0 +1,138 @@
+/* QC-286 on the Mac: the same answers inside the app's own 創作 Bot dialog, in its colours and sizes. */
+.bot-thread {
+  --b-ink: var(--qc-ink);
+  --b-ink2: var(--qc-ink2);
+  --b-ink3: var(--qc-ink3);
+  --b-line: var(--qc-line);
+  --b-line2: var(--qc-line);
+  --b-surface: var(--qc-surface);
+  --b-said: transparent;
+  --b-me: var(--qc-sunken);
+  --b-on-me: var(--qc-ink);
+  --b-accent: var(--qc-accent);
+  --b-bot: #02a8ff;
+  --b-bar: color-mix(in srgb, #02a8ff 55%, var(--qc-surface));
+  --b-ok: var(--qc-ok);
+  --b-warn: var(--qc-warn);
+  --b-fill: var(--qc-sunken);
+  --b-inset: var(--qc-bg);
+  --b-hover: var(--qc-sunken);
+  --b-new: color-mix(in srgb, var(--qc-ok) 18%, var(--qc-surface));
+  --b-figure: 24px;
+  --b-above: 8px;
+  --b-size: 14px;
+  --b-mid: 13px;
+  --b-small: 12px;
+  --b-turn: 24px;
+  --b-gap: 8px;
+  --b-pad: 8px 12px;
+  --b-pad-in: 4px 0;
+  --b-round: 12px;
+  --b-pill: 34px;
+  --b-card: var(--qc-radius-card);
+  --b-hair: 1px;
+  --b-cover: 56px;
+  --b-wide: 5 / 2;
+  --b-chip: 30px;
+  --b-hit: 28px;
+  --b-btn: 32px;
+  --b-btn-round: 8px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+/* a failure is one calm sentence here; the app's alerts are red */
+.creator-bot .bot-thread [role='alert'] {
+  color: var(--qc-ink);
+}
+/* without a bubble behind it, an answer lines up with its cards */
+.bot-thread .bx-bub {
+  border-radius: 0;
+}
+.bot-thread .bx-wait,
+.bot-thread .bx-line {
+  padding-inline: 0;
+}
+.bot-thread .bx-wait .bx-face {
+  margin-inline: 0 -2px;
+}
+.bot-thread .bx-me {
+  border-radius: 12px 12px 4px;
+}
+.bot-thread .bx-dots {
+  position: absolute;
+  inset: 0 0 auto auto;
+  margin: 2px 0 0;
+  padding: 0 6px;
+  border-radius: 6px;
+  opacity: 0;
+}
+.bot-thread .bx-turn:hover .bx-dots,
+.bot-thread .bx-dots:focus-visible,
+.bot-thread .bx-dots[aria-expanded='true'] {
+  opacity: 1;
+}
+.bot-thread .bx-menu {
+  position: absolute;
+  inset: 32px 0 auto auto;
+  z-index: 5;
+  min-width: 160px;
+}
+.bot-thread .bx-ask .bx-btn,
+.bot-thread .bx-foot .bx-btn {
+  flex: none;
+}
+.bot-thread .bx-foot {
+  justify-content: flex-end;
+}
+.bot-thread .bx-ask .bx-foot {
+  justify-content: flex-start;
+}
+/* a wide row has room for its buttons at the end */
+.bot-thread .bx-did {
+  grid-template-columns: 20px 1fr auto;
+  align-items: center;
+  padding-block: 8px;
+}
+.bot-thread .bx-acts {
+  grid-column: 3;
+}
+.bot-thread .bx-tiles {
+  grid-template-columns: repeat(5, 1fr);
+}
+.bot-thread > .bx-hello .bx-starts {
+  max-width: 420px;
+}
+.bot-thread .bx-inline {
+  animation: bm-in 0.22s ease-out;
+}
+.bot-thread .bx-inline .bx-inline {
+  padding-inline-start: 12px;
+}
+.bot-thread > .bx-hello + .bx {
+  display: none;
+}
+.bot-thread .bx-cover {
+  border-radius: 6px;
+}
+.bot-thread .bx-big .bx-cover {
+  border-radius: 0;
+}
+@keyframes bm-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bot-thread .bx-inline {
+    animation: none;
+  }
+}
+.pctl .seg {
+  flex-wrap: wrap;
+}
+.pctl .grp {
+  margin-bottom: 8px;
+  flex-wrap: nowrap;
+  align-items: start;
+}
