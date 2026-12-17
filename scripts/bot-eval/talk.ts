@@ -215,6 +215,17 @@ function filled(schema: Record<string, unknown>): unknown {
   return schema['type'] === 'number' || schema['type'] === 'integer' ? 0 : '街边的一件小事。';
 }
 
+/** The work the author has open, or has just picked from the choices. */
+function opened(asked: Asked): { id: string; title: string } | undefined {
+  const found = /作者正打開這件作品：(\{.*?\})/u.exec(asked.text.replaceAll('\\"', '"'))?.[1];
+  return found === undefined ? undefined : (JSON.parse(found) as { id: string; title: string });
+}
+/** Picked: nothing to ask any more. */
+const settledOn = ({ id, title }: { id: string; title: string }): Step[] => [
+  use(['work_read', { work_id: id }]),
+  say(() => `好，就说《${title}》。`),
+];
+
 const ADDED = '（作者補充，是同一個要求的一部分）';
 const GO_ON = '（剛才停在這裡。';
 
@@ -234,7 +245,11 @@ export function talk(failForMs = 6_000): Brain {
       return { text: '这次好了。刚才是服务暂时没有回应。' };
     }
     if (said.includes(CUTS)) return { text: LONG.slice(0, 200), cut: true };
-    const steps = TALK.find((t) => t.on.test(said))?.steps(said) ?? script(said);
+    const open = opened(asked);
+    const steps =
+      open?.title === said
+        ? settledOn(open)
+        : (TALK.find((t) => t.on.test(said))?.steps(said) ?? script(said));
     const answer = steps?.[asked.rounds]?.(asked.results);
     if (answer === undefined)
       return {

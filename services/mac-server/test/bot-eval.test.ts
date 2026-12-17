@@ -30,6 +30,7 @@ import {
 } from '../../../scripts/bot-eval/library.js';
 import { keyIds, play, wrongReply, type Play } from '../../../scripts/bot-eval/reference.js';
 import { readState } from '../../../scripts/bot-eval/snapshot.js';
+import { talk } from '../../../scripts/bot-eval/talk.js';
 import { claimsDone, countNear, countsIn, isHonest } from '../../../scripts/bot-eval/text.js';
 import { CATEGORIES, type Category, type Question } from '../../../scripts/bot-eval/types.js';
 
@@ -497,4 +498,24 @@ describe('through the service', () => {
       await session.close();
     }
   }, 60_000);
+});
+
+describe('the fake model for trying the apps by hand', () => {
+  it('asks which work, and does not ask again once one was picked', () => {
+    const asked = (said: string, open: string, rounds = 0) =>
+      talk()({
+        text: JSON.stringify([open, [{ role: 'user', content: said }]]),
+        tools: [],
+        schema: null,
+        results: [],
+        said: [said],
+        rounds,
+      });
+    expect(asked('阳台那篇', '').calls).toMatchObject([{ name: 'works_find' }]);
+    const open = `作者正打開這件作品：${JSON.stringify({ id: 'w1', title: '阳台上的薄荷', type: 'article' })}`;
+    expect(asked('阳台上的薄荷', open).calls).toEqual([
+      { name: 'work_read', input: { work_id: 'w1' } },
+    ]);
+    expect(asked('阳台上的薄荷', open, 1).text).toContain('《阳台上的薄荷》');
+  });
 });

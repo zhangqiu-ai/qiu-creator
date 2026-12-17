@@ -239,10 +239,11 @@ test('手機改寫途中 Mac 存入新版，Bot 保留新稿，核對新版本�
   ]);
 
   const dialog = await openBot(desktop.page);
-  await dialog.getByRole('article').getByRole('button', { name: '重試' }).click();
-  const review = desktop.page.getByRole('dialog', { name: '核對重試目標' });
-  await expect(review).toContainText(work.title);
-  await expect(review).toContainText(latest.current_revision_id);
+  const row = dialog.getByRole('article');
+  // The step that failed can be tried again by itself; this is the whole reply.
+  const retry = row.getByRole('alert');
+  await retry.getByRole('button', { name: '重試', exact: true }).click();
+  await expect(retry).toContainText('這篇作品在你提問後改過了');
   expect(upstream.for('anthropic')).toHaveLength(3);
   const rewritten = '作者在 Mac 寫下的新段落，核對後改寫。';
   upstream.script(
@@ -251,18 +252,14 @@ test('手機改寫途中 Mac 存入新版，Bot 保留新稿，核對新版本�
     rewrite(rewritten),
     says('改好了。'),
   );
-  await review.getByRole('button', { name: '確認重試' }).click();
+  await retry.getByRole('button', { name: '用最新內容重試' }).click();
   await expect
     .poll(async () => (await phone.bot.list()).items)
-    .toMatchObject([
-      { id: sent.id, status: 'failed' },
-      {
-        text: request.text,
-        work_id: work.id,
-        status: 'succeeded',
-      },
-    ]);
-  expect((await phone.bot.list()).items[1]?.id).not.toBe(sent.id);
+    .toMatchObject([{ id: sent.id, text: request.text, work_id: work.id, status: 'succeeded' }]);
+  // Answered in place, not as another message.
+  expect((await phone.bot.list()).items).toHaveLength(1);
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('改好了。');
   expect(upstream.for('anthropic')).toHaveLength(6);
   expect((await phone.works.get(work.id)).markdown).toBe(rewritten);
   expect((await mac.works.revisions(work.id)).items[0]).toMatchObject({
@@ -327,7 +324,7 @@ test('手機建稿重送只生成一篇，已開啟的 Mac 對話收到成果並
       }),
     )
     .toBe(replay.reply);
-  await row.getByRole('button', { name: '開啟作品' }).click();
+  await row.getByRole('button', { name: '旅行', exact: true }).click();
   await expect(dialog).toBeHidden();
   const editor = page.getByRole('main', { name: '編輯作品' });
   await expect(editor.getByRole('textbox', { name: '標題', exact: true })).toHaveValue('旅行');
@@ -369,7 +366,10 @@ test('手機更正記憶後，Mac 對話帶入有效版本與作品來源，忘�
   expect(sent).toContain('標題採描述句');
   expect(sent).not.toContain('標題使用四個字');
   expect(JSON.stringify(upstream.seen[2]?.body)).toContain('合成雨聲紀錄');
-  expect((await backend.client.bot.list()).items.at(-1)?.memory_used).toEqual(
+  const turn = async () => (await backend.client.bot.list()).items.at(-1);
+  // The words are on screen while they are written; what they drew on is known at the end.
+  await expect.poll(async () => (await turn())?.status).toBe('succeeded');
+  expect((await turn())?.memory_used).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ kind: 'memory', id: pref.id, revision: '2' }),
       expect.objectContaining({ kind: 'work', id: draft.id, revision: draft.current_revision_id }),
