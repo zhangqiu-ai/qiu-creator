@@ -22,6 +22,7 @@ import {
 import type { z } from 'zod';
 import type { AiChatAnswer } from '../ai/ai-service.js';
 import { outputLimit, type AiToolResult } from '../ai/provider.js';
+import type { Ceiling } from '../ai/spending.js';
 import { runAs } from '../auth/actor-context.js';
 import { ALL_SCOPES, type Principal, type TokenService } from '../auth/token-service.js';
 import { notFound, ServiceError } from '../errors.js';
@@ -29,7 +30,7 @@ import type { ChangeFeed } from '../events/change-feed.js';
 import { reportedMemories } from '../memory/prompt.js';
 import type { Turn } from '../memory/service.js';
 import type { WorkTrash } from '../works/work-trash.js';
-import { requireAsked } from './agent/authorize.js';
+import { bare } from './agent/authorize.js';
 import { editCard, fitting, picked, REPLY_TOOL, replyInput } from './agent/cards.js';
 import { platformName, rowOf, rowsOf } from './agent/find.js';
 import { chatTools, opening } from './agent/instructions.js';
@@ -56,6 +57,7 @@ import {
   type ToolOutcome,
   type Watch,
 } from './agent/tool.js';
+import { permission } from './agent/permission.js';
 import { HOME_TOOLS, TOOLS } from './agent/tools.js';
 import { reverse, reversible } from './agent/undo.js';
 import { claimsChange, Failure, failureOf, failureText } from './agent/words.js';
@@ -63,7 +65,7 @@ import { ORDER_TOOLS } from './agent/write-tools.js';
 import { LoopxController } from './loopx.js';
 import { deadline, describeCheck, offlineCommand } from './offline.js';
 import { confirmReminder } from './reminder-tools.js';
-import { confirmMemory, language, translate } from './tools.js';
+import { confirmMemory, language, translate, type Pending } from './tools.js';
 
 type RetryInput = z.output<typeof BotRetryRequestSchema>;
 type UndoInput = z.output<typeof BotUndoRequestSchema>;
@@ -79,6 +81,11 @@ interface Dependencies extends Services {
 /** Times the model is asked in one attempt, and calls it can make. */
 const MAX_STEPS = 8;
 const MAX_CALLS = 20;
+/**
+ * The most one attempt may spend, whatever it is asked. Steps usually cost a
+ * few cents; this stops a loop that does not. Tokens where no price is known.
+ */
+const TURN_LIMIT: Ceiling = { usd: 3, tokens: 600_000 };
 /** Earlier turns a request starts with. */
 const HISTORY = 6;
 /** How long a confirmation card can be answered. */
@@ -116,8 +123,15 @@ function forget(r: State): void {
   r.calls = [];
   r.results = [];
   r.seen = {};
+  r.found = [];
   r.memories = [];
   r.read = [];
+}
+
+/** Takes over what is stored now, for everyone who holds `r`. */
+function adopt(r: Run, stored: Run): void {
+  for (const key of Object.keys(r)) if (!(key in stored)) Reflect.deleteProperty(r, key);
+  Object.assign(r, stored);
 }
 
 const WRITE_STEPS = new Set(['建立原稿', '改寫原稿']);
@@ -518,25 +532,43 @@ export class BotService {
         throw CONFLICT('Confirmation expired or replaced');
       const original = this.principal(r);
       p.approved = input.approve;
-      if (input.approve) this.approve(r, p, p.pending, original);
-      else this.closeCard(r, p, 'cancelled');
-      delete p.pending;
+      if (!input.approve) this.closeCard(r, p, 'cancelled');
+      else if (
+        p.pending.kind === 'call' ||
+        // Takes back what the model is being sent: done once it has answered.
+        (r.phase !== 'wait' && p.pending.kind === 'memory' && p.pending.data.op !== 'remember')
+      ) {
+        this.requireReusable(r);
+        p.card.state = 'confirmed';
+        p.card.outcome = said(r)('好，這就做', '好，这就做', 'On it');
+        r.queue.push(p.card.id);
+      } else this.approve(r, p.card.id, p.pending, original);
       this.settleWait(r);
     })();
     this.wake(0);
     return this.get(id);
   }
+  /** A card stands on its own: what another one of this turn changed is not in its way. */
+  private requireReusable(r: Run) {
+    const own = r.proposals.flatMap((p) =>
+      p.card.state === 'confirmed' && p.memory !== undefined ? [p.memory] : [],
+    );
+    if (!this.deps.memory.canReuse(r.task.id, own))
+      throw CONFLICT('Context changed since proposal');
+  }
   /** The author said yes: do it, in their name and as it was proposed. */
   private approve(
     r: Run,
-    p: ProposalRecord,
-    pending: NonNullable<ProposalRecord['pending']>,
+    card: string,
+    pending: Exclude<Pending, { kind: 'call' }>,
     actor: Principal,
   ) {
     const { memory, reminders } = this.deps;
     const t = said(r);
-    if (!memory.canReuse(r.task.id)) throw CONFLICT('Context changed since proposal');
+    this.requireReusable(r);
     let outcome: string;
+    let undo: ProposalRecord['undo'];
+    let about: string | undefined;
     if (pending.kind === 'reminder') {
       const on = () => reminders.list(actor).rules.filter((x) => x.authorized);
       const before = new Set(on().map((x) => x.id));
@@ -544,13 +576,17 @@ export class BotService {
       const rule = on().find((x) => !before.has(x.id));
       outcome = t('提醒已設定', '提醒已设置', 'Reminder set');
       if (rule) {
-        p.undo = { kind: 'reminder', goal_id: rule.goal_id, before: null, after: rule.id };
+        undo = { kind: 'reminder', goal_id: rule.goal_id, before: null, after: rule.id };
         if (rule.channels.includes('mobile')) r.task.reminder_scheduled = true;
       }
     } else {
       const { data } = pending;
-      const about = confirmMemory(memory, this.turn(r), data);
-      p.memory = about;
+      // Withdrawing a memory clears it from the stored turns too, this one
+      // included: go on from what is left there, or it would be written back.
+      this.store(r);
+      about = confirmMemory(memory, this.turn(r), data);
+      adopt(r, unpack(this.row(r.task.id)));
+      if (data.op !== 'remember') withoutMemory(r, data.id);
       outcome = {
         remember: t('記住了', '记住了', 'Remembered'),
         correct: t('已更正', '已更正', 'Corrected'),
@@ -558,12 +594,18 @@ export class BotService {
       }[data.op];
       const revision = memory.revision(about);
       if (data.op === 'remember' && revision !== null)
-        p.undo = { kind: 'memory', id: about, revision };
+        undo = { kind: 'memory', id: about, revision };
     }
+    const p = r.proposals.find((x) => x.card.id === card) ?? fail('the card is gone');
+    delete p.pending;
+    if (about !== undefined) p.memory = about;
+    if (pending.kind === 'memory' && pending.data.op !== 'remember')
+      p.card.subject = pending.data.op === 'correct' ? pending.data.content : null;
     noteEffect(r, pending.kind);
     p.card.state = 'confirmed';
     p.card.outcome = outcome;
-    if (p.undo)
+    if (undo) {
+      p.undo = undo;
       p.card.change = {
         id: randomUUID(),
         what: pending.kind,
@@ -576,7 +618,55 @@ export class BotService {
         from_revision: null,
         to_revision: null,
       };
+    }
     step(r, outcome);
+  }
+  /** The next card the author said yes to; true when it needs the tools. */
+  private next(r: Run): boolean {
+    for (;;) {
+      const id = r.queue.shift();
+      if (id === undefined) return false;
+      const p = r.proposals.find((x) => x.card.id === id);
+      const pending = p?.pending;
+      if (p === undefined || pending === undefined) continue;
+      if (pending.kind !== 'call') {
+        try {
+          this.approve(r, id, pending, this.principal(r));
+        } catch (e) {
+          if (!(e instanceof ServiceError)) throw e;
+          this.notDone(
+            r,
+            p,
+            '記憶剛剛有更新，沒有做',
+            '记忆刚刚有更新，没有做',
+            'The memory just changed; nothing was done',
+          );
+        }
+        continue;
+      }
+      delete p.pending;
+      const { name, input, from, base } = pending.data;
+      r.count += 1;
+      r.calls = [
+        {
+          ref: `r${String(r.count)}`,
+          call: { id: 'confirmed', name, input },
+          from,
+          state: 'todo',
+          approved: id,
+          ...(base === undefined ? {} : { base }),
+        },
+      ];
+      r.phase = 'tools';
+      r.task.status = 'running';
+      return true;
+    }
+  }
+  private notDone(r: Run, p: ProposalRecord, ...why: Parameters<Say>) {
+    p.card.state = 'failed';
+    p.card.outcome = said(r)(...why);
+    delete p.pending;
+    r.broken = true;
   }
   private closeCard(r: Run, p: ProposalRecord, state: 'cancelled' | 'expired' | 'replaced') {
     const t = said(r);
@@ -613,6 +703,12 @@ export class BotService {
     const live = r.job === null ? undefined : this.live.get(r.job);
     const words = live ? live.prefix + live.text : '';
     this.stopJob(r);
+    this.written(r);
+    if (r.calls.some((c) => c.approved !== undefined)) {
+      const { reply } = r.task;
+      this.end(r, 'cancelled', paragraphs(reply, t('停下來了。', '停下来了。', 'Stopped.')));
+      return;
+    }
     if (r.phase === 'wait') {
       for (const p of r.proposals)
         if (p.card.state === 'pending') this.closeCard(r, p, 'cancelled');
@@ -642,6 +738,20 @@ export class BotService {
     // Which of the words are the model's: 繼續 goes on from them.
     r.prefix = words.trim() === '' ? '' : words;
     this.end(r, 'cancelled', reply);
+  }
+
+  /** A job that was stopped may have written some of it: that is recorded, and can be undone. */
+  private written(r: Run) {
+    for (const c of r.calls) {
+      const tool = this.tools(r).find((x) => x.name === c.call.name);
+      if (c.state !== 'waiting' || c.job === undefined || tool?.stopped === undefined) continue;
+      try {
+        this.record(r, c, tool.stopped(c.call.input, this.context(r), c.job));
+      } catch (e) {
+        // Nothing was written.
+        if (!(e instanceof ToolError) && !(e instanceof ServiceError)) throw e;
+      }
+    }
   }
 
   /** Answer the same message again in place. What was done is kept and not done twice. */
@@ -702,17 +812,32 @@ export class BotService {
       delete r.reply;
       delete r.prefix;
       delete r.only;
+      delete r.redo;
+      delete r.broken;
       r.jobs = [];
+      r.paid = [];
       r.tools = [];
-      r.count = r.calls.length;
+      r.before = r.count - r.calls.length;
       r.fails = {};
-      if (record?.again) {
+      if (record?.again?.name === 'article_edit') {
+        // Written for the text as it was then: the model does it again from the latest.
+        forget(r);
+        r.redo = {
+          change: record.change.id,
+          note: `（系統：其他都處理過了，作者只要你重做沒成功的這一步：${record.change.label}${
+            record.work === null ? '' : `《${record.work.title}》（id ${record.work.id}）`
+          }。先用 work_read 讀最新內容，再照作者原來的要求改；其他不要做。）`,
+        };
+        r.prefix = task.reply === '' ? '' : `${task.reply}\n\n`;
+        r.phase = 'model';
+      } else if (record?.again) {
+        r.count += 1;
         r.only = record.change.id;
         r.calls = [
           {
-            ref: 'r0',
+            ref: `r${String(r.count)}`,
             call: { id: 'again', ...record.again },
-            from: r.jobs.at(-1) ?? this.lastJob(id),
+            from: this.lastJob(id),
             state: 'todo',
           },
         ];
@@ -756,7 +881,8 @@ export class BotService {
       if (r.joins.some((j) => j.key === input.idempotency_key)) return;
       const live = r.job === null ? undefined : this.live.get(r.job);
       const working = r.task.status === 'queued' || r.task.status === 'running';
-      if (!working || r.only !== undefined || (live?.text ?? '') !== '')
+      const own = r.only !== undefined || r.calls.some((c) => c.approved !== undefined);
+      if (!working || own || (live?.text ?? '') !== '')
         throw CONFLICT('The reply is being written: send it as a message');
       r.joins.push({ key: input.idempotency_key, text: input.text, taken: false });
       r.task.joined = [
@@ -941,7 +1067,15 @@ export class BotService {
   /** The end of a turn: nothing waits, nothing runs. */
   private end(r: Run, status: 'failed' | 'cancelled' | 'succeeded', reply: string) {
     const { task } = r;
-    for (const p of r.proposals) if (p.card.state === 'pending') this.closeCard(r, p, 'cancelled');
+    for (const p of r.proposals) {
+      const open =
+        r.queue.includes(p.card.id) ||
+        r.calls.some((c) => c.approved === p.card.id && c.state !== 'done');
+      if (p.card.state === 'pending' || (open && status === 'cancelled'))
+        this.closeCard(r, p, 'cancelled');
+      else if (open) this.notDone(r, p, '沒有做成', '没有做成', 'This did not work');
+    }
+    r.queue = [];
     delete r.watch;
     delete r.said;
     task.status = status;
@@ -989,18 +1123,16 @@ export class BotService {
     const t = said(r);
     const done = r.changes.filter((c) => c.change.state === 'done').map((c) => c.change.label);
     r.task.error = { code: failure.code };
-    if (r.only !== undefined) {
-      // The rest of the reply stands; only the step failed again.
-      r.task.error = null;
-      this.end(r, 'succeeded', r.task.reply);
-      return;
-    }
+    // The rest of the reply stands; only the step failed again.
+    const before = r.redo === undefined ? '' : (r.prefix ?? '').trim();
+    const stands = r.only !== undefined || r.calls.some((c) => c.approved !== undefined);
     this.end(
       r,
       'failed',
       paragraphs(
+        stands ? r.task.reply : before,
         failureText(failure, t),
-        done.length === 0
+        done.length === 0 || stands || before !== ''
           ? ''
           : t(
               `已經完成的都保留著：${done.join('、')}。`,
@@ -1015,9 +1147,11 @@ export class BotService {
     this.store(r);
   }
   private details(r: Run): NonNullable<BotTask['details']> {
-    const jobs = r.jobs.flatMap((id) => (this.jobExists(id) ? [this.deps.ai.get(id)] : []));
+    const of = (ids: string[]) =>
+      ids.flatMap((id) => (this.jobExists(id) ? [this.deps.ai.get(id)] : []));
+    const jobs = of(r.jobs);
     const last = jobs.at(-1);
-    const priced = jobs.filter((j) => j.usage !== null);
+    const priced = of(r.paid).filter((j) => j.usage !== null);
     return {
       provider: last?.provider ?? null,
       model: last?.model ?? null,
@@ -1025,8 +1159,8 @@ export class BotService {
       auto_retries: jobs.reduce((n, j) => n + Math.max(0, j.attempts - 1), 0),
       duration_ms: Math.max(0, Date.now() - Date.parse(r.task.started_at ?? r.task.created_at)),
       usage: {
-        input_tokens: jobs.reduce((n, j) => n + (j.usage?.input_tokens ?? 0), 0),
-        output_tokens: jobs.reduce((n, j) => n + (j.usage?.output_tokens ?? 0), 0),
+        input_tokens: priced.reduce((n, j) => n + (j.usage?.input_tokens ?? 0), 0),
+        output_tokens: priced.reduce((n, j) => n + (j.usage?.output_tokens ?? 0), 0),
       },
       cost_usd: priced.some((j) => j.cost_usd === null)
         ? null
@@ -1034,6 +1168,20 @@ export class BotService {
       tools: r.tools,
       error: last?.status === 'failed' ? (last.error_detail ?? last.error) : null,
     };
+  }
+  /** What this attempt can still spend. */
+  private left(r: Run): Ceiling {
+    const { ai } = this.deps;
+    return r.paid.reduce<Ceiling>((left, id) => {
+      const job = this.jobExists(id) ? ai.get(id) : null;
+      return {
+        usd: Math.max(0, left.usd - (job?.cost_usd ?? 0)),
+        tokens: Math.max(
+          0,
+          left.tokens - (job?.usage?.input_tokens ?? 0) - (job?.usage?.output_tokens ?? 0),
+        ),
+      };
+    }, TURN_LIMIT);
   }
   private principal(r: Run): Principal {
     if (r.actor === 'owner') return { id: 'owner', kind: 'owner', scopes: ALL_SCOPES };
@@ -1243,6 +1391,15 @@ export class BotService {
     );
   }
   private context(r: Run): ToolContext {
+    const history = this.history(r);
+    const words = [r.task.text, ...r.joins.map((j) => j.text)].join('\n');
+    // They picked one of the works they were asked about: what they want stands before it.
+    const last = history.at(-1);
+    const picked =
+      bare(r.task.text) === bare(r.task.work_title ?? '') &&
+      last?.cards?.some((c) => c.kind === 'choices' && c.items.some((w) => w.id === r.sentWork)) ===
+        true &&
+      !last.cards.some((c) => c.kind === 'edit' || c.kind === 'done');
     return {
       ...this.deps,
       input: r.input,
@@ -1252,9 +1409,13 @@ export class BotService {
       t: said(r),
       zone: r.input.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
       now: Date.now(),
-      words: [r.task.text, ...r.joins.map((j) => j.text)].join('\n'),
-      history: this.history(r),
+      words,
+      asked: picked ? `${last.text}\n${words}` : words,
+      history,
       workId: r.task.work_id,
+      openWork: r.sentWork,
+      found: r.found,
+      left: this.left(r),
       seen: r.seen,
       provider: { provider: this.provider(r), model: r.choice?.model ?? r.input.model },
     };
@@ -1309,6 +1470,7 @@ export class BotService {
           .map((c) => [c.change.label, c.change.note, c.work?.title].filter(Boolean).join(' ')),
       });
       for (const j of r.joins) j.taken = true;
+      if (r.redo) r.log.push({ role: 'user', text: r.redo.note });
     }
     const more = r.joins.filter((j) => !j.taken);
     for (const j of more) j.taken = true;
@@ -1317,16 +1479,21 @@ export class BotService {
         role: 'user',
         text: `（作者補充，是同一個要求的一部分）${more.map((j) => j.text).join('\n')}`,
       });
-    if (r.jobs.length === MAX_STEPS - 1 || r.last)
-      r.log.push({
-        role: 'user',
-        text: '（系統：不能再用工具了。用現有的結果直接回答；沒做完的照實說。）',
-      });
+    // Not kept in the log: it only holds for this attempt.
+    const closing: State['log'] =
+      r.jobs.length === MAX_STEPS - 1 || r.last
+        ? [
+            {
+              role: 'user',
+              text: '（系統：不能再用工具了。用現有的結果直接回答；沒做完的照實說。）',
+            },
+          ]
+        : [];
     const provider = this.provider(r);
     const step = {
       system: r.opening.system,
       context: r.opening.context,
-      messages: fitted([...r.opening.messages, ...r.log]),
+      messages: fitted([...r.opening.messages, ...r.log, ...closing]),
       tools: chatTools(this.tools(r), r.memories.length > 0),
     };
     const job = ai.submitChatStep(
@@ -1338,10 +1505,12 @@ export class BotService {
       step,
       // A relay's model is unknown, and many refuse more.
       outputLimit(provider, provider === 'new-api' ? 8192 : 16_000),
+      this.left(r),
     );
     memory.attach(turn, job.id, r.memories, r.read);
     r.job = job.id;
     r.jobs.push(job.id);
+    r.paid.push(job.id);
     r.phase = 'model';
   }
 
@@ -1411,7 +1580,8 @@ export class BotService {
       again('（系統：卡片記下了。現在寫出給作者看的回覆文字。）');
       return;
     }
-    const nothing = !r.changes.some((c) => c.change.state === 'done');
+    // A watch that goes on is something done too.
+    const nothing = !r.changes.some((c) => c.change.state === 'done') && r.watch === undefined;
     const claims = nothing && claimsChange(text);
     if (claims && !r.nudged && !full) {
       r.nudged = true;
@@ -1428,11 +1598,17 @@ export class BotService {
           '(The answer was too long and was cut off here.)',
         )
       : claims
-        ? t(
-            '核對：這次實際上沒有改動任何東西。',
-            '核对：这次实际上没有改动任何东西。',
-            'To be exact: nothing was changed this time.',
-          )
+        ? r.proposals.some((p) => p.card.state === 'pending')
+          ? t(
+              '核對：還沒有改動任何東西，要你在下面的卡片按確認才會做。',
+              '核对：还没有改动任何东西，要你在下面的卡片按确认才会做。',
+              'To be exact: nothing was changed yet. It is done once you confirm the card below.',
+            )
+          : t(
+              '核對：這次實際上沒有改動任何東西。',
+              '核对：这次实际上没有改动任何东西。',
+              'To be exact: nothing was changed this time.',
+            )
         : '';
     this.finish(r, paragraphs(`${r.prefix ?? ''}${text}`, missing));
   }
@@ -1463,17 +1639,34 @@ export class BotService {
       ...r.joins.map((j) => j.text),
       reply,
     ]);
-    task.reply = reply;
+    const redone = r.changes.find((c) => c.change.id === r.redo?.change);
+    const again =
+      redone?.change.state === 'failed' && !r.proposals.some((p) => p.card.state === 'pending');
+    if (again) r.broken = true;
+    task.reply = again ? paragraphs(reply, this.stillFailed(r, redone)) : reply;
     const next = (r.reply?.next ?? []).map((n) => n.trim().slice(0, 60)).filter(Boolean);
     if (next.length > 0) task.next = [...new Set(next)].slice(0, 3);
     const results = new Map(r.results);
-    r.shown = picked(r.reply?.cards ?? [], results);
-    if (r.shown.length === 0 && !r.changes.length && !r.proposals.length)
+    const shown = picked(r.reply?.cards ?? [], results);
+    if (r.redo === undefined || shown.length > 0) r.shown = shown;
+    if (r.shown?.length === 0 && !r.changes.length && !r.proposals.length)
       r.shown = fitting(reply, results);
     task.details = this.details(r);
-    if (r.watch) r.said = reply;
+    if (r.watch) r.said = task.reply;
     r.phase = 'wait';
     this.settleWait(r);
+  }
+  private stillFailed(r: Run, { change }: ChangeRecord): string {
+    const t = said(r);
+    const why =
+      change.note === null
+        ? ''
+        : t(`（${change.note}）`, `（${change.note}）`, ` (${change.note})`);
+    return t(
+      `重試後還是沒有做成：${change.label}${why}。`,
+      `重试后还是没有做成：${change.label}${why}。`,
+      `It still did not work after trying again: ${change.label}${why}.`,
+    );
   }
   /** Goes on waiting, or ends when nothing is left to wait for. */
   private settleWait(r: Run) {
@@ -1485,6 +1678,11 @@ export class BotService {
       this.store(r);
       return;
     }
+    if (this.next(r)) {
+      this.compose(r);
+      this.save(r);
+      return;
+    }
     if (pending.length === 0 && r.watch === undefined) {
       const declined =
         r.proposals.some((p) => p.card.state === 'cancelled') &&
@@ -1492,7 +1690,12 @@ export class BotService {
         !r.changes.some((c) => c.change.state === 'done');
       const replaced =
         r.proposals.length > 0 && r.proposals.every((p) => p.card.state === 'replaced');
-      this.end(r, declined || replaced ? 'cancelled' : 'succeeded', task.reply);
+      if (r.broken) task.error = { code: 'unknown' };
+      this.end(
+        r,
+        r.broken ? 'failed' : declined || replaced ? 'cancelled' : 'succeeded',
+        task.reply,
+      );
       return;
     }
     task.status = 'waiting';
@@ -1512,7 +1715,8 @@ export class BotService {
     for (;;) {
       if (this.suspended()) return;
       // Withdrawn meanwhile: what the calls rest on is gone.
-      if (r.opening === undefined && r.only === undefined) throw new Failure('changed');
+      const own = r.only !== undefined || r.calls.some((c) => c.approved !== undefined);
+      if (r.opening === undefined && !own) throw new Failure('changed');
       const open = r.calls.filter((c) => c.state !== 'done');
       const [first] = open;
       if (first === undefined) {
@@ -1563,7 +1767,7 @@ export class BotService {
       if (call.name === REPLY_TOOL)
         throw new ToolError('先看其他工具的結果，最後和回覆文字一起再呼叫一次。');
       if (tool === undefined) throw new ToolError(`沒有「${call.name}」這個工具。`);
-      if (Number(c.ref.slice(1)) > MAX_CALLS)
+      if (Number(c.ref.slice(1)) - r.before > MAX_CALLS && c.approved === undefined)
         throw new ToolError('這次用的工具太多了，沒有執行。用現有的結果回答。');
       if ((r.fails[key] ?? 0) >= 2)
         throw new ToolError('同樣的呼叫已經失敗兩次，沒有再執行。換個做法，或告訴作者做不到。');
@@ -1571,6 +1775,9 @@ export class BotService {
       const input = tool.schema.safeParse(call.input);
       if (!input.success) throw new ToolError(problem(tool, input.error));
       const ctx = this.context(r);
+      const about = tool.target?.(input.data);
+      if (c.base !== undefined && about && 'work' in about)
+        ctx.seen = { ...ctx.seen, [about.work]: c.base };
       if (tool.level === 'read') {
         const outcome = await tool.run(input.data, ctx, unused);
         return 'job' in outcome ? null : outcome;
@@ -1582,10 +1789,12 @@ export class BotService {
         };
       if (c.state === 'waiting' && c.job !== undefined && tool.finish)
         return await tool.finish(input.data, ctx, c.job);
-      if (r.only === undefined)
-        requireAsked((input.data as { author_words: string }).author_words, ctx.words, {
-          stops: tool.stops?.(input.data) ?? false,
-        });
+      if (
+        r.only === undefined &&
+        c.approved === undefined &&
+        permission(tool, input.data, ctx) === 'ask'
+      )
+        return this.proposed(tool, input.data, c, ctx);
       this.update(r, (now) => {
         const record = now.calls.find((x) => x.ref === c.ref);
         if (record) record.state = 'doing';
@@ -1607,6 +1816,7 @@ export class BotService {
             record.state = 'waiting';
             record.job = job;
             now.job = job;
+            now.paid.push(job);
           });
         },
       });
@@ -1617,6 +1827,41 @@ export class BotService {
     }
   }
 
+  /** What the author did not clearly ask for is shown to them, and waits. */
+  private proposed(tool: Tool, input: unknown, c: CallRecord, ctx: ToolContext): ToolOutcome {
+    const plan = tool.preview?.(input, ctx) ?? fail(`${tool.name} has no preview`);
+    const row = plan.work === null ? null : rowOf(plan.work, this.deps);
+    const about = tool.target?.(input) ?? null;
+    const same = about === null ? plan.subject : Object.values(about).join();
+    return {
+      data: {
+        waiting_for_author: true,
+        note: '作者沒有明說要這樣做，所以還沒有做，已經顯示確認卡。簡短說明打算改什麼，請作者決定；不要說已經完成。',
+      },
+      detail: row?.title ?? plan.subject.slice(0, 60),
+      propose: {
+        about: `call:${tool.name}:${same}`,
+        pending: {
+          kind: 'call',
+          data: { name: tool.name, input, from: c.from, work: plan.work, base: plan.base },
+        },
+        card: {
+          action: 'other',
+          question: plan.question,
+          subject: plan.subject,
+          works: row === null ? [] : [row],
+          works_total: row === null ? 0 : 1,
+          when: null,
+          next_run_at: null,
+          effects: plan.effects,
+          cost_max_usd: plan.cost_max_usd ?? null,
+          undoable: tool.name !== 'publish_watch',
+          confirm_label: plan.confirm_label,
+        },
+      },
+    };
+  }
+
   /** Stores what came of a call: for the model, and for the author. */
   private record(r: Run, c: CallRecord, outcome: ToolOutcome | ToolError) {
     const tool = this.tools(r).find((t) => t.name === c.call.name);
@@ -1625,6 +1870,9 @@ export class BotService {
     const failed = outcome instanceof ToolError;
     c.state = 'done';
     c.failed = failed;
+    if (failed) c.why = outcome.said ?? t('沒有做成', '没有做成', 'This did not work');
+    else if (outcome.done?.length && outcome.done.every((d) => d.change.state === 'failed'))
+      c.why = outcome.done.map((d) => d.change.label).join(t('、', '、', ', '));
     r.job = null;
     c.content = failed
       ? outcome.message
@@ -1650,6 +1898,7 @@ export class BotService {
     if (outcome.cards?.length) r.results.push([c.ref, outcome.cards]);
     for (const use of outcome.used ?? [])
       r.read = [...r.read.filter((u) => u.kind !== use.kind || u.id !== use.id), use];
+    if (outcome.only !== undefined && !r.found.includes(outcome.only)) r.found.push(outcome.only);
     if (outcome.seen) r.seen[outcome.seen.id] = outcome.seen.revision;
     if (outcome.range) {
       r.task.range = outcome.range;
@@ -1773,6 +2022,8 @@ export class BotService {
         this.closeCard(r, p, 'replaced');
         replaced = true;
       }
+    if (replaced && pending.kind === 'call')
+      c.content = `${c.content ?? ''}\n這張確認卡取代了先前那張。同一篇的修改要放在同一次呼叫裡。`;
     if (replaced && pending.kind === 'memory')
       c.content = `${c.content ?? ''}\n這張確認卡取代了這一則先前那張。一則訊息只能記一條：有好幾件事就寫在同一條 content 裡，再呼叫一次。`;
     r.proposals = r.proposals.filter((p) => p.card.state !== 'replaced');
@@ -1814,17 +2065,32 @@ export class BotService {
   /** All calls have a result: back to the model, or the end of a single step done again. */
   private hand(r: Run) {
     this.update(r, (now) => {
+      const t = said(now);
+      const confirmed = now.calls.find((c) => c.approved !== undefined);
+      if (confirmed) {
+        const p = now.proposals.find((x) => x.card.id === confirmed.approved);
+        if (p && confirmed.why !== undefined) {
+          const { why } = confirmed;
+          this.notDone(now, p, why, why, why);
+        } else if (p) p.card.outcome = t('照你說的做了', '照你说的做了', 'Done');
+        now.calls = [];
+        now.phase = 'wait';
+        this.settleWait(now);
+        return;
+      }
       if (now.only !== undefined) {
-        const { label } = now.changes.find((c) => c.change.id === now.only)?.change ?? {
-          label: '',
-        };
+        const record = now.changes.find((c) => c.change.id === now.only);
         delete now.only;
         now.calls = [];
         now.phase = 'wait';
-        const t = said(now);
+        const label = record?.change.label ?? '';
+        const ok = record?.change.state === 'done';
+        if (!ok) now.broken = true;
         now.task.reply = paragraphs(
           now.task.reply,
-          t(`重試後：${label}。`, `重试后：${label}。`, `After trying again: ${label}.`),
+          ok || record === undefined
+            ? t(`重試後：${label}。`, `重试后：${label}。`, `After trying again: ${label}.`)
+            : this.stillFailed(now, record),
         );
         this.settleWait(now);
         return;
@@ -2100,6 +2366,20 @@ const WHAT: Readonly<Partial<Record<string, BotChange['what']>>> = {
   memory_save: 'memory',
   memory_change: 'memory',
 };
+
+/** Nothing the turn keeps says any more what a withdrawn memory said. */
+function withoutMemory(r: Run, id: string): void {
+  const clean = (cards: BotCard[]): BotCard[] =>
+    cards.flatMap<BotCard>((c) => {
+      if (c.kind !== 'memories') return [c];
+      const items = c.items.filter((i) => i.id !== id);
+      return items.length === 0
+        ? []
+        : [{ ...c, total: c.total - c.items.length + items.length, items }];
+    });
+  r.results = r.results.map(([ref, cards]) => [ref, clean(cards)]);
+  if (r.shown) r.shown = clean(r.shown);
+}
 
 const due = (p: ProposalRecord, now: number): boolean =>
   p.card.state === 'pending' && Date.parse(p.card.expires_at) <= now;

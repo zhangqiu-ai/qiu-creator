@@ -268,9 +268,11 @@ export function groupWorks(
   const { t, zone } = ctx;
   const projects = new Map(ctx.projects.list().map((p) => [p.id, p.name]));
   const keys = (w: DatedWork): [string | null, string][] => {
-    const when = Date.parse(
-      { published: w.published_at, created: w.created_at, updated: w.updated_at }[of] ?? '',
-    );
+    const date = { published: w.published_at, created: w.created_at, updated: w.updated_at }[of];
+    // Not yet published, or when was never recorded: a group of its own.
+    if (isDated(by) && date === null)
+      return [[null, t('沒有發布時間', '没有发布时间', 'No publishing date')]];
+    const when = Date.parse(date ?? '');
     switch (by) {
       case 'type':
         return [[w.type, typeName(w.type, ctx)]];
@@ -306,7 +308,8 @@ export function groupWorks(
   const dates = isDated(by);
   return [...rows.values()].sort((a, b) =>
     dates
-      ? (a.id ?? '').localeCompare(b.id ?? '')
+      ? // Without a date comes last.
+        Number(a.id === null) - Number(b.id === null) || (a.id ?? '').localeCompare(b.id ?? '')
       : b.count - a.count || a.name.localeCompare(b.name),
   );
 }

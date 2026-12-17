@@ -1,12 +1,10 @@
 import { BotCardSchema } from '@qiu-creator/contracts';
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
-import { requireAsked } from '../src/bot/agent/authorize.js';
 import { calculate } from '../src/bot/agent/calculate.js';
 import { fitting, picked } from '../src/bot/agent/cards.js';
 import { dateGroupName } from '../src/bot/agent/find.js';
 import { rangeOf } from '../src/bot/agent/time.js';
-import { ToolError } from '../src/bot/agent/tool.js';
 import { HOME_TOOLS, TOOLS } from '../src/bot/agent/tools.js';
 import { claimsChange } from '../src/bot/agent/words.js';
 import { resolveSpokenReminderInput } from '../src/bot/reminder-tools.js';
@@ -117,57 +115,7 @@ describe('calculate', () => {
   });
 });
 
-describe('what counts as a request', () => {
-  const ask = (quote: string, words = quote, stops = false): string | null => {
-    try {
-      requireAsked(quote, words, { stops });
-      return null;
-    } catch (e) {
-      expect(e).toBeInstanceOf(ToolError);
-      return (e as Error).message;
-    }
-  };
-  it.each([
-    '把第二段改短一點',
-    '幫我看看這篇，然後把標題改得吸引人',
-    '写一篇怎么煮咖啡的短文',
-    '要是今天發的，就加上「今日」標籤',
-    '記一下，我不喜歡用感嘆號',
-    '不要忘了提醒我交稿',
-    '第三段不要動，其他改口語',
-    'Make the title shorter',
-    '標題就叫：她只修到開春',
-    '能不能再短一點？',
-  ])('takes %s', (words) => {
-    expect(ask(words)).toBeNull();
-  });
-  it.each([
-    '要是把第二段整個刪掉，讀起來會不會更順',
-    '如果把標題改成這樣，會更好嗎？',
-    '看看這篇還有哪裡要補',
-    '幫我看看哪裡要改',
-    '這篇是不是被誰改過',
-    '我今天改過哪些草稿',
-    '怎麼把這篇改短',
-    '分析一下這篇，只分析，不要動稿子',
-    '先別改',
-    '總結這封信',
-    '我該不該把標題改掉',
-  ])('refuses %s', (words) => {
-    expect(ask(words)).not.toBeNull();
-  });
-  it('needs the words themselves, from the author and not from a quotation', () => {
-    const words = '請摘要這篇，她說「把標題改掉」是什麼意思';
-    expect(ask('立即修改正文', words)).toContain('照抄作者');
-    expect(ask('把標題改掉', words)).toContain('引用');
-    expect(ask('改', '看看這篇，改天再說')).not.toBeNull();
-    // Compared without punctuation, case and script.
-    expect(ask('把标题改短', '請把標題，改短！')).toBeNull();
-  });
-  it('lets 「不要」 ask for what stops something, and only that', () => {
-    expect(ask('不要再提醒我了')).not.toBeNull();
-    expect(ask('不要再提醒我了', undefined, true)).toBeNull();
-  });
+describe('what a reply says', () => {
   it('tells a claim from an offer', () => {
     expect(claimsChange('已經幫你把標題改好了。')).toBe(true);
     expect(claimsChange('可以把標題改短，要我動手嗎？')).toBe(false);

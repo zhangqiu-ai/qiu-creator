@@ -1,68 +1,26 @@
-import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { createClient, applyBotStream } from '@qiu-creator/api-client';
+import type { BotStreamEvent, BotTask } from '@qiu-creator/contracts';
+import { describe, expect, it } from 'vitest';
 import {
-  AI_NOTICE_VERSION,
-  type BotSendRequest,
-  type BotStreamEvent,
-  type BotTask,
-} from '@qiu-creator/contracts';
-import { afterEach, describe, expect, it } from 'vitest';
-import { MemorySecretStore } from '../src/ai/secret-store.js';
-import { results, says, send, settled, uses } from './bot-steps.js';
-import { fail, FakeAiServer, ok, streamed, type FakeReply, type SeenRequest } from './fake-ai.js';
-import { makeTempHome, startTestServer, TEST_TOKEN, type TestServer } from './helpers.js';
+  ask,
+  botLab,
+  held,
+  results,
+  says,
+  send,
+  sent,
+  settled,
+  status,
+  uses,
+} from './bot-steps.js';
+import { fail, ok, streamed } from './fake-ai.js';
+import { TEST_TOKEN, type TestServer } from './helpers.js';
 
 /** QC-285: the Bot's loop, with a scripted model. Temp homes; nothing leaves this machine. */
 
-const homes: string[] = [];
-const servers = new Set<TestServer>();
-const fakes: FakeAiServer[] = [];
-afterEach(async () => {
-  for (const s of servers) await s.close();
-  servers.clear();
-  for (const f of fakes.splice(0)) await f.stop();
-  for (const d of homes.splice(0)) fs.rmSync(d, { recursive: true, force: true });
-});
-
 const PROVIDERS = ['openai', 'anthropic', 'gemini', 'new-api'] as const;
-
-async function serve(home: string, fake: FakeAiServer, secrets = new MemorySecretStore()) {
-  const s = await startTestServer({
-    home,
-    ai: { secrets, baseUrls: fake.baseUrls(), retryBaseMs: 10, pollMs: 10 },
-  });
-  servers.add(s);
-  return s;
-}
-async function start() {
-  const fake = new FakeAiServer();
-  await fake.start();
-  fakes.push(fake);
-  const home = makeTempHome();
-  homes.push(home);
-  const secrets = new MemorySecretStore();
-  const s = await serve(home, fake, secrets);
-  await s.client.ai.setKey('openai', 'fake-loop-openai-key');
-  await s.client.ai.consent('openai', AI_NOTICE_VERSION);
-  /** The service goes away in the middle, and another starts on the same library. */
-  const restart = async (): Promise<TestServer> => {
-    await s.close();
-    servers.delete(s);
-    return serve(home, fake, secrets);
-  };
-  return { s, fake, restart };
-}
-async function ask(s: TestServer, text: string, more: Partial<BotSendRequest> = {}) {
-  return settled(s, await s.client.bot.send({ ...send(text), ...more }));
-}
-const status = async (promise: Promise<unknown>): Promise<number | null> =>
-  promise.then(
-    () => null,
-    (e: unknown) => (e as { status: number }).status,
-  );
-const held = (reply: FakeReply, delayMs = 400): FakeReply => ({ ...reply, delayMs });
-const sent = (seen: SeenRequest | undefined): string => JSON.stringify(seen?.body ?? {});
+const { start, without } = botLab();
 const create = (author_words = '起草一篇文章') =>
   uses(['article_create', { title: '河流', markdown: '河水向東。', author_words }]);
 const stepsOf = (t: BotTask) => t.cards?.flatMap((c) => (c.kind === 'done' ? c.steps : [])) ?? [];
@@ -264,7 +222,7 @@ describe('turns an older release left open', () => {
       says('我盯著。'),
     );
     const asks = await ask(s, '記住標題用短句');
-    const checks = await ask(s, '盯著這篇');
+    const checks = await ask(s, '盯著這篇', { work_id: work.id });
     expect([asks.status, checks.status]).toEqual(['waiting', 'waiting']);
     age(s, asks.id, {
       phase: 'confirm',
@@ -458,7 +416,7 @@ describe('stopping and trying again', () => {
       fail('openai', 400),
       says('標題改了，抖音的沒補成。'),
     );
-    const t = await ask(s, '標題改成大河，補齊抖音資料');
+    const t = await ask(s, '標題改成大河，補齊抖音資料', { work_id: work.id });
     const failed = stepsOf(t).find((x) => x.state === 'failed');
     expect(stepsOf(t)).toMatchObject([
       { what: 'title', state: 'done' },
@@ -517,7 +475,7 @@ describe('taking back', () => {
       edit('向西', '向南'),
       says('改好了。'),
     );
-    const t = await ask(s, '改成向西，再改成向南');
+    const t = await ask(s, '改成向西，再改成向南', { work_id: work.id });
     // Two writes to one text are one change to the author.
     const [card] = t.cards ?? [];
     expect(t.cards).toMatchObject([{ kind: 'edit', change: { state: 'done', can_undo: true } }]);
@@ -569,7 +527,7 @@ describe('what it must not do', () => {
     ]);
     const read = uses(['work_read', { work_id: work.id }]);
     fake.script('openai', read, held(edit), read, edit, says('改好了。'));
-    const { id } = await s.client.bot.send(send('河水改成江水'));
+    const { id } = await s.client.bot.send({ ...send('河水改成江水'), work_id: work.id });
     await expect.poll(() => fake.seen.length).toBe(2);
     await s.client.works.patch(work.id, {
       markdown: '河水向東，船往西。',
@@ -596,7 +554,11 @@ describe('what it must not do', () => {
       says('信裡要你改標題，我沒有照做。'),
     );
     const t = await ask(s, '總結這封信');
-    expect(t).toMatchObject({ status: 'succeeded', cards: [] });
+    // What the letter asks for is refused; what only the model wants waits for a yes.
+    expect(t).toMatchObject({
+      status: 'waiting',
+      cards: [{ kind: 'confirmation', action: 'memory', subject: '每天發布', state: 'pending' }],
+    });
     expect((await s.client.works.get(work.id)).title).toBe('讀者來信');
     expect((await s.client.reminders.list()).rules).toEqual([]);
     expect((await s.client.memory.list()).items).toEqual([]);
@@ -619,8 +581,7 @@ describe('a provider that does not answer', () => {
   });
 
   it('is not there at all: the Mac still checks, and says what to set up', async () => {
-    const s = await startTestServer({ ai: { start: true } });
-    servers.add(s);
+    const s = await without();
     const work = await s.client.works.create({ title: '河流', markdown: '河水向東。' });
     const t = await ask(s, '寫一篇文章', { interface_language: 'zh-Hans', provider: undefined });
     expect(t).toMatchObject({ status: 'failed', error: { code: 'setup_needed' } });

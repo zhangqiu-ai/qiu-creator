@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import OpenAI from 'openai';
 import {
+  billed,
   callsOf,
   codeForStatus,
   isAbort,
   parseCall,
   providerError,
   rawFor,
+  saidNothing,
   ProviderError,
   TOOL_CUT_OFF,
   TOOLS_REFUSED,
@@ -19,6 +21,7 @@ import {
   type AiTextRequest,
   type AiTextResult,
   type AiToolCall,
+  unavailable,
 } from '../provider.js';
 import type { AdapterOptions } from './anthropic.js';
 import { effectiveTimeout, fetchRelayModels } from './relay-models.js';
@@ -43,8 +46,10 @@ function toInput(messages: readonly AiChatMessage[]): OpenAI.Responses.ResponseI
         output: r.content,
       }));
     }
-    const raw = rawFor('openai', m.raw);
-    if (raw !== undefined) return raw as OpenAI.Responses.ResponseInput;
+    // Its reasoning too: that is refused when it comes back alone.
+    if (saidNothing(m)) return [];
+    const raw = rawFor('openai', m.raw) as OpenAI.Responses.ResponseInput | undefined;
+    if (raw !== undefined) return raw;
     return [
       ...(m.text.trim() === '' ? [] : [{ role: 'assistant' as const, content: m.text }]),
       ...(m.calls ?? []).map((c) => ({
@@ -74,6 +79,7 @@ function toCompletion(
     if (m.role === 'tool') {
       return m.results.map((r) => ({ role: 'tool', tool_call_id: r.id, content: r.content }));
     }
+    if (saidNothing(m)) return [];
     const raw = rawFor('new-api', m.raw);
     if (raw !== undefined) return [raw as RelayTurn];
     const calls = (m.calls ?? []).map((c) => ({
@@ -160,30 +166,31 @@ export class OpenAIProvider implements AIProvider {
       throw classify(err, req.signal);
     }
     if (final === undefined) throw providerError('provider_unavailable', 'the stream ended early');
+    const usage = {
+      input_tokens: final.usage?.input_tokens ?? 0,
+      output_tokens: final.usage?.output_tokens ?? 0,
+    };
     const calls: AiToolCall[] = [];
     for (const item of final.output) {
       if (item.type === 'message') {
         for (const content of item.content) {
-          if (content.type === 'refusal') throw providerError('content_blocked');
+          if (content.type === 'refusal') throw billed(providerError('content_blocked'), usage);
         }
       } else if (item.type === 'function_call') {
         calls.push(parseCall(item.call_id, item.name, item.arguments));
       }
     }
     const reason = final.incomplete_details?.reason;
-    if (reason === 'content_filter') throw providerError('content_blocked');
+    if (reason === 'content_filter') throw billed(providerError('content_blocked'), usage);
     if (reason === 'max_output_tokens' && calls.length > 0) {
-      throw providerError('invalid_output', TOOL_CUT_OFF);
+      throw billed(providerError('invalid_output', TOOL_CUT_OFF), usage);
     }
     return {
       text: text.join(''),
       ...callsOf(calls, req.loop),
       raw: { provider: 'openai', items: final.output },
       model: final.model,
-      usage: {
-        input_tokens: final.usage?.input_tokens ?? 0,
-        output_tokens: final.usage?.output_tokens ?? 0,
-      },
+      usage,
       finish: reason === 'max_output_tokens' ? 'max_tokens' : 'stop',
     };
   }
@@ -240,23 +247,24 @@ export class OpenAIProvider implements AIProvider {
       throw classify(err, req.signal);
     }
 
+    const usage = {
+      input_tokens: response.usage?.input_tokens ?? 0,
+      output_tokens: response.usage?.output_tokens ?? 0,
+    };
     const parts: string[] = [];
     for (const item of response.output) {
       if (item.type !== 'message') continue;
       for (const content of item.content) {
-        if (content.type === 'refusal') throw providerError('content_blocked');
+        if (content.type === 'refusal') throw billed(providerError('content_blocked'), usage);
         else parts.push(content.text);
       }
     }
     const reason = response.incomplete_details?.reason;
-    if (reason === 'content_filter') throw providerError('content_blocked');
+    if (reason === 'content_filter') throw billed(providerError('content_blocked'), usage);
     return {
       text: parts.join(''),
       model: response.model,
-      usage: {
-        input_tokens: response.usage?.input_tokens ?? 0,
-        output_tokens: response.usage?.output_tokens ?? 0,
-      },
+      usage,
       finish: reason === 'max_output_tokens' ? 'max_tokens' : 'stop',
     };
   }
@@ -373,8 +381,9 @@ export class NewApiProvider implements AIProvider {
       }
       throw classify(err, req.signal);
     }
-    if (finish === 'content_filter') throw providerError('content_blocked');
-    if (finish === 'length' && parts.size > 0) throw providerError('invalid_output', TOOL_CUT_OFF);
+    if (finish === 'content_filter') throw billed(providerError('content_blocked'), usage);
+    if (finish === 'length' && parts.size > 0)
+      throw billed(providerError('invalid_output', TOOL_CUT_OFF), usage);
     const sorted = [...parts].sort(([a], [b]) => a - b).map(([, part]) => part);
     for (const part of sorted) part.id ||= `call_${randomUUID()}`;
     return {
@@ -491,7 +500,7 @@ function classify(err: unknown, signal: AbortSignal): Error {
     return err instanceof Error ? err : new Error('aborted');
   }
   if (err instanceof OpenAI.APIConnectionTimeoutError) return providerError('timeout');
-  if (err instanceof OpenAI.APIConnectionError) return providerError('provider_unavailable');
+  if (err instanceof OpenAI.APIConnectionError) return unavailable(err);
   if (err instanceof OpenAI.APIError && typeof err.status === 'number') {
     const status = err.status;
     if (status === 401 || status === 403) return providerError('invalid_key', undefined, status);

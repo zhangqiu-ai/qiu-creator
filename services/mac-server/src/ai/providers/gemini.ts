@@ -8,10 +8,12 @@ import {
   type Part,
 } from '@google/genai';
 import {
+  billed,
   callsOf,
   isAbort,
   providerError,
   rawFor,
+  saidNothing,
   ProviderError,
   TOOL_CUT_OFF,
   type AIProvider,
@@ -22,6 +24,7 @@ import {
   type AiTextRequest,
   type AiTextResult,
   type AiToolCall,
+  unavailable,
 } from '../provider.js';
 import type { AdapterOptions } from './anthropic.js';
 import { effectiveTimeout, fetchModelList } from './relay-models.js';
@@ -48,7 +51,8 @@ const NO_SIGNATURE = 'skip_thought_signature_validator';
  * one is refused.
  */
 function toContents(messages: readonly AiChatMessage[]): Content[] {
-  return messages.map((m): Content => {
+  const sent = messages.filter((m) => m.role !== 'assistant' || !saidNothing(m));
+  return sent.map((m): Content => {
     if (m.role === 'user') return { role: 'user', parts: [{ text: m.text }] };
     if (m.role === 'tool') {
       return {
@@ -149,7 +153,7 @@ export class GeminiProvider implements AIProvider {
         last = chunk;
         const blockReason = chunk.promptFeedback?.blockReason;
         if (blockReason !== undefined) {
-          throw providerError('content_blocked', `prompt ${blockReason}`);
+          throw billed(providerError('content_blocked', `prompt ${blockReason}`), usageOf(chunk));
         }
         for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
           // An empty text part can carry the signature.
@@ -168,22 +172,19 @@ export class GeminiProvider implements AIProvider {
       throw classify(err, req.signal);
     }
     const finish: string | undefined = last?.candidates?.[0]?.finishReason;
+    const usage = usageOf(last);
     if (finish !== undefined && BLOCKED_FINISH.has(finish)) {
-      throw providerError('content_blocked', finish);
+      throw billed(providerError('content_blocked', finish), usage);
     }
     if (finish === 'MAX_TOKENS' && calls.length > 0) {
-      throw providerError('invalid_output', TOOL_CUT_OFF);
+      throw billed(providerError('invalid_output', TOOL_CUT_OFF), usage);
     }
-    const usage = last?.usageMetadata;
     return {
       text: text.join(''),
       ...callsOf(calls, req.loop),
       raw: { provider: 'gemini', items: parts },
       model: last?.modelVersion ?? req.model,
-      usage: {
-        input_tokens: usage?.promptTokenCount ?? 0,
-        output_tokens: (usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0),
-      },
+      usage,
       finish: finish === 'MAX_TOKENS' ? 'max_tokens' : 'stop',
     };
   }
@@ -231,6 +232,15 @@ export class GeminiProvider implements AIProvider {
   }
 }
 
+const usageOf = (response: GenerateContentResponse | undefined) => {
+  const usage = response?.usageMetadata;
+  return {
+    input_tokens: usage?.promptTokenCount ?? 0,
+    // Thinking tokens are billed as output.
+    output_tokens: (usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0),
+  };
+};
+
 /** Provider-neutral result from a `generateContent` response (blocked content throws). */
 export function toTextResult(
   response: GenerateContentResponse,
@@ -238,25 +248,20 @@ export function toTextResult(
 ): AiTextResult {
   const blockReason = response.promptFeedback?.blockReason;
   if (blockReason !== undefined) {
-    throw providerError('content_blocked', `prompt ${blockReason}`);
+    throw billed(providerError('content_blocked', `prompt ${blockReason}`), usageOf(response));
   }
   const candidate = response.candidates?.[0];
   const finish: string | undefined = candidate?.finishReason;
   if (finish !== undefined && BLOCKED_FINISH.has(finish)) {
-    throw providerError('content_blocked', finish);
+    throw billed(providerError('content_blocked', finish), usageOf(response));
   }
   const text = (candidate?.content?.parts ?? [])
     .flatMap((part) => (part.thought === true || part.text === undefined ? [] : [part.text]))
     .join('');
-  const usage = response.usageMetadata;
   return {
     text,
     model: response.modelVersion ?? requestedModel,
-    usage: {
-      input_tokens: usage?.promptTokenCount ?? 0,
-      // Thinking tokens are billed as output.
-      output_tokens: (usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0),
-    },
+    usage: usageOf(response),
     finish: finish === 'MAX_TOKENS' ? 'max_tokens' : 'stop',
   };
 }
@@ -284,6 +289,6 @@ export function classify(err: unknown, signal: AbortSignal): Error {
   if (err instanceof Error && /timed?\s*out|timeout/i.test(`${err.name} ${err.message}`)) {
     return providerError('timeout');
   }
-  if (err instanceof TypeError) return providerError('provider_unavailable');
+  if (err instanceof TypeError) return unavailable(err);
   return err instanceof ProviderError ? err : providerError('unknown');
 }

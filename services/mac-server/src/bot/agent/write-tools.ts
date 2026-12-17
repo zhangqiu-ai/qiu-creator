@@ -9,17 +9,20 @@ import {
   type Platform,
   type Work,
 } from '@qiu-creator/contracts';
+import { lineChanges, splitLines } from '@qiu-creator/domain';
 import { z } from 'zod';
 import { redoLine, referenceChanges } from '../../ai/references.js';
 import { ServiceError } from '../../errors.js';
+import { fold } from '../../memory/retrieval.js';
 import {
   describeReminder,
   executeReminder,
   planReminder,
   type ReminderInput,
 } from '../reminder-tools.js';
-import { platformName, projectOf } from './find.js';
+import { PLATFORM_NAMES, platformName, projectOf } from './find.js';
 import { countChars, workOf } from './read-tools.js';
+import { timeWords } from './authorize.js';
 import { missingOn, platformsFor } from './platform-text.js';
 import { momentOf, rangeOf, wallAt } from './time.js';
 import {
@@ -27,6 +30,7 @@ import {
   ToolError,
   type Call,
   type Done,
+  type Preview,
   type ToolContext,
   type ToolOutcome,
 } from './tool.js';
@@ -85,6 +89,26 @@ const create = tool({
     project: z.string().trim().min(1).max(200).optional().describe('作者指定的項目名稱'),
     author_words,
   }),
+  kind: () => 'create',
+  preview: (input, ctx): Preview => {
+    const { t } = ctx;
+    checkReferences('', input.markdown, ctx, ctx.words);
+    if (input.project !== undefined) projectOf(input.project, ctx);
+    const chars = String(countChars(input.markdown));
+    return {
+      work: null,
+      question: t('要存成新文章嗎？', '要存成新文章吗？', 'Save this as a new article?'),
+      subject: `《${input.title}》\n${excerpt(input.markdown)}`,
+      effects: [
+        t(
+          `新增一篇草稿，${chars} 字`,
+          `新增一篇草稿，${chars} 字`,
+          `A new draft, ${chars} characters`,
+        ),
+      ],
+      confirm_label: t('存成文章', '存成文章', 'Save'),
+    };
+  },
   run: (input, ctx, call) => {
     const { t } = ctx;
     checkReferences('', input.markdown, ctx, ctx.words);
@@ -157,6 +181,72 @@ function replaced(text: string, edits: readonly { find: string; replace: string 
   return out;
 }
 
+/** The text an input of `article_edit` makes; every reason not to write it is an error. */
+function rewritten(
+  input: {
+    work_id: string;
+    title?: string | undefined;
+    edits?: { find: string; replace: string }[] | undefined;
+    markdown?: string | undefined;
+  },
+  ctx: ToolContext,
+): { work: Work; before: string; after: string } {
+  const { t } = ctx;
+  const work = workOf(input.work_id, ctx);
+  if (work.type !== 'article')
+    throw new ToolError(
+      '圖片和影片作品不能在這裡改，以免動到媒體。請作者打開作品，用作品裡的助手改描述。',
+      t(
+        '圖片和影片作品要在作品裡改',
+        '图片和视频作品要在作品里改',
+        'Image and video works are edited in the work itself',
+      ),
+    );
+  const before = work.markdown;
+  const seen = ctx.seen[work.id];
+  const after =
+    input.markdown ?? (input.edits === undefined ? before : replaced(before, input.edits));
+  const same = after === before && (input.title ?? work.title) === work.title;
+  if (seen !== work.current_revision_id)
+    throw new ToolError(
+      seen === undefined
+        ? '還沒讀過這篇的全文，沒有改。先用 work_read。'
+        : '作者剛剛改過這篇，沒有覆蓋。重新用 work_read 讀最新的，再照最新的內容改。',
+      seen === undefined
+        ? undefined
+        : t(
+            '原稿剛剛有更新，沒有覆蓋',
+            '原稿刚刚有更新，没有覆盖',
+            'The work was just changed, so nothing was overwritten',
+          ),
+    );
+  if (same) throw new ToolError('和現在的內容一模一樣，沒有東西要改。');
+  checkReferences(before, after, ctx, ctx.words);
+  return { work, before, after };
+}
+
+const EXCERPT = 120;
+const excerpt = (text: string): string => {
+  const plain = text.trim().replace(/\s+/gu, ' ');
+  return plain.length <= EXCERPT ? plain : `${plain.slice(0, EXCERPT)}…`;
+};
+/** The first few places where the text changes, old above new. */
+function differences(before: string, after: string, { t }: ToolContext): string[] {
+  const all = lineChanges(splitLines(before), splitLines(after));
+  const shown = all.slice(0, 3).map(({ removed, added }) => {
+    const [old, next] = [excerpt(removed.join('\n')), excerpt(added.join('\n'))];
+    return next === ''
+      ? t(`刪掉「${old}」`, `删掉「${old}」`, `Remove “${old}”`)
+      : old === ''
+        ? t(`加上「${next}」`, `加上「${next}」`, `Add “${next}”`)
+        : `「${old}」\n→「${next}」`;
+  });
+  const more = String(all.length - shown.length);
+  return all.length === shown.length
+    ? shown
+    : [...shown, t(`另外還有 ${more} 處`, `另外还有 ${more} 处`, `and ${more} more places`)];
+}
+
 const edit = tool({
   name: 'article_edit',
   label: (t) => t('改文章', '改文章', 'Edit an article'),
@@ -188,38 +278,51 @@ const edit = tool({
       (v) => v.title !== undefined || v.edits !== undefined || v.markdown !== undefined,
       '沒有說要改什麼',
     ),
+  kind: () => 'edit',
+  target: (input) => ({ work: input.work_id }),
+  within: (input, orders) => {
+    const said = fold(orders);
+    const body = input.edits !== undefined || input.markdown !== undefined;
+    const whole = /翻译|译|重写|改写|整篇|全文|translate|rewrite/u.test(said);
+    const named = /标题|题目|名字|叫|title/u.test(said);
+    const other =
+      /正文|内容|段|句|字|词|开头|结尾|文章|[这那]篇|text|paragraph|sentence|article|draft|intro|ending/u.test(
+        said.replace(/(?:文章|[这那]一?篇)的?(?=标题|题目|名字)/gu, ''),
+      );
+    if (body && named && !other && !whole) return false;
+    return input.title === undefined || named || whole;
+  },
+  preview: (input, ctx): Preview => {
+    const { t } = ctx;
+    const { work, before, after } = rewritten(input, ctx);
+    const [was, now] = [String(countChars(before)), String(countChars(after))];
+    const named = input.title !== undefined && input.title !== work.title;
+    return {
+      work: work.id,
+      base: work.current_revision_id,
+      question: t('要這樣改嗎？', '要这样改吗？', 'Change it like this?'),
+      subject: [
+        ...(named ? [`《${work.title}》→《${input.title ?? ''}》`] : []),
+        ...(after === before ? [] : differences(before, after, ctx)),
+      ].join('\n'),
+      effects: [
+        ...(after === before
+          ? []
+          : [
+              t(
+                `正文 ${was} 字變成 ${now} 字`,
+                `正文 ${was} 字变成 ${now} 字`,
+                `The text goes from ${was} to ${now} characters`,
+              ),
+            ]),
+        ...(named ? [t('標題會換掉', '标题会换掉', 'The title changes')] : []),
+      ],
+      confirm_label: t('就這樣改', '就这样改', 'Change it'),
+    };
+  },
   run: (input, ctx, call) => {
     const { t } = ctx;
-    const work = workOf(input.work_id, ctx);
-    if (work.type !== 'article')
-      throw new ToolError(
-        '圖片和影片作品不能在這裡改，以免動到媒體。請作者打開作品，用作品裡的助手改描述。',
-        t(
-          '圖片和影片作品要在作品裡改',
-          '图片和视频作品要在作品里改',
-          'Image and video works are edited in the work itself',
-        ),
-      );
-    const before = work.markdown;
-    const seen = ctx.seen[work.id];
-    const after =
-      input.markdown ?? (input.edits === undefined ? before : replaced(before, input.edits));
-    const same = after === before && (input.title ?? work.title) === work.title;
-    if (seen !== work.current_revision_id)
-      throw new ToolError(
-        seen === undefined
-          ? '還沒讀過這篇的全文，沒有改。先用 work_read。'
-          : '作者剛剛改過這篇，沒有覆蓋。重新用 work_read 讀最新的，再照最新的內容改。',
-        seen === undefined
-          ? undefined
-          : t(
-              '原稿剛剛有更新，沒有覆蓋',
-              '原稿刚刚有更新，没有覆盖',
-              'The work was just changed, so nothing was overwritten',
-            ),
-      );
-    if (same) throw new ToolError('和現在的內容一模一樣，沒有東西要改。');
-    checkReferences(before, after, ctx, ctx.words);
+    const { work, before, after } = rewritten(input, ctx);
     const [was, now] = [countChars(before), countChars(after)];
     const body = after !== before;
     const { save, result } = saving(call);
@@ -282,6 +385,27 @@ const FIELDS: Record<ExtractFieldResult['field'], [string, string, string]> = {
   cover: ['封面', '封面', 'cover'],
 };
 
+const FIELD_WORDS: Record<ExtractFieldResult['field'], RegExp> = {
+  title: /标题|title/u,
+  tags: /标签|tag/u,
+  summary: /描述|摘要|简介|文案|description|summary/u,
+  cover: /封面|cover/u,
+};
+
+/** What a call to `platform_fill` can cost at most; null when the price is unknown. */
+const fillCost = (
+  work_id: string,
+  [first = 'xiaohongshu', ...rest]: readonly Platform[],
+  fields: ExtractFieldResult['field'][] | undefined,
+  ctx: ToolContext,
+): number | null =>
+  ctx.extract.estimate(work_id, {
+    platform: first,
+    platforms: [first, ...rest],
+    ...(fields === undefined ? {} : { fields: [...new Set(fields)] }),
+    ...ctx.provider,
+  }).estimate.max_cost_usd;
+
 const fill = tool({
   name: 'platform_fill',
   label: (t) => t('準備平台資料', '准备平台资料', 'Fill in platform data'),
@@ -300,6 +424,38 @@ const fill = tool({
       .describe('作者只要某幾欄才給，例如「寫個描述」就是 ["summary"]；不給就是全部'),
     author_words,
   }),
+  kind: () => 'fill',
+  target: ({ work_id }) => ({ work: work_id }),
+  within: ({ platforms, fields }, orders) => {
+    const said = fold(orders);
+    const named = PlatformSchema.options.filter((p) => said.includes(fold(PLATFORM_NAMES[p])));
+    if (named.length > 0 && platforms.some((p) => !named.includes(p))) return false;
+    const wanted = PublishFieldSchema.options.filter((f) => FIELD_WORDS[f].test(said));
+    if (wanted.length === 0 || /资料|全部|所有|都补|补齐/u.test(said)) return true;
+    return fields !== undefined && fields.every((f) => wanted.includes(f));
+  },
+  preview: ({ work_id, platforms, fields }, ctx): Preview => {
+    const { t } = ctx;
+    const work = workOf(work_id, ctx);
+    const names = platformsFor(work.type, platforms).platforms.map((p) => platformName(p, ctx));
+    const sep = t('、', '、', ', ');
+    return {
+      work: work.id,
+      question: t('要補這些平台資料嗎？', '要补这些平台资料吗？', 'Fill in this platform data?'),
+      subject: `${names.join(sep)}${t('：', '：', ': ')}${(fields ?? PublishFieldSchema.options)
+        .map((f) => t(...FIELDS[f]))
+        .join(sep)}`,
+      effects: [
+        t(
+          '只補空著的，自己填過的不動',
+          '只补空着的，自己填过的不动',
+          'Only what is empty; what you wrote stays',
+        ),
+      ],
+      cost_max_usd: fillCost(work_id, platforms, fields, ctx),
+      confirm_label: t('補上', '补上', 'Fill in'),
+    };
+  },
   run: ({ work_id, platforms, fields }, ctx, call) => {
     const work = workOf(work_id, ctx);
     const { platforms: wanted } = platformsFor(work.type, platforms);
@@ -316,6 +472,16 @@ const fill = tool({
           '小紅書的描述要在作品裡寫',
           '小红书的描述要在作品里写',
           'On Xiaohongshu the description is the work’s own',
+        ),
+      );
+    const most = fillCost(work_id, wanted, fields, ctx);
+    if (most !== null && most > ctx.left.usd)
+      throw new ToolError(
+        '這一輪剩下的費用不夠補平台資料，沒有執行。告訴作者可以另外再要求一次。',
+        ctx.t(
+          '這一輪的費用上限到了',
+          '这一轮的费用上限到了',
+          'This reply reached its spending limit',
         ),
       );
     try {
@@ -345,86 +511,123 @@ const fill = tool({
       );
     }
   },
-  finish: ({ work_id, platforms }, ctx, job) => {
-    const { t } = ctx;
-    const record = ctx.ai.get(job);
-    const result = ExtractPublishDataResultSchema.safeParse(record.result?.json);
-    if (record.status !== 'succeeded' || !result.success)
-      throw new ToolError(
-        '這次沒有補成，原來的資料沒有動。告訴作者可以重試。',
-        record.error_code === 'missing_key' || record.error_code === 'invalid_key'
-          ? t('AI 服務的設定要先修好', 'AI 服务的设置要先修好', 'The AI service needs to be set up')
-          : t('AI 服務暫時沒有回應', 'AI 服务暂时没有回应', 'The AI service did not answer'),
-      );
-    const { data } = result;
+  finish: async ({ work_id, platforms }, ctx, job) => {
     const work = ctx.works.get(work_id);
-    const of = (f: ExtractFieldResult): Platform => f.platform ?? data.platform;
-    const name = (f: ExtractFieldResult['field']): string => t(...FIELDS[f]);
-    const list = (names: string[]): string => names.join(t('、', '、', ', '));
-    const fit = platformsFor(work.type, platforms);
-    const rows = fit.platforms.map((platform) => {
-      const fields = data.fields.filter((f) => of(f) === platform);
-      const written = fields.filter((f) => f.status === 'written').map((f) => name(f.field));
-      const failed = fields.filter((f) => f.status === 'failed').map((f) => name(f.field));
-      return { platform, written, failed, missing: missingOf(work, platform, ctx) };
-    });
-    return Promise.all(rows.map(async (r) => ({ ...r, missing: await r.missing }))).then(
-      (filled): ToolOutcome => ({
-        data: {
-          done: filled.some((r) => r.written.length > 0),
-          work_id,
-          ...fit.note,
-          platforms: filled.map((r) => ({
-            platform: r.platform,
-            filled: r.written,
-            failed: r.failed,
-            still_missing: r.missing.map(name),
-          })),
-        },
-        work: { id: work.id, title: work.title, revision: work.current_revision_id },
-        detail: work.title,
-        done: filled.map(({ platform, written, failed, missing }): Done => {
-          const label = platformName(platform, ctx);
-          const left = missing.map(name);
-          const ok = written.length > 0 || failed.length === 0;
-          return {
-            work_id,
-            ...(written.length > 0
-              ? {
-                  undo: {
-                    kind: 'platform',
-                    work_id,
-                    platform,
-                    job_id: job,
-                    after: ctx.variants.currentRevision(work_id, platform),
-                  },
-                }
-              : {}),
-            change: {
-              what: 'platform',
-              platform,
-              label: !ok
-                ? t(`${label}資料沒填成`, `${label}资料没填成`, `${label}: not filled in`)
-                : written.length > 0
-                  ? t(`${label}資料填好了`, `${label}资料填好了`, `${label}: filled in`)
-                  : t(`${label}沒有要補的`, `${label}没有要补的`, `${label}: nothing to fill in`),
-              note:
-                [
-                  ...(written.length > 0 ? [list(written)] : []),
-                  ...(left.length > 0
-                    ? [t(`還缺${list(left)}`, `还缺${list(left)}`, `still missing ${list(left)}`)]
-                    : []),
-                ].join(t('；', '；', '; ')) || null,
-              state: ok ? 'done' : 'failed',
-              from_revision: null,
-              to_revision: null,
-            },
-          };
-        }),
-      }),
+    const missing = new Map(
+      await Promise.all(
+        platformsFor(work.type, platforms).platforms.map(
+          async (p) => [p, await missingOf(work, p, ctx)] as const,
+        ),
+      ),
     );
+    return filled({ work_id, platforms }, ctx, job, missing);
+  },
+  stopped: (input, ctx, job) => {
+    const { done = [], ...rest } = filled(input, ctx, job, new Map());
+    return { ...rest, done: done.filter((d) => d.undo !== undefined) };
   },
 });
+
+/** What the job wrote; `missing` is what a platform still lacks, where that was looked up. */
+function filled(
+  { work_id, platforms }: { work_id: string; platforms: Platform[] },
+  ctx: ToolContext,
+  job: string,
+  lacking: ReadonlyMap<Platform, ExtractFieldResult['field'][]>,
+): ToolOutcome {
+  const { t } = ctx;
+  const record = ctx.ai.get(job);
+  const result = ExtractPublishDataResultSchema.safeParse(record.result?.json);
+  const work = ctx.works.get(work_id);
+  const fit = platformsFor(work.type, platforms);
+  // It writes field by field: one that failed or was stopped may have done some.
+  const whole = record.status === 'succeeded' && result.success;
+  const wrote = new Map(
+    fit.platforms.map((p) => [p, ctx.variants.writtenBy(work_id, p, job)] as const),
+  );
+  if (!whole && ![...wrote.values()].some((x) => x.length > 0))
+    throw new ToolError(
+      '這次沒有補成，原來的資料沒有動。告訴作者可以重試。',
+      record.error_code === 'missing_key' || record.error_code === 'invalid_key'
+        ? t('AI 服務的設定要先修好', 'AI 服务的设置要先修好', 'The AI service needs to be set up')
+        : t('AI 服務暫時沒有回應', 'AI 服务暂时没有回应', 'The AI service did not answer'),
+    );
+  const reported = result.success ? result.data.fields : [];
+  const of = (f: ExtractFieldResult): Platform | undefined => f.platform ?? result.data?.platform;
+  const name = (f: ExtractFieldResult['field']): string => t(...FIELDS[f]);
+  const list = (names: string[]): string => names.join(t('、', '、', ', '));
+  const rows = fit.platforms.map((platform) => {
+    const fields = reported.filter((f) => of(f) === platform);
+    const written = (wrote.get(platform) ?? []).map(name);
+    const failed = fields.filter((f) => f.status === 'failed').map((f) => name(f.field));
+    return {
+      platform,
+      written,
+      failed,
+      missing: lacking.get(platform) ?? [],
+      ok: written.length > 0 || (whole && failed.length === 0),
+    };
+  });
+  return {
+    data: {
+      done: rows.some((r) => r.written.length > 0),
+      work_id,
+      ...fit.note,
+      ...(whole ? {} : { stopped_halfway: '中途停下，只寫了 filled 這幾欄。照實告訴作者。' }),
+      platforms: rows.map((r) => ({
+        platform: r.platform,
+        filled: r.written,
+        failed: r.failed,
+        still_missing: r.missing.map(name),
+      })),
+    },
+    work: { id: work.id, title: work.title, revision: work.current_revision_id },
+    detail: work.title,
+    done: rows.map(({ platform, written, missing, ok }): Done => {
+      const label = platformName(platform, ctx);
+      const left = missing.map(name);
+      return {
+        work_id,
+        ...(written.length > 0
+          ? {
+              undo: {
+                kind: 'platform',
+                work_id,
+                platform,
+                job_id: job,
+                after: ctx.variants.currentRevision(work_id, platform),
+              },
+            }
+          : {}),
+        change: {
+          what: 'platform',
+          platform,
+          label: !ok
+            ? t(`${label}資料沒填成`, `${label}资料没填成`, `${label}: not filled in`)
+            : !whole
+              ? t(
+                  `${label}資料只填了一部分`,
+                  `${label}资料只填了一部分`,
+                  `${label}: partly filled in`,
+                )
+              : written.length > 0
+                ? t(`${label}資料填好了`, `${label}资料填好了`, `${label}: filled in`)
+                : t(`${label}沒有要補的`, `${label}没有要补的`, `${label}: nothing to fill in`),
+          note:
+            [
+              ...(written.length > 0 ? [list(written)] : []),
+              ...(left.length > 0
+                ? [t(`還缺${list(left)}`, `还缺${list(left)}`, `still missing ${list(left)}`)]
+                : []),
+            ].join(t('；', '；', '; ')) || null,
+          state: ok ? 'done' : 'failed',
+          from_revision: null,
+          to_revision: null,
+        },
+      };
+    }),
+  };
+}
 
 async function missingOf(work: Work, platform: Platform, ctx: ToolContext) {
   return missingOn(await ctx.variants.get(work.id, platform), work.type);
@@ -451,6 +654,27 @@ const watch = tool({
       author_words,
     })
     .refine((v) => v.at === undefined || v.until === undefined, 'at 和 until 只能給一個'),
+  kind: () => 'watch',
+  target: ({ work_id }) => ({ work: work_id }),
+  preview: ({ work_id, platforms, at, until }, ctx): Preview => {
+    const { t } = ctx;
+    const work = workOf(work_id, ctx);
+    return {
+      work: work.id,
+      question: t('要追蹤這件作品嗎？', '要追踪这件作品吗？', 'Watch this work?'),
+      subject: platformsFor(work.type, platforms)
+        .platforms.map((p) => platformName(p, ctx))
+        .join(t('、', '、', ', ')),
+      effects: [
+        at !== undefined
+          ? t(`${at} 檢查一次`, `${at} 检查一次`, `Checks once, at ${at}`)
+          : until !== undefined
+            ? t(`檢查到 ${until}`, `检查到 ${until}`, `Keeps checking until ${until}`)
+            : t('有問題就一直檢查', '有问题就一直检查', 'Keeps checking until nothing is missing'),
+      ],
+      confirm_label: t('開始追蹤', '开始追踪', 'Watch'),
+    };
+  },
   run: ({ work_id, platforms, at, until }, ctx) => {
     const work = workOf(work_id, ctx);
     const moment = (text: string | undefined): string | null => {
@@ -527,7 +751,12 @@ const reminderInput = (
         ? 'not_published_today'
         : 'always',
 });
-const spoken = (ctx: ToolContext) => ({ rawText: ctx.words, history: ctx.history, now: ctx.now });
+/** The words that set this one: two reminders in a message each have their own time. */
+const spoken = (ctx: ToolContext, title: string, author_words: string) => ({
+  rawText: timeWords(title, author_words, ctx.words),
+  history: ctx.history,
+  now: ctx.now,
+});
 
 const remind = tool({
   name: 'reminder_create',
@@ -541,6 +770,7 @@ const remind = tool({
     ...reminderFields,
     author_words,
   }),
+  kind: () => 'remind',
   run: (input, ctx) => {
     const { t } = ctx;
     const { reply, pending, plan } = planReminder(
@@ -549,7 +779,7 @@ const remind = tool({
       reminderInput('reminder_create', input),
       ctx.lang,
       ctx.zone,
-      spoken(ctx),
+      spoken(ctx, input.title, input.author_words),
     );
     if (pending === undefined || plan === undefined)
       throw new ToolError(`還不能設，要先問作者：${reply}`);
@@ -592,11 +822,21 @@ const remind = tool({
 });
 const WAITING = '確認卡已經顯示，還沒有生效。請作者按確認，不要說已經完成。';
 
+const ACTIONS = {
+  update: 'reminder_update',
+  pause: 'reminder_cancel',
+  resume: 'reminder_resume',
+} as const;
+function goalOf(id: string, ctx: ToolContext) {
+  const goal = ctx.reminders.list(ctx.actor).goals.find((g) => g.id === id);
+  if (goal === undefined) throw new ToolError('沒有這個提醒。先用 reminders_list 查 id。');
+  return goal;
+}
+
 const changeReminder = tool({
   name: 'reminder_change',
   label: (t) => t('調整提醒', '调整提醒', 'Change a reminder'),
   level: 'undo',
-  stops: (input) => input.action === 'pause',
   covers: [],
   description:
     '改時間、暫停（取消）或恢復一個已有的提醒，直接生效。先用 reminders_list 查 id。「改成七點」「取消剛才那個」指最近談到的那一個。只給要改的欄位。',
@@ -607,14 +847,48 @@ const changeReminder = tool({
     ...reminderFields,
     author_words,
   }),
+  kind: ({ action }) =>
+    (({ update: 'reminder', pause: 'stop', resume: 'resume' }) as const)[action],
+  target: ({ reminder_id }) => ({ reminder: reminder_id }),
+  preview: (input, ctx): Preview => {
+    const { t } = ctx;
+    const goal = goalOf(input.reminder_id, ctx);
+    const { reply, pending, plan } = planReminder(
+      ctx.reminders,
+      ctx.actor,
+      reminderInput(ACTIONS[input.action], { ...input, query: goal.title }),
+      ctx.lang,
+      ctx.zone,
+      input.action === 'update'
+        ? spoken(ctx, input.title ?? goal.title, input.author_words)
+        : undefined,
+    );
+    if (pending === undefined) throw new ToolError(`沒有改。${reply}`);
+    return {
+      work: null,
+      question: {
+        update: t('要改這個提醒嗎？', '要改这个提醒吗？', 'Change this reminder?'),
+        pause: t('要暫停這個提醒嗎？', '要暂停这个提醒吗？', 'Pause this reminder?'),
+        resume: t('要恢復這個提醒嗎？', '要恢复这个提醒吗？', 'Resume this reminder?'),
+      }[input.action],
+      subject:
+        input.title === undefined || input.title === goal.title
+          ? goal.title
+          : `${goal.title} → ${input.title}`,
+      effects:
+        plan === undefined || input.action === 'pause'
+          ? []
+          : [describeReminder(plan.rule, ctx.lang, ctx.now)],
+      confirm_label: {
+        update: t('改提醒', '改提醒', 'Change it'),
+        pause: t('暫停', '暂停', 'Pause'),
+        resume: t('恢復', '恢复', 'Resume'),
+      }[input.action],
+    };
+  },
   run: (input, ctx, call) => {
     const { t } = ctx;
-    const state = ctx.reminders.list(ctx.actor);
-    const goal = state.goals.find((g) => g.id === input.reminder_id);
-    if (goal === undefined) throw new ToolError('沒有這個提醒。先用 reminders_list 查 id。');
-    const action = (
-      { update: 'reminder_update', pause: 'reminder_cancel', resume: 'reminder_resume' } as const
-    )[input.action];
+    const goal = goalOf(input.reminder_id, ctx);
     const on = (): { id: string; goal: string } | null => {
       const now = ctx.reminders.list(ctx.actor);
       const names = new Set([goal.title, input.title ?? goal.title]);
@@ -630,10 +904,12 @@ const changeReminder = tool({
         const outcome = executeReminder(
           ctx.reminders,
           ctx.actor,
-          reminderInput(action, { ...input, query: goal.title }),
+          reminderInput(ACTIONS[input.action], { ...input, query: goal.title }),
           ctx.lang,
           ctx.zone,
-          input.action === 'update' ? spoken(ctx) : undefined,
+          input.action === 'update'
+            ? spoken(ctx, input.title ?? goal.title, input.author_words)
+            : undefined,
         );
         if (!outcome.mutated) throw new ToolError(`沒有改。${outcome.reply}`);
         const after = on();
@@ -705,6 +981,7 @@ const remember = tool({
     ),
     author_words,
   }),
+  kind: () => 'memory',
   run: ({ content, scope: asked }, ctx) => {
     const { t, turn } = ctx;
     memoryAllowed(ctx);
@@ -742,7 +1019,7 @@ const changeMemory = tool({
   name: 'memory_change',
   label: (t) => t('更動記憶', '更动记忆', 'Change a memory'),
   level: 'confirm',
-  stops: (input) => input.action === 'forget',
+  kind: () => 'stop',
   covers: [],
   description: '更正或忘記一條已有的記憶。先用 memories_list 查 id；會先顯示確認卡。',
   schema: z

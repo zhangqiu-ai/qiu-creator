@@ -1,6 +1,7 @@
 import type { BotErrorCode } from '@qiu-creator/contracts';
 import type { AiJobRecord } from '@qiu-creator/contracts';
 import { TOOLS_REFUSED } from '../../ai/provider.js';
+import { SPEND_LIMIT } from '../../ai/spending.js';
 import { fold } from '../../memory/retrieval.js';
 import type { Say } from './tool.js';
 
@@ -18,6 +19,7 @@ export class Failure extends Error {
 
 export function failureOf(job: AiJobRecord): Failure {
   const detail = job.error_detail ?? job.error;
+  if (job.error_detail === SPEND_LIMIT) return new Failure('budget');
   switch (job.error_code) {
     case 'rate_limited':
     case 'timeout':
@@ -65,6 +67,12 @@ export function failureText(failure: Failure, t: Say): string {
         'AI 服務拒絕了這次的內容。換個說法，或換一個模型試試。',
         'AI 服务拒绝了这次的内容。换个说法，或换一个模型试试。',
         'The AI service refused this content. Try other words or another model.',
+      );
+    case 'budget':
+      return t(
+        '這一則用到單次回覆的費用上限了，先停在這裡。要繼續就按重試，或把要做的事分開說。',
+        '这一则用到单次回复的费用上限了，先停在这里。要继续就按重试，或把要做的事分开说。',
+        'This reply reached its spending limit, so it stopped here. Try again to go on, or ask for one thing at a time.',
       );
     case 'changed':
       return t(

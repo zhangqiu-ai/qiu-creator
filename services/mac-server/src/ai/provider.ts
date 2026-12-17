@@ -152,6 +152,10 @@ export function parseCall(id: string, name: string, text: string): AiToolCall {
   }
 }
 
+/** An answer without words or calls: no provider takes an empty one back. */
+export const saidNothing = (m: Extract<AiChatMessage, { role: 'assistant' }>): boolean =>
+  m.text.trim() === '' && (m.calls ?? []).length === 0;
+
 /** `raw.items` when it can go back to `provider`. */
 export const rawFor = (provider: AiProvider, raw: AiRawTurn | undefined): unknown =>
   raw?.provider === provider ? raw.items : undefined;
@@ -203,6 +207,10 @@ const RETRYABLE: ReadonlySet<AiFailureCode> = new Set([
 /** A classified provider failure. `message` must never contain request content or keys. */
 export class ProviderError extends Error {
   readonly retryable: boolean;
+  /** What the call used, when the provider said so before it failed (see `billed`). */
+  usage?: { input_tokens: number; output_tokens: number };
+  /** It never reached the provider. */
+  unsent = false;
 
   constructor(
     readonly code: AiFailureCode,
@@ -215,6 +223,32 @@ export class ProviderError extends Error {
     this.name = 'ProviderError';
     this.retryable = RETRYABLE.has(code);
   }
+}
+
+/** The answer cannot be used, but it was paid for. */
+export function billed(
+  err: ProviderError,
+  usage: { input_tokens: number; output_tokens: number },
+): ProviderError {
+  err.usage = usage;
+  return err;
+}
+
+const UNREACHED = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ENETDOWN',
+]);
+
+/** The connection failed; says whether anything can have been sent. */
+export function unavailable(cause: unknown): ProviderError {
+  const err = providerError('provider_unavailable');
+  for (let at = cause; at instanceof Error; at = at.cause)
+    if ('code' in at && typeof at.code === 'string' && UNREACHED.has(at.code)) err.unsent = true;
+  return err;
 }
 
 /** `detail` of the `invalid_output` for a chat turn whose tool input was cut off. */

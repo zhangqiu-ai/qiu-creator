@@ -1,9 +1,11 @@
 import Anthropic from '@anthropic-ai/sdk';
 import {
+  billed,
   callsOf,
   isAbort,
   providerError,
   rawFor,
+  saidNothing,
   ProviderError,
   TOOL_CUT_OFF,
   type AIProvider,
@@ -13,6 +15,7 @@ import {
   type AiChatResult,
   type AiTextRequest,
   type AiTextResult,
+  unavailable,
 } from '../provider.js';
 import { effectiveTimeout, fetchModelList } from './relay-models.js';
 
@@ -111,9 +114,9 @@ export class AnthropicProvider implements AIProvider {
     }
     if (response.stop_reason === 'refusal') {
       const category = response.stop_details?.category ?? null;
-      throw providerError(
-        'content_blocked',
-        category === null ? undefined : `category ${category}`,
+      throw billed(
+        providerError('content_blocked', category === null ? undefined : `category ${category}`),
+        usageOf(response),
       );
     }
     const text = response.content
@@ -122,13 +125,7 @@ export class AnthropicProvider implements AIProvider {
     return {
       text,
       model: response.model,
-      usage: {
-        input_tokens:
-          response.usage.input_tokens +
-          (response.usage.cache_creation_input_tokens ?? 0) +
-          (response.usage.cache_read_input_tokens ?? 0),
-        output_tokens: response.usage.output_tokens,
-      },
+      usage: usageOf(response),
       finish:
         response.stop_reason === 'max_tokens' ||
         response.stop_reason === 'model_context_window_exceeded'
@@ -137,6 +134,14 @@ export class AnthropicProvider implements AIProvider {
     };
   }
 }
+
+const usageOf = ({ usage }: Anthropic.Beta.BetaMessage) => ({
+  input_tokens:
+    usage.input_tokens +
+    (usage.cache_creation_input_tokens ?? 0) +
+    (usage.cache_read_input_tokens ?? 0),
+  output_tokens: usage.output_tokens,
+});
 
 type Block = Anthropic.Beta.BetaContentBlockParam;
 
@@ -149,7 +154,8 @@ function toMessages(
   messages: readonly AiChatMessage[],
   loop: boolean | undefined,
 ): Anthropic.Beta.BetaMessageParam[] {
-  const out = messages.map((m): { role: 'user' | 'assistant'; content: string | Block[] } => {
+  const sent = messages.filter((m) => m.role !== 'assistant' || !saidNothing(m));
+  const out = sent.map((m): { role: 'user' | 'assistant'; content: string | Block[] } => {
     if (m.role === 'user') return { role: 'user', content: m.text };
     if (m.role === 'tool') {
       return {
@@ -201,10 +207,12 @@ function toRaw(content: readonly Anthropic.Beta.BetaContentBlock[]) {
   const handover = content.findLastIndex((block) => block.type === 'fallback');
   return content.filter(
     (block, i) =>
-      i >= handover ||
-      (block.type !== 'thinking' &&
-        block.type !== 'redacted_thinking' &&
-        block.type !== 'tool_use'),
+      // An empty text block is refused when it comes back.
+      !(block.type === 'text' && block.text.trim() === '') &&
+      (i >= handover ||
+        (block.type !== 'thinking' &&
+          block.type !== 'redacted_thinking' &&
+          block.type !== 'tool_use')),
   );
 }
 
@@ -267,7 +275,10 @@ async function streamChat(
   }
   if (response.stop_reason === 'refusal') {
     const category = response.stop_details?.category ?? null;
-    throw providerError('content_blocked', category === null ? undefined : `category ${category}`);
+    throw billed(
+      providerError('content_blocked', category === null ? undefined : `category ${category}`),
+      usageOf(response),
+    );
   }
   const content = toRaw(response.content);
   const calls = content.flatMap((block) =>
@@ -277,19 +288,14 @@ async function streamChat(
     response.stop_reason === 'max_tokens' ||
     response.stop_reason === 'model_context_window_exceeded';
   // A tool input cut off at max_tokens can still look valid: never use it.
-  if (calls.length > 0 && cut) throw providerError('invalid_output', TOOL_CUT_OFF);
+  if (calls.length > 0 && cut)
+    throw billed(providerError('invalid_output', TOOL_CUT_OFF), usageOf(response));
   return {
     text: response.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join(''),
     ...callsOf(calls, req.loop),
     raw: { provider: 'anthropic', items: content },
     model: response.model,
-    usage: {
-      input_tokens:
-        response.usage.input_tokens +
-        (response.usage.cache_creation_input_tokens ?? 0) +
-        (response.usage.cache_read_input_tokens ?? 0),
-      output_tokens: response.usage.output_tokens,
-    },
+    usage: usageOf(response),
     finish: cut ? 'max_tokens' : 'stop',
   };
 }
@@ -299,7 +305,7 @@ function classify(err: unknown, signal: AbortSignal): Error {
     return err instanceof Error ? err : new Error('aborted');
   }
   if (err instanceof Anthropic.APIConnectionTimeoutError) return providerError('timeout');
-  if (err instanceof Anthropic.APIConnectionError) return providerError('provider_unavailable');
+  if (err instanceof Anthropic.APIConnectionError) return unavailable(err);
   if (err instanceof Anthropic.APIError && typeof err.status === 'number') {
     return statusError(err.status, apiMessage(err.error));
   }

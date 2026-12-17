@@ -378,17 +378,25 @@ export class MemoryService {
           trace.items.every((i) => i.kind !== 'memory' || this.usable(i.id, trace.context)),
       );
   }
-  /** Whether what a turn proposed may be done now: the memories it rests on are still there. */
-  canReuse(ref: string) {
+  /**
+   * Whether what a turn proposed may be done now: the memories it rests on are
+   * still there. `own`: those the author changed by confirming this turn's other
+   * cards, which do not stand in the way of the next one.
+   */
+  canReuse(ref: string, own: readonly string[] = []) {
     const traces = this.traces.ofTurn(ref);
     return (
       traces.length > 0 &&
       traces.every(
         (trace) =>
-          !trace.blocked &&
+          (!trace.blocked || trace.items.some((i) => i.used && own.includes(i.id))) &&
           this.validContext(trace.context) &&
           trace.items.every(
-            (i) => !i.used || i.kind !== 'memory' || this.usable(i.id, trace.context),
+            (i) =>
+              !i.used ||
+              i.kind !== 'memory' ||
+              own.includes(i.id) ||
+              this.usable(i.id, trace.context),
           ),
       )
     );

@@ -1,7 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import type { BotTask } from '@qiu-creator/contracts';
-import { streamed, type FakeReply, type SeenRequest, type StreamScript } from './fake-ai.js';
-import type { TestServer } from './helpers.js';
+import fs from 'node:fs';
+import { AI_NOTICE_VERSION, type BotSendRequest, type BotTask } from '@qiu-creator/contracts';
+import { afterEach } from 'vitest';
+import { MemorySecretStore } from '../src/ai/secret-store.js';
+import {
+  FakeAiServer,
+  streamed,
+  type FakeReply,
+  type SeenRequest,
+  type StreamScript,
+} from './fake-ai.js';
+import { makeTempHome, startTestServer, type TestServer } from './helpers.js';
 
 /** What a scripted model does in one step of the Bot's loop (QC-285), in OpenAI's format. */
 
@@ -53,3 +62,61 @@ export async function settled(s: TestServer, { id }: { id: string }): Promise<Bo
   }
   throw new Error('Delegation did not progress');
 }
+
+/** A service on a temp home with a scripted provider; cleaned up after each test. */
+export function botLab() {
+  const homes: string[] = [];
+  const servers = new Set<TestServer>();
+  const fakes: FakeAiServer[] = [];
+  afterEach(async () => {
+    for (const s of servers) await s.close();
+    servers.clear();
+    for (const f of fakes.splice(0)) await f.stop();
+    for (const d of homes.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  });
+
+  async function serve(home: string, fake: FakeAiServer, secrets = new MemorySecretStore()) {
+    const s = await startTestServer({
+      home,
+      ai: { secrets, baseUrls: fake.baseUrls(), retryBaseMs: 10, pollMs: 10 },
+    });
+    servers.add(s);
+    return s;
+  }
+  async function start() {
+    const fake = new FakeAiServer();
+    await fake.start();
+    fakes.push(fake);
+    const home = makeTempHome();
+    homes.push(home);
+    const secrets = new MemorySecretStore();
+    const s = await serve(home, fake, secrets);
+    await s.client.ai.setKey('openai', 'fake-loop-openai-key');
+    await s.client.ai.consent('openai', AI_NOTICE_VERSION);
+    /** The service goes away in the middle, and another starts on the same library. */
+    const restart = async (): Promise<TestServer> => {
+      await s.close();
+      servers.delete(s);
+      return serve(home, fake, secrets);
+    };
+    return { s, fake, restart };
+  }
+  /** No provider was ever set up. */
+  async function without(): Promise<TestServer> {
+    const s = await startTestServer({ ai: { start: true } });
+    servers.add(s);
+    return s;
+  }
+  return { start, without };
+}
+
+export async function ask(s: TestServer, text: string, more: Partial<BotSendRequest> = {}) {
+  return settled(s, await s.client.bot.send({ ...send(text), ...more }));
+}
+export const status = async (promise: Promise<unknown>): Promise<number | null> =>
+  promise.then(
+    () => null,
+    (e: unknown) => (e as { status: number }).status,
+  );
+export const held = (reply: FakeReply, delayMs = 400): FakeReply => ({ ...reply, delayMs });
+export const sent = (seen: SeenRequest | undefined): string => JSON.stringify(seen?.body ?? {});

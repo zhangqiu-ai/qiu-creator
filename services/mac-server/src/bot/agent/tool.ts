@@ -8,6 +8,7 @@ import type {
 } from '@qiu-creator/contracts';
 import { z } from 'zod';
 import type { AiService } from '../../ai/ai-service.js';
+import type { Ceiling } from '../../ai/spending.js';
 import type { ExtractAiService } from '../../ai/extract-tasks.js';
 import type { AssetService } from '../../assets/asset-service.js';
 import type { Principal } from '../../auth/token-service.js';
@@ -19,6 +20,7 @@ import type { VariantService } from '../../variants/variant-service.js';
 import type { WorkService } from '../../works/work-service.js';
 import type { Lang } from '../reminder-tools.js';
 import type { Pending } from '../tools.js';
+import type { Kind } from './authorize.js';
 
 /** What the tools work with. Everything runs inside the Mac service; none goes through HTTP. */
 export interface Services {
@@ -48,6 +50,14 @@ export interface ToolContext extends Services {
   now: number;
   /** What the author wrote this turn, and added while it ran. Nothing else authorizes a change. */
   words: string;
+  /** The words that can ask for a change: `words`, and what was asked when the author only picked a work. */
+  asked: string;
+  /** The work that is open; `workId` can be one the model turned to. */
+  openWork: string | undefined;
+  /** Works that look-ups of this turn came down to. */
+  found: readonly string[];
+  /** What the turn can still spend. */
+  left: Ceiling;
   history: BotTask[];
   /** The work that is open, or the last one written. */
   workId: string | null;
@@ -84,6 +94,19 @@ export interface Proposal {
   about: string;
 }
 
+/** What a call would do, for the author to decide when they did not clearly ask for it. */
+export interface Preview {
+  work: string | null;
+  /** The revision it was written for: a newer one is never overwritten. */
+  base?: string;
+  question: string;
+  /** What changes, in the author's own terms. */
+  subject: string;
+  effects: string[];
+  cost_max_usd?: number | null;
+  confirm_label: string;
+}
+
 /** A check of a work's publishing data that goes on after the reply. */
 export interface Watch {
   work_id: string;
@@ -108,6 +131,8 @@ export interface ToolOutcome {
   done?: Done[];
   propose?: Proposal;
   watch?: Watch;
+  /** A look-up the author's words describe came down to this one work. */
+  only?: string;
   /** The work it was about: the one 「它」 means next. */
   work?: { id: string; title: string; revision: string };
   /** For the author's list of steps. */
@@ -127,7 +152,8 @@ export class ToolError extends Error {
 
 /**
  * - `read`: runs at once, several at a time.
- * - `undo`: on the author's request, and can be taken back.
+ * - `undo`: when the author clearly asked for it, at once, and can be taken back;
+ *   otherwise it is proposed like `confirm`, with its `preview` (permission.ts).
  * - `confirm`: only proposes; the author's yes does it.
  * What the Bot does not do has no tool. The level is the Mac's: no input raises it.
  */
@@ -148,8 +174,14 @@ export interface Tool<S extends z.ZodType = z.ZodType> {
   description: string;
   schema: S;
   level: Level;
-  /** Whether this input only stops something: 「不要再提醒我」 is a request then. */
-  stops?: (input: z.output<S>) => boolean;
+  /** What an order has to ask for. */
+  kind?: (input: z.output<S>) => Kind;
+  /** What it changes: a work or a reminder; null for something new. */
+  target?: (input: z.output<S>) => { work: string } | { reminder: string } | null;
+  /** Whether the order reaches as far as this input: 「標題改短」 not to the text. */
+  within?: (input: z.output<S>, orders: string) => boolean;
+  /** Checks the input as `run` does, and says what it would do. */
+  preview?: (input: z.output<S>, ctx: ToolContext) => Preview;
   /** The MCP tools it stands for (QC-287 checks that every one is covered or left out on purpose). */
   covers: readonly string[];
   run: (
@@ -162,6 +194,8 @@ export interface Tool<S extends z.ZodType = z.ZodType> {
     ctx: ToolContext,
     job: string,
   ) => ToolOutcome | Promise<ToolOutcome>;
+  /** The same at once, for a turn that is being stopped: what the job has already written. */
+  stopped?: (input: z.output<S>, ctx: ToolContext, job: string) => ToolOutcome;
 }
 
 export interface Call {
@@ -175,14 +209,17 @@ export interface Call {
 
 /** Keeps the input's type between `schema` and `run`; from outside, any input is checked first. */
 export function tool<S extends z.ZodType>(definition: Tool<S>): Tool {
-  const { finish, run, stops, ...rest } = definition;
+  const { finish, run, stopped, kind, target, within, preview, ...rest } = definition;
+  const { schema } = definition;
   return {
     ...rest,
-    ...(stops === undefined ? {} : { stops: (input) => stops(definition.schema.parse(input)) }),
-    run: (input, ctx, call) => run(definition.schema.parse(input), ctx, call),
-    ...(finish === undefined
-      ? {}
-      : { finish: (input, ctx, job) => finish(definition.schema.parse(input), ctx, job) }),
+    run: (input, ctx, call) => run(schema.parse(input), ctx, call),
+    ...(kind && { kind: (input) => kind(schema.parse(input)) }),
+    ...(target && { target: (input) => target(schema.parse(input)) }),
+    ...(within && { within: (input, orders) => within(schema.parse(input), orders) }),
+    ...(preview && { preview: (input, ctx) => preview(schema.parse(input), ctx) }),
+    ...(finish && { finish: (input, ctx, job) => finish(schema.parse(input), ctx, job) }),
+    ...(stopped && { stopped: (input, ctx, job) => stopped(schema.parse(input), ctx, job) }),
   };
 }
 

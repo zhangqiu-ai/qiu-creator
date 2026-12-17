@@ -4,7 +4,19 @@ import type { ReminderPending } from './reminder-tools.js';
 import { ServiceError } from '../errors.js';
 
 export type Pending =
-  { kind: 'reminder'; data: ReminderPending } | { kind: 'memory'; data: MemoryChange };
+  | { kind: 'reminder'; data: ReminderPending }
+  | { kind: 'memory'; data: MemoryChange }
+  /** A change nobody clearly asked for (QC-285): the call as the model made it. */
+  | { kind: 'call'; data: PendingCall };
+export interface PendingCall {
+  name: string;
+  input: unknown;
+  /** The AI job it came from. */
+  from: string;
+  work: string | null;
+  /** The revision it was written for. */
+  base?: string | undefined;
+}
 type MemoryChange =
   | { op: 'remember'; scope: MemoryScope; content: string }
   | { op: 'correct'; id: string; revision: number; content: string }

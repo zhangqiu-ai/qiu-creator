@@ -13,6 +13,7 @@ import { fold } from '../../memory/retrieval.js';
 import { groupsOf, workGroupsOf } from '../../projects/project-groups.js';
 import type { DatedWork } from '../../works/work-service.js';
 import { describeReminder } from '../reminder-tools.js';
+import { bare } from './authorize.js';
 import { calculate } from './calculate.js';
 import {
   findWorks,
@@ -131,7 +132,16 @@ const find = tool({
       );
     }
     const undated = found.undated.length;
+    const dateless =
+      group_by !== undefined && isDated(group_by)
+        ? (groups?.find((g) => g.id === null)?.count ?? 0)
+        : 0;
+    const [one] = works;
+    const described = (input.text?.split(/\s+/u) ?? []).every((x) =>
+      bare(ctx.asked).includes(bare(x)),
+    );
     return {
+      ...(one !== undefined && works.length === 1 && described ? { only: one.id } : {}),
       data: {
         total: works.length,
         ...(groups === null
@@ -165,6 +175,12 @@ const find = tool({
           ? {
               published_without_record: undated,
               note: `另有 ${String(undated)} 件已發布，但沒有發布時間的記錄，沒算進 total。回答時要說明。`,
+            }
+          : {}),
+        ...(dateless > 0
+          ? {
+              without_date: dateless,
+              date_note: `其中 ${String(dateless)} 件沒有發布時間，另成一組。回答時要說明件數。`,
             }
           : {}),
         ...(found.inapplicable > 0

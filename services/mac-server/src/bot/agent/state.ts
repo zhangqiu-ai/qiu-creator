@@ -31,6 +31,12 @@ export interface CallRecord {
   job?: string;
   content?: string;
   failed?: boolean;
+  /** Why it failed, for the author. */
+  why?: string;
+  /** The card the author said yes to: it is done as it is, without asking the model. */
+  approved?: string;
+  /** The revision that card was about. */
+  base?: string;
 }
 
 /** Something the turn did, or tried to. */
@@ -73,8 +79,12 @@ export interface State {
   calls: CallRecord[];
   /** The model steps of this attempt, the last one running. */
   jobs: string[];
-  /** Calls made this attempt. */
+  /** Every AI job of this attempt: `jobs`, and what its tools had done. */
+  paid: string[];
+  /** Calls made so far: each has a number of its own, also over attempts. */
   count: number;
+  /** Calls made before this attempt. */
+  before: number;
   /** The next step has to be the answer. */
   last?: boolean;
   /** Asked once already for an answer that can be used. */
@@ -83,6 +93,8 @@ export interface State {
   results: [ref: string, cards: BotCard[]][];
   /** Whole texts the model has, by revision. */
   seen: Record<string, string>;
+  /** Works that look-ups came down to, each to a single one. */
+  found: string[];
   memories: { id: string; revision: number }[];
   read: MemoryUse[];
   reply?: ReplyInput;
@@ -92,6 +104,12 @@ export interface State {
   prefix?: string;
   /** Only this failed change is being done again. */
   only?: string;
+  /** The same, where the model has to write it anew from the latest text. */
+  redo?: { change: string; note: string };
+  /** What was done last on the author's word did not work. */
+  broken?: boolean;
+  /** Cards the author said yes to, to be done once the reply is written. */
+  queue: string[];
 
   joins: { key: string; text: string; taken: boolean }[];
   /** Changes that were made, so that the same call again is not made twice. */
@@ -126,10 +144,14 @@ export const FRESH = {
   log: [],
   calls: [],
   jobs: [],
+  paid: [],
   count: 0,
+  before: 0,
+  queue: [],
   tools: [],
   results: [],
   seen: {},
+  found: [],
   memories: [],
   read: [],
   joins: [],

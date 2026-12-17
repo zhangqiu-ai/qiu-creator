@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -31,6 +32,7 @@ import {
   AiProviderSchema,
   AiSettingsSchema,
   AiTextInputSchema,
+  AiUsageSchema,
   aiConsentNotice,
   aiNoticeTemplate,
   costUsd,
@@ -81,6 +83,7 @@ import {
   type AiTextResult,
 } from './provider.js';
 import type { SecretStore } from './secret-store.js';
+import { Meter, mostOf, type Ceiling } from './spending.js';
 
 export interface AiRunnerOptions {
   /** Jobs running at once (default 2). AI calls are slow and I/O bound. */
@@ -223,7 +226,10 @@ export interface AiChatAnswer {
   cut: boolean;
 }
 /** Marks the job; not a task, because installed phones refuse a list with a type they do not know. */
-const CHAT_STEP = { chat_step: true } as const;
+/** The remote state of a job that is one step of a tool loop, with what it may spend. */
+const chatStep = (ceiling: Ceiling) => ({ chat_step: true, ceiling });
+const ceilingOf = (state: unknown): Ceiling | null =>
+  isChatStep(state) ? ((state as { ceiling?: Ceiling }).ceiling ?? null) : null;
 const isChatStep = (state: unknown): boolean =>
   typeof state === 'object' && state !== null && 'chat_step' in state;
 /** Follows the words of chat steps while they are written. */
@@ -289,6 +295,8 @@ export class AiService {
   beforeDispatch?: (job: string) => boolean;
   chatWatcher?: AiChatWatcher;
   private readonly controllers = new Map<string, AbortController>();
+  /** The job whose calls are being made. */
+  private readonly meters = new AsyncLocalStorage<Meter>();
   private readonly concurrency: number;
   private readonly retryBaseMs: number;
   private readonly pollMs: number;
@@ -1131,6 +1139,8 @@ export class AiService {
     request: Omit<CreateAiJobRequest, 'action' | 'input'>,
     step: AiChatStep,
     maxOutputTokens: number,
+    /** All its calls together: the one sent again and the tries after a failure too. */
+    ceiling: Ceiling,
   ): AiJobRecord {
     return this.submit(
       {
@@ -1138,7 +1148,7 @@ export class AiService {
         action: 'conversation',
         input: { prompt: JSON.stringify(step), max_output_tokens: maxOutputTokens },
       },
-      { remoteState: CHAT_STEP },
+      { remoteState: chatStep(ceiling) },
     ).job;
   }
 
@@ -1165,15 +1175,11 @@ export class AiService {
       );
     };
     let result: AiChatResult;
-    const usage = { input_tokens: 0, output_tokens: 0 };
     try {
       result = await ask(input.max_output_tokens);
       if (result.finish === 'max_tokens') {
-        const first = result;
         try {
           result = await ask(retryLimit(input.max_output_tokens));
-          usage.input_tokens = first.usage.input_tokens;
-          usage.output_tokens = first.usage.output_tokens;
         } catch (err) {
           // E.g. more room than the model allows: the first answer was paid for.
           if (isAbort(err, signal)) throw err;
@@ -1184,13 +1190,7 @@ export class AiService {
       result = await ask(retryLimit(input.max_output_tokens));
     }
     return {
-      result: {
-        ...result,
-        usage: {
-          input_tokens: usage.input_tokens + result.usage.input_tokens,
-          output_tokens: usage.output_tokens + result.usage.output_tokens,
-        },
-      },
+      result,
       answer: { calls: result.calls, raw: result.raw, cut: result.finish === 'max_tokens' },
     };
   }
@@ -1311,7 +1311,15 @@ export class AiService {
     apiKey: string,
     baseUrl: string | undefined,
   ): ReturnType<AIProvider['generateText']> {
-    return this.providers[provider].generateText(request, apiKey, baseUrl);
+    const send = () => this.providers[provider].generateText(request, apiKey, baseUrl);
+    const meter = this.meters.getStore();
+    if (meter === undefined) return send();
+    const most = mostOf(
+      [request.system, request.prompt, request.jsonSchema],
+      request.maxOutputTokens,
+      request.images,
+    );
+    return meter.call(request.model, most, request.signal, send);
   }
 
   /**
@@ -1326,14 +1334,15 @@ export class AiService {
     recover: boolean,
     review?: (text: string) => AiReview | null,
   ): Promise<AiTextResult> {
-    const first = await this.providers[provider].generateText(request, apiKey, baseUrl);
+    const first = await this.generateText(provider, request, apiKey, baseUrl);
     const cut = first.finish === 'max_tokens';
     const wrong = cut ? null : (review?.(first.text) ?? null);
     if (cut ? !recover : wrong === null) return first;
     const maxOutputTokens = retryLimit(request.maxOutputTokens);
     let second: AiTextResult;
     try {
-      second = await this.providers[provider].generateText(
+      second = await this.generateText(
+        provider,
         {
           ...request,
           ...(wrong === null ? {} : { prompt: `${request.prompt}\n\n${wrong.say}` }),
@@ -1389,7 +1398,12 @@ export class AiService {
     if (adapter.streamChat === undefined) {
       return Promise.reject(providerError('bad_request', 'this provider cannot stream a reply'));
     }
-    return adapter.streamChat(request, apiKey, baseUrl, events);
+    const send = adapter.streamChat.bind(adapter, request, apiKey, baseUrl, events);
+    const meter = this.meters.getStore();
+    if (meter === undefined) return send();
+    const { system, context, messages, tools } = request;
+    const most = mostOf([system, context, messages, tools], request.maxOutputTokens);
+    return meter.call(request.model, most, request.signal, send);
   }
 
   markAccepted(id: string, revisionId: string): void {
@@ -1529,8 +1543,27 @@ export class AiService {
     })();
   }
 
-  private async run(row: JobRow): Promise<void> {
+  private run(row: JobRow): Promise<void> {
     const provider = AiProviderSchema.parse(row.provider);
+    return this.meters.run(this.meterOf(row, provider), () => this.perform(row, provider));
+  }
+
+  /** Counts what a job spends, on top of what its earlier attempts did. */
+  private meterOf(row: JobRow, provider: AiProvider): Meter {
+    const before = row.usage === null ? null : AiUsageSchema.parse(JSON.parse(row.usage));
+    return new Meter(
+      before === null
+        ? { input_tokens: 0, output_tokens: 0, cost_usd: 0 }
+        : { ...before, cost_usd: row.cost_estimate },
+      ceilingOf(parseJson(row.remote_state)),
+      (model) => this.price(model, provider),
+      ({ cost_usd, ...usage }, model) => {
+        if (this.db.open) this.writeUsage(row, provider, model, usage, cost_usd);
+      },
+    );
+  }
+
+  private async perform(row: JobRow, provider: AiProvider): Promise<void> {
     const input: AiTextInput = AiTextInputSchema.parse(JSON.parse(row.input));
     const controller = new AbortController();
     this.controllers.set(row.id, controller);
@@ -1641,7 +1674,8 @@ export class AiService {
           { id: row.id, work_id: row.work_id, source_revision: row.source_revision },
           async (request) => {
             try {
-              const said = await this.providers[provider].generateText(
+              const said = await this.generateText(
+                provider,
                 {
                   ...request,
                   model: row.model,
@@ -1739,7 +1773,10 @@ export class AiService {
     return row?.status === 'cancelled';
   }
 
-  /** Usage counts toward the month it was billed in, also for failed parses. */
+  /**
+   * What an executor counted itself; calls through this service are already
+   * written down (`Meter`). Usage counts toward the month it was billed in.
+   */
   private recordUsage(
     job: JobRow,
     provider: AiProvider,
@@ -1747,7 +1784,7 @@ export class AiService {
     usage: { input_tokens: number; output_tokens: number },
     costOverride?: number | null,
   ): void {
-    // Keep the gateway's configured alias for estimates and subsequent retries.
+    if (this.meters.getStore()?.used === true) return;
     const model = provider === 'new-api' ? job.model : servedModel;
     const price = this.price(model, provider);
     const cost =
@@ -1756,6 +1793,18 @@ export class AiService {
         : price === null
           ? null
           : costUsd(price, usage.input_tokens, usage.output_tokens);
+    this.writeUsage(job, provider, servedModel, usage, cost);
+  }
+
+  private writeUsage(
+    job: JobRow,
+    provider: AiProvider,
+    servedModel: string,
+    usage: { input_tokens: number; output_tokens: number },
+    cost: number | null,
+  ): void {
+    // Keep the gateway's configured alias for estimates and subsequent retries.
+    const model = provider === 'new-api' ? job.model : servedModel;
     this.db
       .prepare(
         'UPDATE ai_jobs SET usage = ?, cost_estimate = ?, usage_month = ?, model = ?, updated_at = ? WHERE id = ?',
