@@ -1,7 +1,7 @@
 // QC-277: where memory shows on the Mac. The window is the app's own DOM (app-snapshots/mem-*.js, 簡體 interface);
 // this file only draws what memory adds to it, and makes the main flow clickable. Nothing is sent anywhere.
 const { toast } = window.QCP;
-const { Q, t, len, DRAFT, memories, TITLE18, CLASH, LONG, SHORT } = window.MX;
+const { Q, t, len, DRAFT, memories, TITLE18, ATTACHED, CLASH, LONG, SHORT } = window.MX;
 const SNAP = window.QC_SNAP;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -39,6 +39,8 @@ const WRITE = [
 const TALK = [
   ['sources', '來源收合', 'botsources'],
   ['opened', '來源展開', 'botsources'],
+  ['many', '超過數量', 'botsources'],
+  ['manyall', '超過數量：全部', 'botsources'],
   ['chat', '作品對話', 'chat'],
   ['models', '模型選單', 'models'],
   ['noread', '讀不到記憶', 'botsources'],
@@ -63,6 +65,7 @@ const S = {
 /** The memories of the demo; the flow adds the title rule and takes it away. */
 let M, USE, OPEN, EDIT, TIMER;
 let FREE = false;
+let ALL58 = false;
 const active = () => M.filter((m) => !m.off);
 const here = () => active().length > 0;
 const where = (m) => (m.scope === 'personal' ? t('personal') : m.scope);
@@ -76,7 +79,9 @@ function reset() {
   if (S.show === 'alloff') M.forEach((m) => (m.off = true));
   if (S.show === 'clash') M = [...CLASH.map((m) => ({ ...m })), ...memories()];
   USE = S.show !== 'off';
-  OPEN = ['list', 'opened', 'source'].includes(S.show) ? 'title' : null;
+  OPEN = ['list', 'source'].includes(S.show) ? 'title' : null;
+  if (['opened', 'many', 'manyall'].includes(S.show)) OPEN = 'src';
+  ALL58 = S.show === 'manyall';
   EDIT = S.show === 'correct' ? 'title' : null;
 }
 
@@ -120,13 +125,17 @@ function sources({ used, sent, omitted = 0, open }) {
   ]
     .filter(Boolean)
     .join(' · ');
-  const part = (head, list) =>
-    list.length
-      ? `<b>${head}</b>${list.map((m) => `<p>${esc(m.text)}<small>${esc(where(m))}</small></p>`).join('')}`
-      : '';
+  const rows = (list) =>
+    list.map((m) => `<p>${esc(m.text)}<small>${esc(where(m))}</small></p>`).join('');
+  const part = (head, list) => (list.length ? `<b>${head}</b>${rows(list)}` : '');
+  // a long tail of attached ones stays shut, so the used ones are what an open list shows
+  const rest =
+    sent.length > 5
+      ? `<button type="button" class="mx-link mx-all num" aria-expanded="${ALL58}" data-act="all">${t('alsoH')} · ${t('n', { n: sent.length })}${icon(ALL58 ? 'chevronUp' : 'chevronDown', 12)}</button>${ALL58 ? `<div class="mx-long" role="region" tabindex="0" aria-label="${t('alsoH')}">${rows(sent)}</div>` : ''}`
+      : part(t('alsoH'), sent);
   return `<div class="mem-details" data-slot="collapsible"><button type="button" class="btn btn--ghost btn--small num" aria-expanded="${open}" data-act="src">${icon('chevronRight', 14)}${label}</button>${
     open
-      ? `<div class="mx-src">${part(t('usedH'), used)}${part(t('alsoH'), sent)}<div class="mx-foot">${omitted ? `<span class="num">${t('omitted', { n: omitted })}</span>` : ''}${manage()}</div></div>`
+      ? `<div class="mx-src">${part(t('usedH'), used)}${rest}<div class="mx-foot">${omitted ? `<span class="num">${t('omitted', { n: omitted })}</span>` : ''}${manage()}</div></div>`
       : ''
   }</div>`;
 }
@@ -342,9 +351,9 @@ const DRAW = {
       else
         old.outerHTML = sources({
           used: M.filter((m) => ['title', 'tone'].includes(m.id)),
-          sent: M.filter((m) => m.id === 'bang'),
-          omitted: 5,
-          open: S.show === 'opened' || OPEN === 'src',
+          sent: S.show.startsWith('many') ? ATTACHED : M.filter((m) => m.id === 'bang'),
+          omitted: S.show.startsWith('many') ? 5 : 0,
+          open: OPEN === 'src',
         });
     }
     if (S.show === 'changed') {
@@ -514,8 +523,8 @@ document.addEventListener(
     }
     if (act === 'use') USE = !USE;
     if (act === 'open') OPEN = OPEN === id ? null : id;
-    if (act === 'src') OPEN = OPEN === 'src' || S.show === 'opened' ? null : 'src';
-    if (act === 'src' && S.show === 'opened') S.show = 'sources';
+    if (act === 'src') OPEN = OPEN === 'src' ? null : 'src';
+    if (act === 'all') ALL58 = !ALL58;
     if (act === 'edit') EDIT = EDIT ? null : (id ?? null);
     if (act === 'save') {
       const text = el.closest('.mx-rowedit').querySelector('textarea').value.trim();

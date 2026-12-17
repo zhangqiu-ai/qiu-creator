@@ -1,6 +1,6 @@
 // QC-277 on iPhone: the same memory words and rules as the Mac (data.js), at touch size, drawn after the app's own
 // components (CreateParts, AiFillParts, BotToolCards, ChatMemoryControls, MemorySettings). Nothing is sent anywhere.
-const { Q, t, len, DRAFT, memories, TITLE18, CLASH, WORK, LONG, SHORT } = window.MX;
+const { Q, t, len, DRAFT, memories, TITLE18, ATTACHED, CLASH, WORK, LONG, SHORT } = window.MX;
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const icon = (name, size = 18) =>
@@ -41,6 +41,8 @@ const GROUPS = [
     [
       ['sources', '來源收合'],
       ['opened', '來源展開'],
+      ['many', '超過數量'],
+      ['manyall', '超過數量：全部'],
       ['chat', '作品對話'],
       ['models', '模型選單'],
       ['noread', '讀不到記憶'],
@@ -70,6 +72,7 @@ const S = {
 };
 let M, USE, OPEN, EDIT, HIDE, TIMER;
 let TITLE = WORK;
+let ALL58 = false;
 function reset() {
   clearTimeout(TIMER);
   M = [TITLE18(), ...memories()];
@@ -83,11 +86,18 @@ function reset() {
 function fresh() {
   USE = S.show !== 'off';
   OPEN =
-    { list: 'list', opened: 'src', source: 'title', correct: 'title', titlemenu: 'menu:title' }[
-      S.show
-    ] ?? null;
+    {
+      list: 'list',
+      opened: 'src',
+      many: 'src',
+      manyall: 'src',
+      source: 'title',
+      correct: 'title',
+      titlemenu: 'menu:title',
+    }[S.show] ?? null;
   EDIT = S.show === 'correct' ? 'title' : null;
   HIDE = false;
+  ALL58 = S.show === 'manyall';
   TITLE = { titled: LONG, fixed: SHORT, start: WORK }[S.show] ?? TITLE;
 }
 const active = () => M.filter((m) => !m.off);
@@ -166,7 +176,8 @@ const planRow = (name, say, on) =>
 const said = `<div class="mp-it"><ol><li>阳台番茄，一百天见红果</li><li>六平米种出一盆小番茄</li><li>第一次种番茄就收成了</li></ol></div>`;
 const srcRow = (n) =>
   `<button class="mp-src num" data-act="open" data-id="src">${n}${icon('chevronRight', 13)}</button>`;
-const usedLine = () => `${t('used', { n: 2 })} · ${t('also', { n: 1 })}`;
+const many = () => S.show.startsWith('many');
+const usedLine = () => `${t('used', { n: 2 })} · ${t('also', { n: many() ? ATTACHED.length : 1 })}`;
 function chat(inner, { text = '', note = '', title = 'Bot', back = '' } = {}) {
   const bot = title === 'Bot';
   return `<div class="mp mp--chat"><header class="mp-head"><button class="round glass" aria-label="${bot ? '电脑' : '关闭'}" ${back ? `data-act="go" data-v="${back}"` : ''}>${icon(bot ? 'sidebar' : 'close')}</button><span class="pill glass">${bot ? '<i class="mp-face"><i></i><i></i></i>' : ''}${title}</span><button class="round glass" aria-label="设置" data-act="go" data-v="settings">${icon('sliders')}</button></header><main class="mp-body">${inner}</main><div class="mp-compose">${note ? `<p role="status">${note}</p>` : ''}<div class="glass ${text ? 'has-text' : ''}">${icon('plus', 20)}<span>${text || (bot ? '想交办什么？' : '继续交代这篇作品…')}</span><button class="mp-send" aria-label="发送" ${text ? 'data-act="go" data-v="sources"' : ''}>${icon('send', 16)}</button></div></div>${bot ? `<nav class="mp-tabs"><span>${icon('library', 22)}</span><span class="is-on">${icon('robot', 22)}</span><button data-act="go" data-v="start" aria-label="作品">${icon('doc', 22)}</button><span>${icon('grid', 22)}</span></nav>` : ''}</div>`;
@@ -186,12 +197,18 @@ function sourcesSheet() {
   return sheet(
     '回答来源',
     group(t('usedH'), plainRow(a) + plainRow(b)) +
-      group(t('alsoH'), plainRow(c), t('omitted', { n: 5 })) +
+      (many()
+        ? group(
+            '',
+            `<button class="mp-row num" data-act="all" aria-expanded="${ALL58}">${t('alsoH')}<small>${t('n', { n: ATTACHED.length })}</small>${icon(ALL58 ? 'chevronUp' : 'chevronDown', 14)}</button>${ALL58 ? ATTACHED.map(plainRow).join('') : ''}`,
+            t('omitted', { n: 5 }),
+          )
+        : group(t('alsoH'), plainRow(c))) +
       group(
         '',
         `<button class="mp-row" data-act="go" data-v="settings">${t('manage')}${icon('chevronRight', 14)}</button>`,
       ),
-    'sources',
+    S.show,
   );
 }
 const askCard = () =>
@@ -292,7 +309,9 @@ const DRAW = {
       'filled',
     ),
   sources: () => chat(answered(srcRow(usedLine()))) + (OPEN === 'src' ? sourcesSheet() : ''),
-  opened: () => chat(answered(srcRow(usedLine()))) + (OPEN === 'src' ? sourcesSheet() : ''),
+  opened: () => DRAW.sources(),
+  many: () => DRAW.sources(),
+  manyall: () => DRAW.sources(),
   noread: () => chat(answered(`<p class="mp-src">${t('noRead')}</p>`)),
   changed: () =>
     chat(answered(srcRow(usedLine())), { text: '再给我三个更短的', note: t('changed') }),
@@ -368,6 +387,10 @@ document.addEventListener('click', (e) => {
   if (!el) return;
   const { act, id, v } = el.dataset;
   const m = M.find((x) => x.id === id);
+  if (act === 'go' && v === S.show && OPEN === 'src') {
+    OPEN = null;
+    return draw();
+  }
   if (act === 'go') return go(v);
   if (act === 'run') {
     if (!v) return;
@@ -382,6 +405,7 @@ document.addEventListener('click', (e) => {
     }, 1000);
     return;
   }
+  if (act === 'all') ALL58 = !ALL58;
   if (act === 'use') USE = !USE;
   if (act === 'undo') {
     TITLE = WORK;
