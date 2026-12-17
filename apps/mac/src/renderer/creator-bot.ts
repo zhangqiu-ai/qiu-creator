@@ -91,6 +91,25 @@ export function writingTask(task: BotTask): boolean {
   return task.status === 'queued' || task.status === 'running';
 }
 
+/**
+ * The reply is all there and only a step of it did not work: that step says why and is tried again
+ * by itself. The service ends both this and a reply that broke off as failed for an unknown
+ * reason; only the second has a step left undone or the provider's error.
+ */
+export function onlyStepFailed(task: BotTask): boolean {
+  return (
+    task.status === 'failed' &&
+    task.error?.code === 'unknown' &&
+    !task.details?.error &&
+    !task.steps.some((step) => step.status === 'failed') &&
+    (task.cards ?? []).some(
+      (card) =>
+        card.kind === 'done' &&
+        card.steps.some((step) => step.state === 'failed' && step.can_retry),
+    )
+  );
+}
+
 /** Turns from before QC-285 have no `attempt`: they are asked again as a new message. */
 export function attemptOf(task: BotTask): number {
   return task.attempt ?? 1;
