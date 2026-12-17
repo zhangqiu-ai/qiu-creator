@@ -7,7 +7,12 @@ import type {
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocale, t, type MessageKey } from '../i18n';
-import { checklistGaps, checklistRows, summaryIsDescription } from '../lib/publishGaps';
+import {
+  checklistGaps,
+  checklistRows,
+  suggestionBadge,
+  summaryIsDescription,
+} from '../lib/publishGaps';
 import { af } from '../i18n/aiFill';
 import { formatApiError } from '../lib/client';
 import { platformLabel } from '../lib/format';
@@ -373,7 +378,9 @@ export function PublishChecklistCard({
                     {item.level === 'suggestion' && (
                       <View style={[styles.miniBadge, { backgroundColor: colors.warnSoft }]}>
                         <Text style={[styles.miniBadgeText, { color: colors.warn }]}>
-                          {t('mobile.pubSuggestionBadge')}
+                          {suggestionBadge(item, workType ?? '') === 'gap'
+                            ? af('pubGapBadge')
+                            : t('mobile.pubSuggestionBadge')}
                         </Text>
                       </View>
                     )}

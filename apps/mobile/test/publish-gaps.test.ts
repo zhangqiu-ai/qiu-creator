@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { descriptionGapOf } from '../src/lib/aiFill.ts';
 import { fillTemplate } from '../src/i18n/template.ts';
-import { checklistGaps, checklistRows, summaryIsDescription } from '../src/lib/publishGaps.ts';
+import {
+  checklistGaps,
+  checklistRows,
+  suggestionBadge,
+  summaryIsDescription,
+} from '../src/lib/publishGaps.ts';
 
 void test('an article body past the suggested length is advice, not a gap', () => {
   const only = checklistGaps(
@@ -63,4 +68,11 @@ void test('a video publish check has no 正文 row, and 抖音 calls the summary
   assert.equal(summaryIsDescription('douyin'), true);
   assert.equal(summaryIsDescription('wechat_channels'), true);
   assert.equal(summaryIsDescription('xiaohongshu'), false);
+});
+
+void test('an image post description past its limit wears 還差, not 建議', () => {
+  const row = { id: 'body', code: 'too_long', level: 'suggestion' } as const;
+  assert.equal(suggestionBadge(row, 'image'), 'gap');
+  assert.equal(suggestionBadge(row, 'article'), 'advice');
+  assert.equal(suggestionBadge({ ...row, level: 'ok' }, 'image'), null);
 });
