@@ -141,6 +141,11 @@ export function stepActions(step: StepFacts): readonly DidAction[] {
   }
 }
 
+/** An edit card already shows what changed, so it offers 撤銷, 重做 or the history, not 看改動. */
+export function editActions(step: StepFacts): readonly DidAction[] {
+  return stepActions(step).filter((action) => action !== 'view');
+}
+
 /**
  * What a confirmation card is now: a pending one past its time is `expired` even before the
  * service says so; the other states are as the service gave them.

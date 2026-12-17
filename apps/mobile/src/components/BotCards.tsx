@@ -1,11 +1,12 @@
 import type { BotCardOf, BotChange, BotWork } from '@qiu-creator/contracts';
 import { Image } from 'expo-image';
 import React, { useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { formatWhen } from '../i18n';
+import { Linking, PixelRatio, Pressable, StyleSheet, Text, View } from 'react-native';
+import { formatWhen, getLocale } from '../i18n';
 import { br } from '../i18n/botReply';
 import { visibleWorks, type DidAction, type DidState } from '../lib/botCards';
 import { workStatusLabel, workTypeLabel } from '../lib/format';
+import { whenClock } from '../lib/whenClock';
 import { useTheme } from '../theme/theme';
 import { SymbolIcon } from './SymbolIcon';
 import { useWorkCover } from './useWorkCover';
@@ -77,13 +78,16 @@ export function WorkCover(props: {
   );
 }
 
+/** A time as a card says it: today or yesterday or the date, then the time of day. */
+const clock = (iso: string): string => whenClock(iso, getLocale());
+
 /** The two lines under a work's title: kind and project, then when it was published or edited. */
 export function workLines(work: BotWork, show: 'published' | 'status'): [string, string] {
   const first = [workTypeLabel(work.type), work.project?.name].filter(Boolean).join(' · ');
   const second =
     show === 'published' && work.published_at !== null
-      ? br('publishedAt', { x: formatWhen(work.published_at) })
-      : workStatusLabel(work.status) + ' · ' + br('edited', { x: formatWhen(work.updated_at) });
+      ? br('publishedAt', { x: clock(work.published_at) })
+      : workStatusLabel(work.status) + ' · ' + br('edited', { x: clock(work.updated_at) });
   return [first, second];
 }
 
@@ -232,17 +236,24 @@ export function StatsCard(props: { card: BotCardOf<'stats'> }): React.JSX.Elemen
 }
 
 /** Groups: a name, a bar as long as its share, and how many. */
-export function GroupsCard(props: { card: BotCardOf<'groups'> }): React.JSX.Element {
+export function GroupsCard(props: {
+  card: BotCardOf<'groups'>;
+  onRow: (title: string, workIds: readonly string[]) => void;
+}): React.JSX.Element {
   const c = useCardColors();
   const rows = props.card.rows.filter((r) => r.count > 0);
   const max = Math.max(1, ...rows.map((r) => r.count));
   return (
     <Card>
       {rows.map((row, i) => (
-        <View
+        <Pressable
           key={row.name + String(i)}
-          accessible
+          accessibilityRole="button"
           accessibilityLabel={row.name + ' ' + br('groupCount', { n: row.count })}
+          disabled={row.work_ids.length === 0}
+          onPress={() => {
+            props.onRow(row.name, row.work_ids);
+          }}
           style={[
             styles.plain,
             i === rows.length - 1 ? null : { borderBottomColor: c.line, borderBottomWidth: c.hair },
@@ -260,21 +271,29 @@ export function GroupsCard(props: { card: BotCardOf<'groups'> }): React.JSX.Elem
             />
           </View>
           <Text style={[styles.count, { color: c.ink2 }]}>{row.count}</Text>
-        </View>
+          {row.work_ids.length > 0 && <SymbolIcon name="chevron.right" size={13} color={c.ink3} />}
+        </Pressable>
       ))}
     </Card>
   );
 }
 
 /** Projects with when they were last touched. */
-export function DatesCard(props: { card: BotCardOf<'dates'> }): React.JSX.Element {
+export function DatesCard(props: {
+  card: BotCardOf<'dates'>;
+  onRow: (title: string, workIds: readonly string[]) => void;
+}): React.JSX.Element {
   const c = useCardColors();
   return (
     <Card>
       {props.card.rows.map((row, i) => (
-        <View
+        <Pressable
           key={row.id}
-          accessible
+          accessibilityRole="button"
+          disabled={row.work_ids.length === 0}
+          onPress={() => {
+            props.onRow(row.name, row.work_ids);
+          }}
           style={[
             styles.plain,
             i === props.card.rows.length - 1
@@ -286,9 +305,10 @@ export function DatesCard(props: { card: BotCardOf<'dates'> }): React.JSX.Elemen
             {row.name}
           </Text>
           <Text style={[styles.rowNote, { color: c.ink2 }]}>
-            {row.last_at === null ? '' : formatWhen(row.last_at)}
+            {row.last_at === null ? '' : clock(row.last_at)}
           </Text>
-        </View>
+          {row.work_ids.length > 0 && <SymbolIcon name="chevron.right" size={13} color={c.ink3} />}
+        </Pressable>
       ))}
     </Card>
   );
@@ -493,6 +513,7 @@ export function ConfirmCard(props: {
 }): React.JSX.Element {
   const c = useCardColors();
   const expired = props.expired === true;
+  const stack = PixelRatio.getFontScale() > 1.4;
   return (
     <View
       accessibilityLabel={props.head}
@@ -517,25 +538,30 @@ export function ConfirmCard(props: {
           </View>
         ))}
       {!expired && (
-        <View style={styles.askFoot}>
+        <View style={[styles.askFoot, stack && styles.askFootStack]}>
           <Pressable
             accessibilityRole="button"
             onPress={props.onMain}
-            style={[styles.askBtn, styles.askMain, { backgroundColor: c.ink }]}
+            style={[
+              styles.askBtn,
+              styles.askMain,
+              stack && styles.askBtnStack,
+              { backgroundColor: c.ink },
+            ]}
           >
             <Text style={[styles.askBtnText, { color: c.surface }]}>{props.main}</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
             onPress={props.onEdit}
-            style={[styles.askBtn, { backgroundColor: c.fill }]}
+            style={[styles.askBtn, stack && styles.askBtnStack, { backgroundColor: c.fill }]}
           >
             <Text style={[styles.askBtnText, { color: c.ink }]}>{br('edit')}</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
             onPress={props.onSkip}
-            style={[styles.askBtn, { backgroundColor: c.fill }]}
+            style={[styles.askBtn, stack && styles.askBtnStack, { backgroundColor: c.fill }]}
           >
             <Text style={[styles.askBtnText, { color: c.ink }]}>{br('notNow')}</Text>
           </Pressable>
@@ -615,9 +641,13 @@ export function DiffCard(props: {
   work: BotWork;
   summary: string;
   parts: readonly { op: 'same' | 'removed' | 'added'; text: string }[];
+  /** 撤銷 or 重做 while it works, else the work's history. */
+  actions: readonly DidAction[];
+  onAct: (action: DidAction) => void;
   onOpenWork: (work: BotWork) => void;
 }): React.JSX.Element {
   const c = useCardColors();
+  const label = { undo: br('undo'), redo: br('redo'), history: br('openHistory') } as const;
   return (
     <Card>
       <WorkRow work={props.work} show="status" onPress={props.onOpenWork} last />
@@ -625,6 +655,116 @@ export function DiffCard(props: {
         {props.summary}
       </Text>
       <DiffBlock parts={props.parts} />
+      <View style={[styles.cardBtns, { borderTopColor: c.line, borderTopWidth: c.hair }]}>
+        {props.actions.map((action) =>
+          action === 'undo' || action === 'redo' || action === 'history' ? (
+            <PillButton
+              key={action}
+              label={label[action]}
+              onPress={() => {
+                props.onAct(action);
+              }}
+            />
+          ) : null,
+        )}
+        <PillButton
+          label={br('openWork')}
+          onPress={() => {
+            props.onOpenWork(props.work);
+          }}
+        />
+      </View>
+    </Card>
+  );
+}
+
+/** The prototype's quiet gray button of a card. */
+export function PillButton(props: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+}): React.JSX.Element {
+  const c = useCardColors();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: props.disabled === true }}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      style={({ pressed }) => [
+        styles.pill,
+        { backgroundColor: c.fill, opacity: props.disabled === true ? 0.4 : pressed ? 0.7 : 1 },
+      ]}
+    >
+      <Text style={[styles.pillText, { color: c.ink }]}>{props.label}</Text>
+    </Pressable>
+  );
+}
+
+/** One work as a card of its own: picture, title, lines (the platforms card, the edit card). */
+export function WorkCard(props: {
+  work: BotWork;
+  show: 'published' | 'status';
+  onPress: (work: BotWork) => void;
+}): React.JSX.Element {
+  return (
+    <Card>
+      <WorkRow work={props.work} show={props.show} onPress={props.onPress} last />
+    </Card>
+  );
+}
+
+/**
+ * A brief the Mac wrote by its own rules: the works it is about, each with what can be done
+ * from here (標為已發布, then 撤銷).
+ */
+export function BriefCard(props: {
+  works: readonly BotWork[];
+  canMark: boolean;
+  marked: Readonly<Record<string, string>>;
+  busy: string | null;
+  onPress: (work: BotWork) => void;
+  onMark: (work: BotWork) => void;
+  onUnmark: (work: BotWork) => void;
+}): React.JSX.Element {
+  const c = useCardColors();
+  return (
+    <Card>
+      {props.works.map((work, i) => {
+        const done = work.id in props.marked;
+        const shown: BotWork = done
+          ? { ...work, status: 'published', published_at: props.marked[work.id] ?? work.updated_at }
+          : work;
+        return (
+          <View
+            key={work.id}
+            style={
+              i === props.works.length - 1
+                ? null
+                : { borderBottomColor: c.line, borderBottomWidth: c.hair }
+            }
+          >
+            <WorkRow
+              work={shown}
+              show={done ? 'published' : 'status'}
+              onPress={props.onPress}
+              last
+            />
+            {props.canMark && (
+              <View style={styles.briefAct}>
+                <PillButton
+                  label={done ? br('undo') : br('markPublished')}
+                  disabled={props.busy === work.id}
+                  onPress={() => {
+                    if (done) props.onUnmark(work);
+                    else props.onMark(work);
+                  }}
+                />
+              </View>
+            )}
+          </View>
+        );
+      })}
     </Card>
   );
 }
@@ -695,7 +835,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   groupName: { fontSize: 15, lineHeight: 21 },
-  bar: { width: 72, height: 6, borderRadius: 3, overflow: 'hidden' },
+  bar: { flex: 1, height: 6, borderRadius: 3, overflow: 'hidden' },
   barFill: { height: 6, borderRadius: 3 },
   count: { minWidth: 36, textAlign: 'right', fontSize: 15, fontVariant: ['tabular-nums'] },
   sites: { flexShrink: 1, maxWidth: '40%' },
@@ -712,6 +852,16 @@ const styles = StyleSheet.create({
   stat: { flex: 1, gap: 2 },
   statValue: { fontSize: 26, fontWeight: '700', fontVariant: ['tabular-nums'] },
   statLabel: { fontSize: 13 },
+  cardBtns: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, padding: 12, paddingLeft: 16 },
+  pill: {
+    minHeight: 40,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pillText: { fontSize: 15, fontWeight: '600' },
+  briefAct: { flexDirection: 'row', paddingHorizontal: 16, paddingBottom: 12 },
   did: { flexDirection: 'row', gap: 12, padding: 12, paddingLeft: 16 },
   didText: { flex: 1, gap: 2 },
   didName: { fontSize: 16, fontWeight: '500' },
@@ -726,6 +876,9 @@ const styles = StyleSheet.create({
   askLabel: { minWidth: 36, fontSize: 15 },
   askValue: { flex: 1, fontSize: 15, lineHeight: 21 },
   askFoot: { flexDirection: 'row', alignItems: 'stretch', gap: 8, marginTop: 8 },
+  // Large accessibility text cannot fit three buttons in a row: stack them full width.
+  askFootStack: { flexDirection: 'column' },
+  askBtnStack: { flex: 0, flexGrow: 0, paddingVertical: 10 },
   askBtn: {
     flex: 1,
     minHeight: 48,

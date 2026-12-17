@@ -1,6 +1,6 @@
 import type { BotCard, BotChange, BotTask, BotWork } from '@qiu-creator/contracts';
 import React, { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { t } from '../i18n';
 import { br } from '../i18n/botReply';
 import { splitFrontMatter } from '../lib/markdown';
@@ -8,6 +8,7 @@ import {
   cardsOf,
   confirmationPhase,
   didState,
+  editActions,
   panelFromCard,
   panelFromViews,
   stepActions,
@@ -16,6 +17,7 @@ import {
 import { useSession } from '../state/session';
 import { useCardColors } from './BotCards';
 import {
+  BriefCard,
   ChoicesCard,
   ConfirmCard,
   DatesCard,
@@ -25,12 +27,14 @@ import {
   ListCard,
   SourcesCard,
   StatsCard,
+  WorkCard,
   WorksCard,
 } from './BotCards';
 import { PlatformSheet, type PanelState } from './PlatformSheet';
 import { SymbolIcon } from './SymbolIcon';
 import { WorkChangeSheet } from './WorkChangeSheet';
 import { WorkHistorySheet } from './WorkHistorySheet';
+import { WorksListSheet } from './WorksListSheet';
 
 export interface BotCardHandlers {
   /** Open a work itself. */
@@ -47,6 +51,7 @@ export interface BotCardHandlers {
 type Sheet =
   | { kind: 'panel'; work: BotWork }
   | { kind: 'change'; work: BotWork; change: BotChange }
+  | { kind: 'list'; title: string; workIds: readonly string[] }
   | { kind: 'history'; workId: string };
 
 /**
@@ -64,6 +69,41 @@ export function BotReplyCards(props: {
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [panel, setPanel] = useState<PanelState>({ kind: 'loading' });
   const [picked, setPicked] = useState<string | null>(null);
+  // Works marked published from a brief here, with when; and the one being written now.
+  const [marked, setMarked] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const setStatus = useCallback(
+    async (work: BotWork, status: BotWork['status']): Promise<boolean> => {
+      setBusy(work.id);
+      try {
+        const detail = await client.works.get(work.id);
+        await client.works.patch(work.id, { base_revision: detail.current_revision_id, status });
+        return true;
+      } catch {
+        Alert.alert(br('confirmFailed'));
+        return false;
+      } finally {
+        setBusy(null);
+      }
+    },
+    [client],
+  );
+  const mark = useCallback(
+    async (work: BotWork) => {
+      if (await setStatus(work, 'published')) {
+        setMarked((m) => ({ ...m, [work.id]: new Date().toISOString() }));
+      }
+    },
+    [setStatus],
+  );
+  const unmark = useCallback(
+    async (work: BotWork) => {
+      if (await setStatus(work, work.status)) {
+        setMarked((m) => Object.fromEntries(Object.entries(m).filter(([id]) => id !== work.id)));
+      }
+    },
+    [setStatus],
+  );
   const load = useCallback(
     async (work: BotWork) => {
       const own = cards.find((c) => c.kind === 'platforms' && c.work.id === work.id);
@@ -119,6 +159,13 @@ export function BotReplyCards(props: {
           onHistory={(workId) => {
             setSheet({ kind: 'history', workId });
           }}
+          onList={(title, workIds) => {
+            setSheet({ kind: 'list', title, workIds });
+          }}
+          marked={marked}
+          busy={busy}
+          onMark={(work) => void mark(work)}
+          onUnmark={(work) => void unmark(work)}
         />
       ))}
       {sheet?.kind === 'panel' && (
@@ -150,6 +197,17 @@ export function BotReplyCards(props: {
             onClose={close}
           />
         )}
+      {sheet?.kind === 'list' && (
+        <WorksListSheet
+          title={sheet.title}
+          workIds={sheet.workIds}
+          onPick={(work) => {
+            setSheet(null);
+            openPanel(work);
+          }}
+          onClose={close}
+        />
+      )}
       {sheet?.kind === 'history' && <WorkHistorySheet workId={sheet.workId} onClose={close} />}
     </View>
   );
@@ -164,6 +222,11 @@ function CardView(props: {
   onWork: (work: BotWork) => void;
   onChange: (work: BotWork, change: BotChange) => void;
   onHistory: (workId: string) => void;
+  onList: (title: string, workIds: readonly string[]) => void;
+  marked: Readonly<Record<string, string>>;
+  busy: string | null;
+  onMark: (work: BotWork) => void;
+  onUnmark: (work: BotWork) => void;
 }): React.JSX.Element | null {
   const { card, handlers } = props;
   switch (card.kind) {
@@ -183,13 +246,13 @@ function CardView(props: {
         />
       );
     case 'platforms':
-      return <WorksCard works={[card.work]} total={1} show="status" onPress={props.onWork} />;
+      return <WorkCard work={card.work} show="status" onPress={props.onWork} />;
     case 'stats':
       return <StatsCard card={card} />;
     case 'groups':
-      return <GroupsCard card={card} />;
+      return <GroupsCard card={card} onRow={props.onList} />;
     case 'dates':
-      return <DatesCard card={card} />;
+      return <DatesCard card={card} onRow={props.onList} />;
     case 'assets':
       return <ListCard icon="photo" rows={card.items.map((a) => ({ key: a.id, title: a.name }))} />;
     case 'reminders':
@@ -207,11 +270,14 @@ function CardView(props: {
       return <SourcesCard card={card} />;
     case 'brief':
       return (
-        <WorksCard
+        <BriefCard
           works={card.works}
-          total={card.works.length}
-          show="status"
+          canMark={card.action === 'mark_published'}
+          marked={props.marked}
+          busy={props.busy}
           onPress={props.onWork}
+          onMark={props.onMark}
+          onUnmark={props.onUnmark}
         />
       );
     case 'edit':
@@ -220,10 +286,19 @@ function CardView(props: {
           work={card.work}
           summary={
             br('charsChanged', { a: card.chars_before, b: card.chars_after }) +
-            (card.truncated ? ' · ' + br('moreCut') : '')
+            (card.truncated ? ' · ' + br('moreCut') : '') +
+            (card.change.state === 'undone' ? ' · ' + br('undone') : '')
           }
           parts={card.diff}
-          onOpenWork={props.onWork}
+          actions={editActions(card.change)}
+          onAct={(action) => {
+            if (action === 'undo' || action === 'redo')
+              handlers.onUndo(card.change, action === 'redo');
+            else if (action === 'history') props.onHistory(card.work.id);
+          }}
+          onOpenWork={(work) => {
+            handlers.onOpenWork(work.id);
+          }}
         />
       );
     case 'done':

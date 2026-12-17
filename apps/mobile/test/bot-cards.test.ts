@@ -4,6 +4,7 @@ import {
   cardsOf,
   confirmationPhase,
   didState,
+  editActions,
   stepActions,
   usesLegacyBlocks,
   panelCopies,
@@ -148,4 +149,11 @@ void test('only a reply without cards draws the old blocks', () => {
   assert.equal(usesLegacyBlocks({ cards: [] }), false);
   assert.deepEqual(cardsOf({}), []);
   assert.deepEqual(cardsOf({ cards: [1, 2] }), [1, 2]);
+});
+
+void test('an edit card offers undo, then redo, or the history once it cannot be undone', () => {
+  const edit = { from_revision: 'a', to_revision: 'b' };
+  assert.deepEqual(editActions(step(edit)), ['undo']);
+  assert.deepEqual(editActions(step({ ...edit, state: 'undone' })), ['redo']);
+  assert.deepEqual(editActions(step({ ...edit, can_undo: false })), ['history']);
 });

@@ -370,8 +370,11 @@ function TaskReply({
   const waiting =
     pending && !confirming && task.reply === '' && ['running', 'queued'].includes(task.status);
   // Only a reply that was waited for appears word by word; history is simply there.
+  // Cards come after the words: the prototype lets the text finish, then the cards settle in.
+  const [typed, setTyped] = useState(false);
   const sawWaiting = useRef(false);
   if (waiting) sawWaiting.current = true;
+  const cardsReady = typed || task.reply === '' || !sawWaiting.current;
   const hasAiBubble =
     showStatus ||
     failedSteps.length > 0 ||
@@ -673,6 +676,7 @@ function TaskReply({
                         color={chat.assistantText}
                         size={CHAT_METRICS.bodySize}
                         settled={!sawWaiting.current}
+                        onCompleteChange={setTyped}
                       />
                     </View>
                   )}
@@ -685,7 +689,7 @@ function TaskReply({
               )}
             </CleanupBubble>
           )}
-          {!usesLegacyBlocks(task) && (
+          {!usesLegacyBlocks(task) && cardsReady && (
             <BotReplyCards
               task={task}
               handlers={{
@@ -723,38 +727,41 @@ function TaskReply({
           )}
           <Sources uses={task.memory_used} />
           {task.status === 'succeeded' &&
+            cardsReady &&
             onSend !== undefined &&
             (task.next?.length ?? 0) > 0 &&
             bot.snapshot().tasks.at(-1)?.id === task.id && (
               <NextChips items={task.next ?? []} onPick={onSend} />
             )}
 
-          {workId && !task.results?.some((work) => work.id === workId) && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('bot.openWork') + ' · ' + title}
-              onPress={() => {
-                onOpen(workId);
-              }}
-              style={({ pressed }) => [
-                styles.work,
-                {
-                  borderColor: colors.border,
-                  backgroundColor: aiBubbleBg,
-                  opacity: pressed ? 0.76 : 1,
-                },
-              ]}
-            >
-              <SymbolIcon name="doc.text" size={19} color={colors.ink} />
-              <View style={styles.workName}>
-                <Text numberOfLines={1} style={[styles.workTitle, { color: colors.ink }]}>
-                  {title}
-                </Text>
-                <Text style={[styles.meta, muted]}>{t('bot.openWork')}</Text>
-              </View>
-              <SymbolIcon name="chevron.right" size={13} color={colors.ink2} />
-            </Pressable>
-          )}
+          {usesLegacyBlocks(task) &&
+            workId &&
+            !task.results?.some((work) => work.id === workId) && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('bot.openWork') + ' · ' + title}
+                onPress={() => {
+                  onOpen(workId);
+                }}
+                style={({ pressed }) => [
+                  styles.work,
+                  {
+                    borderColor: colors.border,
+                    backgroundColor: aiBubbleBg,
+                    opacity: pressed ? 0.76 : 1,
+                  },
+                ]}
+              >
+                <SymbolIcon name="doc.text" size={19} color={colors.ink} />
+                <View style={styles.workName}>
+                  <Text numberOfLines={1} style={[styles.workTitle, { color: colors.ink }]}>
+                    {title}
+                  </Text>
+                  <Text style={[styles.meta, muted]}>{t('bot.openWork')}</Text>
+                </View>
+                <SymbolIcon name="chevron.right" size={13} color={colors.ink2} />
+              </Pressable>
+            )}
 
           {expanded && (
             <View

@@ -29,6 +29,8 @@ export interface CopyButtonProps {
   quiet?: boolean;
   /** With `wide`: the main dark button (ink on the page colour) instead of the accent fill. */
   dark?: boolean;
+  /** With `wide`: the 50pt pill of a sheet's footer, same height as its other button. */
+  tall?: boolean;
 }
 
 /**
@@ -92,6 +94,7 @@ export function CopyButton(props: CopyButtonProps): React.JSX.Element {
       style={({ pressed }) => [
         styles.btn,
         filled ? styles.wide : styles.small,
+        filled && props.tall === true && styles.tall,
         props.quiet === true && styles.quiet,
         {
           backgroundColor: dark
@@ -104,7 +107,9 @@ export function CopyButton(props: CopyButtonProps): React.JSX.Element {
       ]}
     >
       <SymbolIcon name={copied ? 'checkmark' : 'doc.on.doc'} size={14} color={tint} />
-      <Text style={[styles.text, { color: tint }]}>{copied ? af('copyDone') : props.label}</Text>
+      <Text style={[styles.text, props.tall === true && styles.textTall, { color: tint }]}>
+        {copied ? af('copyDone') : props.label}
+      </Text>
     </Pressable>
   );
 }
@@ -176,6 +181,8 @@ const styles = StyleSheet.create({
   // 36pt to look at; the hit slop makes the touch area 44pt
   small: { minHeight: 36, borderRadius: 18 },
   quiet: { alignSelf: 'flex-end' },
+  tall: { minHeight: 50, borderRadius: 25, marginTop: 0 },
+  textTall: { fontSize: 17 },
   text: { fontSize: 14, fontWeight: '600' },
   card: { borderRadius: 18, padding: 16, gap: 4 },
   cardTitle: { fontSize: 13, fontWeight: '600', marginBottom: 4 },

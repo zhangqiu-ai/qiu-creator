@@ -15,6 +15,8 @@ export function TypewriterText(props: {
   /** Show everything now (a reply that was already there, a stopped one). */
   settled?: boolean;
   onDone?: () => void;
+  /** Called when the text becomes fully shown or stops being (more words arrived). */
+  onCompleteChange?: (complete: boolean) => void;
 }): React.JSX.Element {
   const reducedMotion = useReducedMotion();
   const words = useMemo(() => typewriterWords(props.text), [props.text]);
@@ -24,6 +26,8 @@ export function TypewriterText(props: {
   shownRef.current = shown;
   const done = useRef(props.onDone);
   done.current = props.onDone;
+  const changed = useRef(props.onCompleteChange);
+  changed.current = props.onCompleteChange;
   useEffect(() => {
     if (instant) {
       setShown(words.length);
@@ -45,6 +49,9 @@ export function TypewriterText(props: {
   useEffect(() => {
     if (complete && words.length > 0) done.current?.();
   }, [complete, words.length]);
+  useEffect(() => {
+    changed.current?.(complete);
+  }, [complete]);
   const text = complete ? props.text : revealed(words, shown);
   return (
     <ChatMarkdownText

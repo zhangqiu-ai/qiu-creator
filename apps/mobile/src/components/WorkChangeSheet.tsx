@@ -55,59 +55,65 @@ export function WorkChangeSheet(props: {
   }, [load]);
   return (
     <Modal visible transparent animationType="slide" onRequestClose={props.onClose}>
-      <Pressable accessibilityLabel={br('done')} onPress={props.onClose} style={styles.backdrop} />
-      <View style={[styles.sheet, { backgroundColor: c.surface }]}>
-        <View style={styles.header}>
-          <View style={styles.side} />
-          <Text style={[styles.title, { color: c.ink }]} numberOfLines={1}>
-            {props.workTitle}
-          </Text>
-          <View style={[styles.side, { alignItems: 'flex-end' }]}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={br('done')}
-              hitSlop={8}
-              onPress={props.onClose}
-              style={styles.doneHit}
-            >
-              <Text style={[styles.done, { color: c.accent }]}>{br('done')}</Text>
-            </Pressable>
-          </View>
-        </View>
-        {state.kind === 'loading' && (
-          <View style={styles.hold}>
-            <ActivityIndicator color={c.ink2} />
-          </View>
-        )}
-        {state.kind === 'error' && (
-          <View style={styles.hold}>
-            <Text style={[styles.note, { color: c.ink2 }]}>{br('panelFailed')}</Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => void load()}
-              style={[styles.btn, { backgroundColor: c.fill }]}
-            >
-              <Text style={[styles.btnText, { color: c.ink }]}>{br('retry')}</Text>
-            </Pressable>
-          </View>
-        )}
-        {state.kind === 'ready' && (
-          <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
-            <Text style={[styles.note, { color: c.ink2, paddingHorizontal: 20 }]}>
-              {br('charsChanged', { a: state.before, b: state.after })}
-              {state.truncated ? ' · ' + br('moreCut') : ''}
+      <View style={styles.root}>
+        <Pressable
+          accessibilityLabel={br('done')}
+          onPress={props.onClose}
+          style={styles.backdrop}
+        />
+        <View style={[styles.sheet, { backgroundColor: c.surface }]}>
+          <View style={styles.header}>
+            <View style={styles.side} />
+            <Text style={[styles.title, { color: c.ink }]} numberOfLines={1}>
+              {props.workTitle}
             </Text>
-            <DiffBlock parts={state.parts} />
-          </ScrollView>
-        )}
-        <View style={styles.footer}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={props.onOpenWork}
-            style={[styles.btn, styles.fullBtn, { backgroundColor: c.fill }]}
-          >
-            <Text style={[styles.btnText, { color: c.ink }]}>{br('openWork')}</Text>
-          </Pressable>
+            <View style={[styles.side, { alignItems: 'flex-end' }]}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={br('done')}
+                hitSlop={8}
+                onPress={props.onClose}
+                style={styles.doneHit}
+              >
+                <Text style={[styles.done, { color: c.accent }]}>{br('done')}</Text>
+              </Pressable>
+            </View>
+          </View>
+          {state.kind === 'loading' && (
+            <View style={styles.hold}>
+              <ActivityIndicator color={c.ink2} />
+            </View>
+          )}
+          {state.kind === 'error' && (
+            <View style={styles.hold}>
+              <Text style={[styles.note, { color: c.ink2 }]}>{br('panelFailed')}</Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void load()}
+                style={[styles.btn, { backgroundColor: c.fill }]}
+              >
+                <Text style={[styles.btnText, { color: c.ink }]}>{br('retry')}</Text>
+              </Pressable>
+            </View>
+          )}
+          {state.kind === 'ready' && (
+            <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
+              <Text style={[styles.note, { color: c.ink2, paddingHorizontal: 20 }]}>
+                {br('charsChanged', { a: state.before, b: state.after })}
+                {state.truncated ? ' · ' + br('moreCut') : ''}
+              </Text>
+              <DiffBlock parts={state.parts} />
+            </ScrollView>
+          )}
+          <View style={styles.footer}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={props.onOpenWork}
+              style={[styles.btn, styles.fullBtn, { backgroundColor: c.fill }]}
+            >
+              <Text style={[styles.btnText, { color: c.ink }]}>{br('openWork')}</Text>
+            </Pressable>
+          </View>
         </View>
       </View>
     </Modal>
@@ -115,7 +121,9 @@ export function WorkChangeSheet(props: {
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.38)' },
+  // The dim sits behind the whole screen, the sheet's rounded corners included.
+  root: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.38)' },
+  backdrop: StyleSheet.absoluteFill,
   sheet: {
     maxHeight: '88%',
     borderTopLeftRadius: 24,

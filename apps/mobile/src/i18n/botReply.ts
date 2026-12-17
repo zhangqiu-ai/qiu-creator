@@ -39,7 +39,7 @@ const messages = {
   mute: ['不再提這類', '不再提这类', 'Stop these'],
   markPublished: ['標為已發布', '标为已发布', 'Mark published'],
   edited: ['{x} 更新', '{x} 更新', 'Edited {x}'],
-  publishedAt: ['{x} 標為已發布', '{x} 标为已发布', 'Marked published {x}'],
+  publishedAt: ['標為已發布 {x}', '标为已发布 {x}', 'Marked published {x}'],
   charsChanged: ['{a} 字改成 {b} 字', '{a} 字改成 {b} 字', '{a} to {b} characters'],
   moreCut: ['只顯示一部分', '只显示一部分', 'Showing part'],
   untitledWork: ['未命名', '未命名', 'Untitled'],

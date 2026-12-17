@@ -59,129 +59,136 @@ export function PlatformSheet(props: {
   ] as const;
   return (
     <Modal visible transparent animationType="slide" onRequestClose={props.onClose}>
-      <Pressable accessibilityLabel={br('done')} onPress={props.onClose} style={styles.backdrop} />
-      <View style={[styles.sheet, { backgroundColor: c.surface }]}>
-        <View style={styles.header}>
-          <View style={styles.side} />
-          <Text style={[styles.title, { color: c.ink }]} numberOfLines={1}>
-            {props.workTitle}
-          </Text>
-          <View style={[styles.side, { alignItems: 'flex-end' }]}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={br('done')}
-              hitSlop={8}
-              onPress={props.onClose}
-              style={({ pressed }) => ({
-                opacity: pressed ? 0.55 : 1,
-                minHeight: 44,
-                justifyContent: 'center',
-              })}
-            >
-              <Text style={[styles.done, { color: c.accent }]}>{br('done')}</Text>
-            </Pressable>
-          </View>
-        </View>
-        {props.state.kind === 'loading' && (
-          <View style={styles.hold} accessibilityRole="progressbar">
-            <ActivityIndicator color={c.ink2} />
-          </View>
-        )}
-        {props.state.kind === 'error' && (
-          <View style={styles.hold}>
-            <Text style={[styles.status, { color: c.ink2 }]}>{br('panelFailed')}</Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={props.onRetry}
-              style={[styles.holdBtn, { backgroundColor: c.fill }]}
-            >
-              <Text style={[styles.footerText, { color: c.ink }]}>{br('retry')}</Text>
-            </Pressable>
-          </View>
-        )}
-        {props.state.kind === 'ready' && (
-          <ScrollView
-            style={styles.scroll}
-            contentContainerStyle={styles.body}
-            showsVerticalScrollIndicator={false}
-          >
-            <View style={styles.chips} accessibilityRole="tablist">
-              {list.map((p) => {
-                const on = p.platform === current?.platform;
-                return (
-                  <Pressable
-                    key={p.platform}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: on }}
-                    onPress={() => {
-                      hapticSelection();
-                      setPicked(p.platform);
-                    }}
-                    style={[styles.chip, { backgroundColor: on ? c.ink : c.fill }]}
-                  >
-                    <PlatformMark platform={p.platform} size={20} />
-                    <Text style={[styles.chipText, { color: on ? c.surface : c.ink }]}>
-                      {platformLabel(p.platform)}
-                    </Text>
-                    {p.missing.length > 0 && (
-                      <View style={[styles.dot, { backgroundColor: c.warn }]} />
-                    )}
-                  </Pressable>
-                );
-              })}
+      <View style={styles.root}>
+        <Pressable
+          accessibilityLabel={br('done')}
+          onPress={props.onClose}
+          style={styles.backdrop}
+        />
+        <View style={[styles.sheet, { backgroundColor: c.surface }]}>
+          <View style={styles.header}>
+            <View style={styles.side} />
+            <Text style={[styles.title, { color: c.ink }]} numberOfLines={1}>
+              {props.workTitle}
+            </Text>
+            <View style={[styles.side, { alignItems: 'flex-end' }]}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={br('done')}
+                hitSlop={8}
+                onPress={props.onClose}
+                style={({ pressed }) => ({
+                  opacity: pressed ? 0.55 : 1,
+                  minHeight: 44,
+                  justifyContent: 'center',
+                })}
+              >
+                <Text style={[styles.done, { color: c.accent }]}>{br('done')}</Text>
+              </Pressable>
             </View>
-            {current !== undefined && (
-              <Text
-                style={[styles.status, { color: current.missing.length === 0 ? c.ink2 : c.warn }]}
-              >
-                {current.missing.length === 0 ? br('allSet') : missingText(current.missing)}
-              </Text>
-            )}
-            {fields.map((field) => (
-              <View
-                key={field.key}
-                style={[styles.field, { borderTopColor: c.line, borderTopWidth: c.hair }]}
-              >
-                <View style={styles.fieldHead}>
-                  <Text style={[styles.fieldLabel, { color: c.ink2 }]}>{field.label}</Text>
-                  <CopyButton
-                    text={copies?.[field.key] ?? ''}
-                    label={br('copy')}
-                    accessibilityLabel={br('copyField', { field: field.label })}
-                  />
-                </View>
-                <Text
-                  selectable
-                  style={[styles.value, { color: field.value === '' ? c.ink3 : c.ink }]}
-                >
-                  {field.value === '' ? br('panelEmpty') : field.value}
-                </Text>
-              </View>
-            ))}
-          </ScrollView>
-        )}
-        <View style={styles.footer}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={props.onOpenWork}
-            style={({ pressed }) => [
-              styles.footerBtn,
-              { backgroundColor: c.fill, opacity: pressed ? 0.7 : 1 },
-            ]}
-          >
-            <Text style={[styles.footerText, { color: c.ink }]}>{br('openWork')}</Text>
-          </Pressable>
-          {props.state.kind === 'ready' && (
-            <View style={styles.footerBtnWide}>
-              <CopyButton
-                wide
-                dark
-                text={copies?.all ?? ''}
-                label={br('copyAll')}
-                accessibilityLabel={br('copyAll')}
-              />
+          </View>
+          {props.state.kind === 'loading' && (
+            <View style={styles.hold} accessibilityRole="progressbar">
+              <ActivityIndicator color={c.ink2} />
             </View>
           )}
+          {props.state.kind === 'error' && (
+            <View style={styles.hold}>
+              <Text style={[styles.status, { color: c.ink2 }]}>{br('panelFailed')}</Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={props.onRetry}
+                style={[styles.holdBtn, { backgroundColor: c.fill }]}
+              >
+                <Text style={[styles.footerText, { color: c.ink }]}>{br('retry')}</Text>
+              </Pressable>
+            </View>
+          )}
+          {props.state.kind === 'ready' && (
+            <ScrollView
+              style={styles.scroll}
+              contentContainerStyle={styles.body}
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={styles.chips} accessibilityRole="tablist">
+                {list.map((p) => {
+                  const on = p.platform === current?.platform;
+                  return (
+                    <Pressable
+                      key={p.platform}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: on }}
+                      onPress={() => {
+                        hapticSelection();
+                        setPicked(p.platform);
+                      }}
+                      style={[styles.chip, { backgroundColor: on ? c.ink : c.fill }]}
+                    >
+                      <PlatformMark platform={p.platform} size={20} />
+                      <Text style={[styles.chipText, { color: on ? c.surface : c.ink }]}>
+                        {platformLabel(p.platform)}
+                      </Text>
+                      {p.missing.length > 0 && (
+                        <View style={[styles.dot, { backgroundColor: c.warn }]} />
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {current !== undefined && (
+                <Text
+                  style={[styles.status, { color: current.missing.length === 0 ? c.ink2 : c.warn }]}
+                >
+                  {current.missing.length === 0 ? br('allSet') : missingText(current.missing)}
+                </Text>
+              )}
+              {fields.map((field) => (
+                <View
+                  key={field.key}
+                  style={[styles.field, { borderTopColor: c.line, borderTopWidth: c.hair }]}
+                >
+                  <View style={styles.fieldHead}>
+                    <Text style={[styles.fieldLabel, { color: c.ink2 }]}>{field.label}</Text>
+                    <CopyButton
+                      text={copies?.[field.key] ?? ''}
+                      label={br('copy')}
+                      accessibilityLabel={br('copyField', { field: field.label })}
+                    />
+                  </View>
+                  <Text
+                    selectable
+                    style={[styles.value, { color: field.value === '' ? c.ink3 : c.ink }]}
+                  >
+                    {field.value === '' ? br('panelEmpty') : field.value}
+                  </Text>
+                </View>
+              ))}
+            </ScrollView>
+          )}
+          <View style={styles.footer}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={props.onOpenWork}
+              style={({ pressed }) => [
+                styles.footerBtn,
+                { backgroundColor: c.fill, opacity: pressed ? 0.7 : 1 },
+              ]}
+            >
+              <Text style={[styles.footerText, { color: c.ink }]}>{br('openWork')}</Text>
+            </Pressable>
+            {props.state.kind === 'ready' && (
+              <View style={styles.footerBtnWide}>
+                <CopyButton
+                  wide
+                  dark
+                  tall
+                  text={copies?.all ?? ''}
+                  label={br('copyAll')}
+                  accessibilityLabel={br('copyAll')}
+                />
+              </View>
+            )}
+          </View>
         </View>
       </View>
     </Modal>
@@ -189,7 +196,9 @@ export function PlatformSheet(props: {
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.38)' },
+  // The dim sits behind the whole screen, the sheet's rounded corners included.
+  root: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.38)' },
+  backdrop: StyleSheet.absoluteFill,
   sheet: {
     maxHeight: '88%',
     borderTopLeftRadius: 24,

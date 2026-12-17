@@ -49,6 +49,30 @@ async function seed() {
     if (made) realIds.set(work.id, made.id);
   }
 }
+/** Edits the real work once so a change's two revisions exist for 看改动 to compare. */
+async function fillRevisions(reply) {
+  for (const card of reply.cards ?? []) {
+    const changes = [...(card.steps ?? []), ...(card.change ? [card.change] : [])];
+    const work = card.work;
+    if (!work) continue;
+    for (const change of changes) {
+      if (change.from_revision === null || change.to_revision === null) continue;
+      const before = await upstream('GET', `/api/v1/works/${work.id}`);
+      if (!before) continue;
+      const patch =
+        before.type === 'article'
+          ? { markdown: `${before.markdown}\n\n后补的一段。` }
+          : { description: `${before.description ?? ''}后补的一句。` };
+      const after = await upstream('PATCH', `/api/v1/works/${work.id}`, {
+        base_revision: before.current_revision_id,
+        ...patch,
+      });
+      if (!after) continue;
+      change.from_revision = before.current_revision_id;
+      change.to_revision = after.current_revision_id;
+    }
+  }
+}
 const mapIds = (value) => {
   let text = JSON.stringify(value);
   for (const [fixture, real] of realIds) text = text.split(fixture).join(real);
@@ -84,10 +108,13 @@ const PICK = [
   [/有哪些提醒|reminders/i, 'reminders'],
   [/记得|memory/i, 'memories'],
   [/来源|sources/i, 'sources'],
+  [/后来又改|later/i, 'editLater'],
   [/改短|shorten/i, 'edit'],
   [/做了|done/i, 'done'],
   [/最近发|latest/i, 'oneWork'],
   [/失败|fail/i, 'failed'],
+  [/简报|brief/i, 'brief'],
+  [/没见过|unknown/i, 'unknownCard'],
 ];
 const pick = (text) => PICK.find(([re]) => re.test(text))?.[1] ?? 'works';
 
@@ -99,6 +126,7 @@ function chars(text) {
 function play(task, key, { fail, slow, long }) {
   const reply = botReplies[key];
   const final = mapIds(clone(reply));
+  void fillRevisions(final);
   const base = { task_id: task.id, attempt: task.attempt };
   const text = long
     ? '今天发布了两件，都是视频。第一件是下午两点发的泡菜开坛，第二件是早上发的番茄记录。' +
@@ -271,9 +299,11 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, view(task));
     }
     if (m[2] === 'undo') {
-      for (const card of task.cards ?? [])
-        for (const step of card.steps ?? [])
+      for (const card of task.cards ?? []) {
+        const changes = [...(card.steps ?? []), ...(card.change ? [card.change] : [])];
+        for (const step of changes)
           if (step.id === body.change_id) step.state = body.redo ? 'done' : 'undone';
+      }
       task.updated_at = now();
       return json(res, 200, view(task));
     }
