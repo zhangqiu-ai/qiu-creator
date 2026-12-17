@@ -228,14 +228,14 @@ void describe('mobile i18n runtime, storage persistence, and dynamic helper labe
   await it('dynamically localizes getter-backed domain labels, cover helpers, and API errors', async () => {
     await i18n.setLanguagePreference('zh-Hant');
     assert.equal(fmt.WORK_STATUS_LABELS.drafting, '創作中');
-    assert.equal(fmt.WORK_TYPE_LABELS.video, '視頻腳本');
+    assert.equal(fmt.WORK_TYPE_LABELS.video, '視頻');
     assert.equal(fmt.PLATFORM_LABELS.wechat_mp, '公眾號');
     assert.equal(fmt.PLATFORM_FULL_LABELS.wechat_mp, '微信公眾號');
     assert.equal(cover.STUDIO_ASPECT_RATIO_PRESETS[0]?.label, '公眾號封面');
 
     await i18n.setLanguagePreference('zh-Hans');
     assert.equal(fmt.WORK_STATUS_LABELS.drafting, '创作中');
-    assert.equal(fmt.WORK_TYPE_LABELS.video, '视频脚本');
+    assert.equal(fmt.WORK_TYPE_LABELS.video, '视频');
     assert.equal(fmt.PLATFORM_LABELS.wechat_mp, '公众号');
     assert.equal(cover.coverAspectRatioLabel('2.35:1'), '2.35:1 公众号封面');
     assert.deepEqual(
@@ -246,7 +246,7 @@ void describe('mobile i18n runtime, storage persistence, and dynamic helper labe
     await i18n.setLanguagePreference('en');
     assert.equal(fmt.WORK_STATUS_LABELS.drafting, 'Drafting');
     assert.equal(fmt.WORK_TYPE_LABELS.article, 'Article');
-    assert.equal(fmt.WORK_TYPE_LABELS.video, 'Video Script');
+    assert.equal(fmt.WORK_TYPE_LABELS.video, 'Video');
     assert.equal(fmt.PLATFORM_LABELS.wechat_mp, 'WeChat MP');
     assert.equal(fmt.PLATFORM_FULL_LABELS.wechat_channels, 'WeChat Channels');
     assert.equal(cover.coverAspectRatioLabel('2.35:1'), '2.35:1 WeChat Cover');
