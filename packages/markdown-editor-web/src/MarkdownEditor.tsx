@@ -540,6 +540,14 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         ref={container}
         className={['qc-md-editor', props.className].filter(Boolean).join(' ')}
         data-mode={mode}
+        onKeyDownCapture={(e) => {
+          // CodeMirror changes the code on ⌘/ (comment) and ⇧⌘K (delete line), which the app uses
+          // for other things. It skips a key that is already handled.
+          const ours = e.metaKey && !e.altKey && !e.ctrlKey;
+          if (!ours || !(e.target instanceof Element) || e.target.closest('.cm-editor') === null)
+            return;
+          if (e.code === 'Slash' || (e.shiftKey && e.code === 'KeyK')) e.preventDefault();
+        }}
         onBlurCapture={() => {
           // Focus is leaving (e.g. to the asset drawer): the selection is still here, keep it.
           const r = selectionRange();

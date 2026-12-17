@@ -274,6 +274,9 @@ export function EditorToolbarV2({
                 <SelectItemIndicator className="v2-edtb__check">
                   <Icon name="check" size={14} />
                 </SelectItemIndicator>
+                {b !== 'quote' && (
+                  <kbd aria-hidden="true">⌃⌥{b === 'paragraph' ? '0' : b.slice(1)}</kbd>
+                )}
               </SelectItem>
             ))}
           </SelectContent>

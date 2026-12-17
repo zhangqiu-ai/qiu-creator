@@ -471,6 +471,15 @@
 :root[data-shell='v2'] .yj-qa button:disabled {
   opacity: 0.45;
 }
+:root[data-shell='v2'] .yj-qa__scope {
+  align-self: center;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
 :root[data-shell='v2'] .yj-box {
   display: flex;
   flex-direction: column;
@@ -513,6 +522,13 @@
   height: 20px;
   min-height: 0;
   color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .yj-lock b {
+  color: var(--ui-text-primary);
+  font-weight: 600;
+}
+:root[data-shell='v2'] .yj-lock__x {
+  flex: none;
 }
 :root[data-shell='v2'] .yj-u__quote {
   display: flex;

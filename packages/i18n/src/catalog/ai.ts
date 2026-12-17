@@ -209,7 +209,6 @@ export const ai = defineMessages({
     noChanges: '這次沒有產生修改',
     cannotApply: '無法採用：{reason}',
     applyBlocked: '這個視窗有未儲存或衝突的修改，處理後再採用',
-    undoneStale: '原稿已變更，請重新生成',
     undoConflict: '作品已在別處修改，未復原',
 
     // AI 工作台: setup
@@ -527,7 +526,6 @@ export const ai = defineMessages({
     noChanges: '这次没有产生修改',
     cannotApply: '无法采用：{reason}',
     applyBlocked: '这个窗口有未保存或冲突的修改，处理后再采用',
-    undoneStale: '原稿已变更，请重新生成',
     undoConflict: '作品已在别处修改，未撤销',
 
     page: 'AI 工作台',
@@ -852,7 +850,6 @@ export const ai = defineMessages({
     noChanges: 'Nothing changed this time',
     cannotApply: 'Can’t apply: {reason}',
     applyBlocked: 'This window has unsaved or conflicting edits. Settle them, then apply.',
-    undoneStale: 'The draft changed. Generate again.',
     undoConflict: 'The post changed elsewhere, so nothing was undone',
 
     page: 'AI Studio',

@@ -12,6 +12,7 @@ import type {
   PublishField,
 } from '@qiu-creator/contracts';
 import { PLATFORM_LIMITS } from '@qiu-creator/contracts';
+import { blockNumbers } from '@qiu-creator/markdown-editor-web';
 import { PlatformIcon } from '@qiu-creator/platform-icons';
 import {
   Menu,
@@ -54,6 +55,7 @@ import { currentModel, useAiLibrary } from './ai-library.js';
 import { CHAR_DIFF_MAX, charDiff, graphemes } from './char-diff.js';
 import { ChatMemory, Sources } from './memory/ChatMemory.js';
 import type { ConversationSession, FilledField } from './conversation-session.js';
+import { countWords } from './format.js';
 import { FullTextResults } from './FullTextResults.js';
 import { Icon, type IconName } from './Icon.js';
 import { t } from './i18n.js';
@@ -61,6 +63,7 @@ import { ReplyMarkdown } from './ReplyMarkdown.js';
 import { currentMotionMode } from './motion-mode.js';
 import { checkDetail, checkItemName, CHECK_LEVEL_ICON } from './publish/PublishCheck.js';
 import { fieldName, platformName } from './publish/PublishData.js';
+import { followRange } from './locked-paragraph.js';
 import { paragraphRange, parseParagraphRefs } from './paragraph-ref.js';
 import { revealFor, useReveal } from './RevealLayer.js';
 import { TechnicalDetails } from './TechnicalDetails.js';
@@ -71,8 +74,9 @@ import { useWorkFrameOf, type WorkMode } from './work-v2.js';
  * work. The author's words sit right on a light fill; replies sit on the
  * paper, and only results that can be acted on get a frame. The newest
  * result stays open, older ones fold to one line. The input carries the
- * round's target (選取 › 游標所在段落 › 全文, or a platform field), two quick
- * actions, / commands (UI SDK Trigger Menu), language and model.
+ * round's target (選取 › 全文, a paragraph the author locked, or a platform
+ * field), two quick actions (those still act on the caret's paragraph, and
+ * say so), / commands (UI SDK Trigger Menu), language and model.
  */
 
 export interface YejianPanelProps extends AiPanelProps {
@@ -101,6 +105,8 @@ export interface YejianPanelProps extends AiPanelProps {
 type Choice =
   | { kind: 'auto' }
   | { kind: 'full' }
+  /** A paragraph of the text, picked in the target menu. */
+  | { kind: 'paragraph'; range: { start: number; end: number } }
   | { kind: 'variant'; platform: Platform; field: ConversationVariantField };
 
 interface Shown {
@@ -190,6 +196,15 @@ function fieldsOf(platform: Platform): ConversationVariantField[] {
   return FIELDS.filter(
     (f) => f !== 'summary' || PLATFORM_LIMITS[platform].summaryMaxChars !== null,
   );
+}
+
+/** 「第 3 段」, or 「第 3–4 段」 when a block of Markdown covers more. */
+function paragraphLabel(markdown: string, range: { start: number; end: number }): string {
+  const n = blockNumbers(markdown, range);
+  if (n === null) return t('editor.selectionAll');
+  return n.first === n.last
+    ? t('editor.selectionParagraph', { n: n.first })
+    : t('editor.selectionParagraphs', { first: n.first, last: n.last });
 }
 
 function bodyLabel(target: ConversationTarget): string {
@@ -541,12 +556,40 @@ export function YejianPanel(props: YejianPanelProps) {
       setChoice({ kind: 'auto' });
     }
   }, [focusedFieldSeq]);
+  // A locked paragraph stays the same one while the text changes; not certain, it is let go.
+  const lastBody = useRef(bodyMarkdown);
+  useLayoutEffect(() => {
+    const before = lastBody.current;
+    lastBody.current = bodyMarkdown;
+    if (before === bodyMarkdown) return;
+    setChoice((c) => {
+      if (c.kind !== 'paragraph') return c;
+      const range = followRange(before, bodyMarkdown, c.range);
+      return range === null ? { kind: 'auto' } : { kind: 'paragraph', range };
+    });
+  }, [bodyMarkdown]);
 
   // 貼圖 and 視頻 have a title and a description, not a text.
   const bodyFull = t(
     about !== 'article' && stage === 'create' ? 'create.ownTarget' : 'yejian.bodyFull',
   );
-  const autoShown = (): Shown => {
+  const fullShown: Shown = {
+    target: { kind: 'body', scope: 'full' },
+    label: bodyFull,
+    count: bodyWords,
+    platform: null,
+  };
+  const paragraphShown = (range: { start: number; end: number }): Shown => {
+    const label = paragraphLabel(bodyMarkdown, range);
+    return {
+      target: { kind: 'body', scope: 'paragraph', range, label },
+      label: `${t('yejian.draftPrefix')}${label}`,
+      count: countWords(bodyMarkdown.slice(range.start, range.end)),
+      platform: null,
+    };
+  };
+  /** Words go to what is selected, else the whole text; only a command acts on the caret's paragraph. */
+  const autoShown = (forCommand: boolean): Shown => {
     if (stage === 'adapt' || stage === 'publish') {
       const f: ConversationVariantField =
         stage === 'adapt' && focusedField !== 'cover' && fieldsOf(platform).includes(focusedField)
@@ -563,40 +606,31 @@ export function YejianPanel(props: YejianPanelProps) {
       };
     }
     const range = selection.range;
-    if (range === null)
-      return {
-        target: { kind: 'body', scope: 'full' },
-        label: bodyFull,
-        count: bodyWords,
-        platform: null,
-      };
-    const label = selected ? t('yejian.selLabel') : selection.label;
+    if (range === null || (!selected && !forCommand)) return fullShown;
+    if (!selected) return paragraphShown(range);
     return {
-      target: { kind: 'body', scope: selected ? 'range' : 'paragraph', range, label },
-      label: selected ? t('yejian.bodySel') : `${t('yejian.draftPrefix')}${selection.label}`,
+      target: { kind: 'body', scope: 'range', range, label: t('yejian.selLabel') },
+      label: t('yejian.bodySel'),
       count: selection.words,
       platform: null,
     };
   };
-  const shown: Shown =
-    choice.kind === 'auto'
-      ? autoShown()
-      : choice.kind === 'full'
-        ? {
-            target: { kind: 'body', scope: 'full' },
-            label: bodyFull,
-            count: bodyWords,
-            platform: null,
-          }
-        : {
-            target: { kind: 'variant', platform: choice.platform, field: choice.field },
-            label: t('yejian.variantTarget', {
-              platform: platformName(choice.platform),
-              field: fieldName(choice.field, choice.platform),
-            }),
-            count: null,
-            platform: choice.platform,
-          };
+  const chosen = (forCommand: boolean): Shown => {
+    if (choice.kind === 'auto') return autoShown(forCommand);
+    if (choice.kind === 'full') return fullShown;
+    if (choice.kind === 'paragraph') return paragraphShown(choice.range);
+    return {
+      target: { kind: 'variant', platform: choice.platform, field: choice.field },
+      label: t('yejian.variantTarget', {
+        platform: platformName(choice.platform),
+        field: fieldName(choice.field, choice.platform),
+      }),
+      count: null,
+      platform: choice.platform,
+    };
+  };
+  const shown = chosen(false);
+  const commandShown = chosen(true);
 
   // ---- composer ------------------------------------------------------------------------------
   const [text, setText] = useState('');
@@ -651,7 +685,11 @@ export function YejianPanel(props: YejianPanelProps) {
   );
 
   /** A command on the round's target; one that rewrites the whole text asks first. */
-  const runOnTarget = (command: ConversationCommand, extra: string, target = shown.target) => {
+  const runOnTarget = (
+    command: ConversationCommand,
+    extra: string,
+    target = commandShown.target,
+  ) => {
     if (busy) return;
     if (
       target.kind === 'body' &&
@@ -744,27 +782,28 @@ export function YejianPanel(props: YejianPanelProps) {
     runOnTarget({ name: 'prompt', prompt_id: prompt.id }, extra);
   };
 
-  /** Typed 「/潤色 再口語一點」 runs the command with the rest as its words. */
+  /** The command typed in the box, 「/潤色 再口語一點」 with the rest as its words. */
+  const typed = ((): { key?: CommandKey; prompt?: Prompt; rest: string } | null => {
+    const v = text.trim();
+    if (!v.startsWith('/')) return null;
+    const head = v.split(/\s/u)[0] ?? '';
+    const rest = v.slice(head.length).trim();
+    const key = (Object.keys(COMMAND_LABEL) as CommandKey[]).find(
+      (k) => t(COMMAND_LABEL[k]) === head || commandLabel(k, null) === head,
+    );
+    if (key !== undefined) return { key, rest };
+    const prompt = custom.find((p) => `/${p.name}` === head);
+    return prompt === undefined ? null : { prompt, rest };
+  })();
+  // What sending now would act on: a command about to go shows its own scope.
+  const next = typed !== null || menuOpen ? commandShown : shown;
+
   const submit = () => {
     const v = text.trim();
     if (v === '' || busy) return;
-    if (v.startsWith('/')) {
-      const head = v.split(/\s/u)[0] ?? '';
-      const rest = v.slice(head.length).trim();
-      const key = (Object.keys(COMMAND_LABEL) as CommandKey[]).find(
-        (k) => t(COMMAND_LABEL[k]) === head || commandLabel(k, null) === head,
-      );
-      if (key !== undefined) {
-        runCommand(key, rest);
-        return;
-      }
-      const prompt = custom.find((p) => `/${p.name}` === head);
-      if (prompt !== undefined) {
-        runPrompt(prompt, rest);
-        return;
-      }
-    }
-    send({ text: v, target: shown.target });
+    if (typed?.key !== undefined) runCommand(typed.key, typed.rest);
+    else if (typed?.prompt !== undefined) runPrompt(typed.prompt, typed.rest);
+    else send({ text: v, target: shown.target });
   };
 
   const onSelectCommand = (value: string) => {
@@ -1522,6 +1561,13 @@ export function YejianPanel(props: YejianPanelProps) {
           </p>
         )}
         <div className="yj-qa">
+          {commandShown.label !== shown.label && (
+            <span className="yj-qa__scope">
+              {t('yejian.commandScope', {
+                label: commandShown.label.slice(t('yejian.draftPrefix').length),
+              })}
+            </span>
+          )}
           {quick.map((k) => (
             <button
               key={k}
@@ -1583,6 +1629,31 @@ export function YejianPanel(props: YejianPanelProps) {
           </div>
         )}
         <div className="yj-box">
+          {choice.kind === 'paragraph' && (
+            <div className="yj-quote yj-lock" role="note">
+              <span className="yj-quote__bar" aria-hidden="true" />
+              <span className="yj-quote__text">
+                <b>
+                  {t('yejian.locked', {
+                    label: shown.label.slice(t('yejian.draftPrefix').length),
+                  })}
+                </b>{' '}
+                {bodyMarkdown
+                  .slice(choice.range.start, choice.range.end)
+                  .trim()
+                  .replace(/\s+/g, ' ')}
+              </span>
+              <button
+                type="button"
+                className="ui-btn ui-btn--ghost ui-btn--sm yj-lock__x"
+                onClick={() => {
+                  setChoice({ kind: 'full' });
+                }}
+              >
+                {t('yejian.toFull')}
+              </button>
+            </div>
+          )}
           {quoteText !== '' && (
             <div className="yj-quote" title={quoteText}>
               <span className="yj-quote__bar" aria-hidden="true" />
@@ -1760,7 +1831,8 @@ export function YejianPanel(props: YejianPanelProps) {
           />
           <div className="yj-bfoot">
             <TargetChip
-              shown={shown}
+              shown={next}
+              lockedLabel={choice.kind === 'paragraph' ? shown.label : null}
               choice={choice}
               selected={selected}
               selection={selection}
@@ -1794,6 +1866,7 @@ export function YejianPanel(props: YejianPanelProps) {
 
 function TargetChip({
   shown,
+  lockedLabel,
   choice,
   selected,
   selection,
@@ -1802,6 +1875,7 @@ function TargetChip({
   onChoose,
 }: {
   shown: Shown;
+  lockedLabel: string | null;
   choice: Choice;
   selected: boolean;
   selection: AiPanelProps['selection'];
@@ -1814,15 +1888,27 @@ function TargetChip({
   const value =
     choice.kind === 'variant'
       ? `v:${choice.platform}:${choice.field}`
-      : choice.kind === 'full' || selection.range === null
-        ? 'full'
-        : 'auto';
+      : choice.kind === 'paragraph'
+        ? 'locked'
+        : choice.kind === 'auto' && selected && selection.range !== null
+          ? 'auto'
+          : 'full';
+  // The caret's paragraph can be locked; the one that is locked already is listed as itself.
+  const caret =
+    selected ||
+    selection.range === null ||
+    (choice.kind === 'paragraph' && choice.range.start === selection.range.start)
+      ? null
+      : selection.range;
   const radio = {
     value,
     onValueChange: (next: string) => {
       setOpen(false);
+      if (next === 'locked') return;
       if (next === 'auto') onChoose({ kind: 'auto' });
-      else if (next === 'full') onChoose({ kind: 'full' });
+      else if (next === 'caret') {
+        if (caret !== null) onChoose({ kind: 'paragraph', range: caret });
+      } else if (next === 'full') onChoose({ kind: 'full' });
       else {
         const [, p, f] = next.split(':');
         onChoose({
@@ -1875,17 +1961,24 @@ function TargetChip({
                   : t('yejian.selNote')}
               </span>
             </MenuRadioItem>
-            {selection.range !== null && (
-              <MenuRadioItem
-                value="auto"
-                label={selected ? t('yejian.bodySel') : selection.label}
-                className="yj-pop__op"
-              >
+            {selected && selection.range !== null && (
+              <MenuRadioItem value="auto" label={t('yejian.bodySel')} className="yj-pop__op">
                 <Icon name="doc" size={14} />
-                <span>
-                  {selected ? t('yejian.bodySel') : `${t('yejian.draftPrefix')}${selection.label}`}
-                </span>
+                <span>{t('yejian.bodySel')}</span>
                 <span className="yj-pop__r">{t('yejian.chars', { count: selection.words })}</span>
+              </MenuRadioItem>
+            )}
+            {lockedLabel !== null && (
+              <MenuRadioItem value="locked" label={lockedLabel} className="yj-pop__op">
+                <Icon name="lock" size={14} />
+                <span>{lockedLabel}</span>
+              </MenuRadioItem>
+            )}
+            {caret !== null && (
+              <MenuRadioItem value="caret" label={selection.label} className="yj-pop__op">
+                <Icon name="doc" size={14} />
+                <span>{`${t('yejian.draftPrefix')}${selection.label}`}</span>
+                <span className="yj-pop__r">{t('yejian.lockThis')}</span>
               </MenuRadioItem>
             )}
             <MenuRadioItem value="full" label={t('yejian.bodyFull')} className="yj-pop__op">
