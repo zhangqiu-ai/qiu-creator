@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="zh-Hant" data-shell="v2">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>記憶 · 原型</title>
+    <link rel="stylesheet" href="../assets/tokens.css" />
+    <link rel="stylesheet" href="../assets/app.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--ui-bg-app);
+        color: var(--ui-text-primary);
+        font-size: 14px;
+        line-height: 22px;
+      }
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 40px 32px 80px;
+      }
+      h1 {
+        font-size: 24px;
+        line-height: 32px;
+        margin: 0 0 6px;
+      }
+      h2 {
+        font-size: 17px;
+        margin: 36px 0 12px;
+      }
+      .lead {
+        color: var(--ui-text-secondary);
+        margin: 0 0 4px;
+      }
+      .meta {
+        font-size: 12.5px;
+        color: var(--ui-text-muted);
+      }
+      .meta code {
+        font-size: 12px;
+      }
+      .theme {
+        float: right;
+        display: inline-flex;
+        gap: 4px;
+      }
+      .theme button {
+        height: 28px;
+        padding: 0 10px;
+        border-radius: var(--ui-radius-sm);
+        border: 1px solid var(--ui-border-subtle);
+        background: var(--ui-bg-surface);
+        color: var(--ui-text-primary);
+        font: inherit;
+        font-size: 12.5px;
+      }
+      .theme button[aria-pressed='true'] {
+        background: var(--ui-action-primary);
+        color: var(--ui-on-action-primary);
+      }
+      .page {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 16px;
+      }
+      .shot {
+        display: block;
+        border: 1px solid var(--ui-border-subtle);
+        border-radius: var(--ui-radius-md);
+        overflow: hidden;
+        background: var(--ui-bg-surface);
+        color: inherit;
+        text-decoration: none;
+      }
+      .shot img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 16 / 10;
+        object-fit: cover;
+        border-bottom: 1px solid var(--ui-border-subtle);
+      }
+      .shot span {
+        display: block;
+        padding: 8px 12px;
+        font-weight: 600;
+      }
+      .shot:hover {
+        border-color: var(--ui-border-control);
+      }
+      .states {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 14px;
+      }
+      .states a {
+        display: inline-flex;
+        align-items: center;
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 14px;
+        border: 1px solid var(--ui-border-subtle);
+        background: var(--ui-bg-surface);
+        color: var(--ui-text-primary);
+        text-decoration: none;
+        font-size: 12.5px;
+      }
+      .states a:hover {
+        background: var(--ui-bg-hover);
+      }
+      ul {
+        padding-left: 20px;
+        margin: 6px 0;
+      }
+      li {
+        margin: 2px 0;
+      }
+
+      .page--phone {
+        grid-template-columns: repeat(4, 1fr);
+      }
+      .page--phone .shot img {
+        aspect-ratio: 402 / 874;
+      }
+
+      .note {
+        max-width: 760px;
+        margin: 4px 0 12px;
+        color: var(--ui-text-secondary);
+      }
+      .ask {
+        max-width: 760px;
+        padding: 14px 16px;
+        border: 1px solid var(--ui-border-control);
+        border-radius: var(--ui-radius-md);
+        background: var(--ui-bg-surface);
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13.5px;
+      }
+      th,
+      td {
+        padding: 8px 12px 8px 0;
+        border-bottom: 1px solid var(--ui-border-subtle);
+        text-align: left;
+        vertical-align: top;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="theme">
+        <button type="button" data-t="light">淺色</button
+        ><button type="button" data-t="dark">深色</button>
+      </div>
+      <h1>記憶</h1>
+      <p class="lead">
+        點任何一張圖，打開可操作的畫面。想走一遍主流程，從 <a href="mac.html?show=bot">Mac</a> 或
+        <a href="phone.html?show=bot">iPhone</a> 開始：記住 → 起草 → 優化標題 → 縮到 18 字 →
+        到設定忘記。
+      </p>
+      <p class="meta">
+        合成資料，不連任何服務。QC-277，等待核准。<a href="../index.html">全部原型</a>
+      </p>
+      <h2>要你決定的一件事</h2>
+      <div class="ask">
+        <b>設定頁的記憶改成一條一列，可以嗎？</b
+        ><br />現在每條先顯示類型、依據和版本，再顯示內容。新的先顯示內容，其他收進「來源」，點開還在。<b>推薦改</b>：一眼能看完有哪些記憶，也放得下「會自動檢查」。不改的話，只在現有版面多加那一行。
+      </div>
+      <h2>1. 記住</h2>
+      <p class="note">
+        沿用現在的確認卡。按下「記住」前就寫明範圍，以及會不會自動檢查；記住後原地可以更正或忘記。
+      </p>
+      <div class="page">
+        <a class="shot" href="mac.html?show=bot"
+          ><img src="shots/mac-bot-light.jpg" alt="" loading="lazy" data-shot="mac-bot" /><span
+            >說「以后标题不超过 18 字」</span
+          ></a
+        ><a class="shot" href="mac.html?show=saved"
+          ><img src="shots/mac-saved-light.jpg" alt="" loading="lazy" data-shot="mac-saved" /><span
+            >已記住</span
+          ></a
+        ><a class="shot" href="mac.html?show=correct"
+          ><img
+            src="shots/mac-correct-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-correct"
+          /><span>更正</span></a
+        >
+      </div>
+      <div style="height: 16px"></div>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=bot"
+          ><img src="shots/phone-bot-light.jpg" alt="" loading="lazy" data-shot="phone-bot" /><span
+            >確認</span
+          ></a
+        ><a class="shot" href="phone.html?show=saved"
+          ><img
+            src="shots/phone-saved-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-saved"
+          /><span>已記住</span></a
+        ><a class="shot" href="phone.html?show=correct"
+          ><img
+            src="shots/phone-correct-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-correct"
+          /><span>更正</span></a
+        ><a class="shot" href="phone.html?show=source"
+          ><img
+            src="shots/phone-source-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-source"
+          /><span>管理一條</span></a
+        >
+      </div>
+      <h2>2. 寫作時</h2>
+      <p class="note">
+        多一個勾選「參考我的記憶」，預設勾上，只管這一次。條數點開能看是哪幾條。放在按下 AI
+        之前本來就會看到的地方：起草卡、AI 選單、補齊面板。沒有適用的記憶時，整列不出現。
+      </p>
+      <div class="page">
+        <a class="shot" href="mac.html?show=start"
+          ><img src="shots/mac-start-light.jpg" alt="" loading="lazy" data-shot="mac-start" /><span
+            >起草</span
+          ></a
+        ><a class="shot" href="mac.html?show=list"
+          ><img src="shots/mac-list-light.jpg" alt="" loading="lazy" data-shot="mac-list" /><span
+            >看是哪幾條</span
+          ></a
+        ><a class="shot" href="mac.html?show=off"
+          ><img src="shots/mac-off-light.jpg" alt="" loading="lazy" data-shot="mac-off" /><span
+            >這次不用</span
+          ></a
+        ><a class="shot" href="mac.html?show=docmenu"
+          ><img
+            src="shots/mac-docmenu-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-docmenu"
+          /><span>改寫、接著寫</span></a
+        ><a class="shot" href="mac.html?show=titlemenu"
+          ><img
+            src="shots/mac-titlemenu-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-titlemenu"
+          /><span>標題</span></a
+        ><a class="shot" href="mac.html?show=plan"
+          ><img src="shots/mac-plan-light.jpg" alt="" loading="lazy" data-shot="mac-plan" /><span
+            >AI 補齊</span
+          ></a
+        >
+      </div>
+      <div class="states"><a href="mac.html?show=fieldmenu">平台欄位的選單</a></div>
+      <div style="height: 16px"></div>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=start"
+          ><img
+            src="shots/phone-start-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-start"
+          /><span>起草</span></a
+        ><a class="shot" href="phone.html?show=docsheet"
+          ><img
+            src="shots/phone-docsheet-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-docsheet"
+          /><span>改寫、接著寫</span></a
+        ><a class="shot" href="phone.html?show=titlemenu"
+          ><img
+            src="shots/phone-titlemenu-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-titlemenu"
+          /><span>標題</span></a
+        ><a class="shot" href="phone.html?show=plan"
+          ><img
+            src="shots/phone-plan-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-plan"
+          /><span>AI 補齊</span></a
+        >
+      </div>
+      <div class="states">
+        <a href="phone.html?show=list">看是哪幾條</a><a href="phone.html?show=off">這次不用</a>
+      </div>
+      <h2>3. 沒守住偏好</h2>
+      <p class="note">
+        結果照樣寫入，欄位下面多一句話和一個能直接解決的按鈕。不擋操作，按 ×
+        就不再提示這一處。正在改的那一處沒問題了，這句話自己消失。
+      </p>
+      <div class="page">
+        <a class="shot" href="mac.html?show=titled"
+          ><img
+            src="shots/mac-titled-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-titled"
+          /><span>標題太長</span></a
+        ><a class="shot" href="mac.html?show=fixed"
+          ><img src="shots/mac-fixed-light.jpg" alt="" loading="lazy" data-shot="mac-fixed" /><span
+            >縮好了</span
+          ></a
+        ><a class="shot" href="mac.html?show=filled"
+          ><img
+            src="shots/mac-filled-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-filled"
+          /><span>平台欄位</span></a
+        ><a class="shot" href="mac.html?show=over"
+          ><img src="shots/mac-over-light.jpg" alt="" loading="lazy" data-shot="mac-over" /><span
+            >同時超過平台上限</span
+          ></a
+        ><a class="shot" href="mac.html?show=bang"
+          ><img src="shots/mac-bang-light.jpg" alt="" loading="lazy" data-shot="mac-bang" /><span
+            >正文</span
+          ></a
+        >
+      </div>
+      <div style="height: 16px"></div>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=titled"
+          ><img
+            src="shots/phone-titled-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-titled"
+          /><span>標題太長</span></a
+        ><a class="shot" href="phone.html?show=fixed"
+          ><img
+            src="shots/phone-fixed-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-fixed"
+          /><span>縮好了</span></a
+        ><a class="shot" href="phone.html?show=filled"
+          ><img
+            src="shots/phone-filled-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-filled"
+          /><span>平台欄位</span></a
+        ><a class="shot" href="phone.html?show=over"
+          ><img
+            src="shots/phone-over-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-over"
+          /><span>同時超過平台上限</span></a
+        >
+      </div>
+      <div class="states"><a href="phone.html?show=bang">正文</a></div>
+      <h2>4. 看用了什麼</h2>
+      <p class="note">
+        Bot
+        會回報用了哪幾條，所以能寫「用了」。作品裡的一般對話和寫作不會回報，只寫「附上」。預設收合；有幾條因數量限制沒附上，展開才說。
+      </p>
+      <div class="page">
+        <a class="shot" href="mac.html?show=sources"
+          ><img
+            src="shots/mac-sources-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-sources"
+          /><span>收合</span></a
+        ><a class="shot" href="mac.html?show=opened"
+          ><img
+            src="shots/mac-opened-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-opened"
+          /><span>展開</span></a
+        ><a class="shot" href="mac.html?show=chat"
+          ><img src="shots/mac-chat-light.jpg" alt="" loading="lazy" data-shot="mac-chat" /><span
+            >作品對話</span
+          ></a
+        >
+      </div>
+      <div style="height: 16px"></div>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=sources"
+          ><img
+            src="shots/phone-sources-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-sources"
+          /><span>收合</span></a
+        ><a class="shot" href="phone.html?show=opened"
+          ><img
+            src="shots/phone-opened-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-opened"
+          /><span>展開</span></a
+        ><a class="shot" href="phone.html?show=chat"
+          ><img
+            src="shots/phone-chat-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-chat"
+          /><span>作品對話</span></a
+        >
+      </div>
+      <h2>5. 記憶設定</h2>
+      <p class="note">
+        一條一列，先看到句子本身。下面一行寫範圍，以及「會自動檢查」或「由 AI
+        參考」。沒被採用的那條會說明以哪條為準。忘記前列出會刪什麼、什麼不變。
+      </p>
+      <div class="page">
+        <a class="shot" href="mac.html?show=settings"
+          ><img
+            src="shots/mac-settings-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-settings"
+          /><span>全部</span></a
+        ><a class="shot" href="mac.html?show=clash"
+          ><img src="shots/mac-clash-light.jpg" alt="" loading="lazy" data-shot="mac-clash" /><span
+            >兩條衝突</span
+          ></a
+        ><a class="shot" href="mac.html?show=forget"
+          ><img
+            src="shots/mac-forget-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-forget"
+          /><span>忘記之前</span></a
+        >
+      </div>
+      <div class="states">
+        <a href="mac.html?show=source">看來源</a><a href="mac.html?show=forgotten">忘記之後</a>
+      </div>
+      <div style="height: 16px"></div>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=settings"
+          ><img
+            src="shots/phone-settings-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-settings"
+          /><span>全部</span></a
+        ><a class="shot" href="phone.html?show=clash"
+          ><img
+            src="shots/phone-clash-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-clash"
+          /><span>兩條衝突</span></a
+        ><a class="shot" href="phone.html?show=forget"
+          ><img
+            src="shots/phone-forget-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-forget"
+          /><span>忘記之前</span></a
+        >
+      </div>
+      <div class="states"><a href="phone.html?show=forgotten">忘記之後</a></div>
+      <h2>6. 模型與各種狀況</h2>
+      <p class="note">
+        沒驗證過的模型只在選單裡多一行小字，照樣能選。讀不到記憶時，寫作和回答照常，只用一句灰字說明。
+      </p>
+      <div class="page">
+        <a class="shot" href="mac.html?show=models"
+          ><img
+            src="shots/mac-models-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-models"
+          /><span>模型選單</span></a
+        ><a class="shot" href="mac.html?show=noread"
+          ><img
+            src="shots/mac-noread-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-noread"
+          /><span>回答時讀不到</span></a
+        ><a class="shot" href="mac.html?show=changed"
+          ><img
+            src="shots/mac-changed-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-changed"
+          /><span>要重新送出</span></a
+        ><a class="shot" href="mac.html?show=noneset"
+          ><img
+            src="shots/mac-noneset-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-noneset"
+          /><span>還沒有記憶</span></a
+        ><a class="shot" href="mac.html?show=alloff"
+          ><img
+            src="shots/mac-alloff-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-alloff"
+          /><span>全部停用</span></a
+        ><a class="shot" href="mac.html?show=setfail"
+          ><img
+            src="shots/mac-setfail-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-setfail"
+          /><span>設定讀不到</span></a
+        >
+      </div>
+      <div class="states">
+        <a href="mac.html?show=none">沒有記憶時的起草</a
+        ><a href="mac.html?show=startnoread">起草時讀不到</a
+        ><a href="mac.html?show=startchanged">起草時剛更新</a>
+      </div>
+      <div style="height: 16px"></div>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=models"
+          ><img
+            src="shots/phone-models-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-models"
+          /><span>模型選單</span></a
+        ><a class="shot" href="phone.html?show=noread"
+          ><img
+            src="shots/phone-noread-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-noread"
+          /><span>回答時讀不到</span></a
+        ><a class="shot" href="phone.html?show=changed"
+          ><img
+            src="shots/phone-changed-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-changed"
+          /><span>要重新送出</span></a
+        ><a class="shot" href="phone.html?show=offline"
+          ><img
+            src="shots/phone-offline-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-offline"
+          /><span>連不上 Mac</span></a
+        >
+      </div>
+      <div class="states">
+        <a href="phone.html?show=none">沒有記憶時的起草</a
+        ><a href="phone.html?show=noneset">還沒有記憶</a
+        ><a href="phone.html?show=alloff">全部停用</a
+        ><a href="phone.html?show=startnoread">起草時讀不到</a
+        ><a href="phone.html?show=startchanged">起草時剛更新</a
+        ><a href="phone.html?show=setfail">設定讀不到</a>
+      </div>
+      <h2>其他做法與理由</h2>
+      <p class="note">前七項是我定的做法，後四項沒有另外畫畫面。</p>
+      <table>
+        <tbody>
+          <tr>
+            <th>用勾選，不用開關</th>
+            <td>開關像長期設定。勾選表示「這一次」，下次自動回到勾上。</td>
+          </tr>
+          <tr>
+            <th>空欄位的「AI 填充」多一個小箭頭</th>
+            <td>
+              這樣才有地方放勾選。只有適用記憶時才出現；封面不加。手機的標題和欄位按鈕也一樣。
+            </td>
+          </tr>
+          <tr>
+            <th>正文最後的「接著往下寫」維持一按就寫</th>
+            <td>不在按鈕旁加東西。要關掉記憶，用工具列 AI 選單裡的「接著往下寫」。</td>
+          </tr>
+          <tr>
+            <th>「比建議長，仍可發布」和這句話只留一個</th>
+            <td>兩句說的是同一件事，你自己定的數字優先。沒有這類記憶時，原本那句照舊。</td>
+          </tr>
+          <tr>
+            <th>超過平台上限時不另外提醒</th>
+            <td>平台的警示保留，按鈕改成縮到兩者中較小的數字，一次解決。</td>
+          </tr>
+          <tr>
+            <th>設定列把類型、依據、版本收進「來源」</th>
+            <td>句子和能不能自動檢查比較常看，其他點開仍看得到，沒有刪功能。</td>
+          </tr>
+          <tr>
+            <th>這次沒用記憶，就不檢查</th>
+            <td>關掉的意思是這次不照偏好，再提醒會矛盾。</td>
+          </tr>
+          <tr>
+            <th>標題候選</th>
+            <td>沒守住的排最後，候選下面用同一句話。沿用現有候選清單，沒有另外畫。</td>
+          </tr>
+          <tr>
+            <th>忘記時有 AI 工作正在用它</th>
+            <td>
+              方案會取消那些工作。只有真的有時，確認框才多一行「正在進行的 N 個 AI 工作會取消」。
+            </td>
+          </tr>
+          <tr>
+            <th>首次使用告知</th>
+            <td>只補上「以及適用的記憶和近期對話」幾個字，不重新要求同意。畫面不變。</td>
+          </tr>
+          <tr>
+            <th>離線</th>
+            <td>AI 本來就停用，勾選一起不顯示，不另外提醒。</td>
+          </tr>
+        </tbody>
+      </table>
+      <h2>文字長度</h2>
+      <p class="note">
+        介面文案以簡體為主，網址加 <code>&amp;lang=zh-Hant</code> 或
+        <code>&amp;lang=en</code>
+        可看繁體、英文。只有這次新增的字會換語言，其他畫面維持擷取時的簡體。
+      </p>
+      <div class="states">
+        <a href="mac.html?show=titled&amp;lang=en">Mac 英文 · 標題太長</a
+        ><a href="mac.html?show=clash&amp;lang=en">Mac 英文 · 衝突</a
+        ><a href="mac.html?show=titled&amp;lang=zh-Hant">Mac 繁體 · 標題太長</a>
+      </div>
+      <div class="states">
+        <a href="phone.html?show=titled&amp;lang=en">iPhone 英文 · 標題太長</a
+        ><a href="phone.html?show=clash&amp;lang=en">iPhone 英文 · 衝突</a
+        ><a href="phone.html?show=forget&amp;lang=zh-Hant">iPhone 繁體 · 忘記</a>
+      </div>
+    </div>
+    <script>
+      const set = (t) => {
+        document.documentElement.dataset.theme = t;
+        document
+          .querySelectorAll('[data-t]')
+          .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.t === t)));
+        document
+          .querySelectorAll('[data-shot]')
+          .forEach((i) => (i.src = `shots/${i.dataset.shot}-${t}.jpg`));
+        document.querySelectorAll('a.shot').forEach((a) => {
+          const u = new URL(a.href);
+          if (t === 'dark') u.searchParams.set('theme', 'dark');
+          else u.searchParams.delete('theme');
+          a.href = u.href;
+        });
+      };
+      document
+        .querySelectorAll('[data-t]')
+        .forEach((b) => b.addEventListener('click', () => set(b.dataset.t)));
+      set('light');
+    </script>
+  </body>
+</html>

@@ -11,6 +11,7 @@ export default defineConfig({
     'relay-capture.spec.ts',
     'ai-capture.spec.ts',
     'ai-phone-serve.spec.ts',
+    'memory-capture.spec.ts',
   ],
   outputDir: '../../../../../tmp/playwright-qc212',
   workers: 1,
