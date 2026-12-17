@@ -557,6 +557,7 @@ async function buildExclusive(
     ai,
     extract,
     works,
+    trash: workTrash,
     tokens,
     projects,
     variants,
@@ -1030,7 +1031,7 @@ async function buildExclusive(
   registerProjectRoutes(app, projects, projectRules);
   registerProjectGroupRoutes(app, projects, projectGroups);
   await registerWorkThumbnailRoutes(app, works);
-  registerEventRoutes(app, feed, options.heartbeatMs, scope, agentActivity, conversation);
+  registerEventRoutes(app, feed, options.heartbeatMs, scope, agentActivity, conversation, bot);
   registerAgentActivityRoutes(
     app,
     agentActivity,

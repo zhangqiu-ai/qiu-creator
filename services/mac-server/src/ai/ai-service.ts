@@ -70,10 +70,13 @@ import {
   providerError,
   contextChanged,
   retryLimit,
+  TOOL_CUT_OFF,
   type AIProvider,
   type AiChatEvents,
   type AiChatRequest,
   type AiChatResult,
+  type AiRawTurn,
+  type AiToolCall,
   type AiTextRequest,
   type AiTextResult,
 } from './provider.js';
@@ -210,6 +213,27 @@ export interface AiTaskReviser {
   ) => Promise<string>;
 }
 
+/** A step of a tool loop as a job (QC-285): its stored input. */
+export type AiChatStep = Pick<AiChatRequest, 'system' | 'context' | 'messages' | 'tools'>;
+/** Its `result.json`. */
+export interface AiChatAnswer {
+  calls: readonly AiToolCall[];
+  raw: AiRawTurn;
+  /** Cut off, also with more room: the text ends in the middle. */
+  cut: boolean;
+}
+/** Marks the job; not a task, because installed phones refuse a list with a type they do not know. */
+const CHAT_STEP = { chat_step: true } as const;
+const isChatStep = (state: unknown): boolean =>
+  typeof state === 'object' && state !== null && 'chat_step' in state;
+/** Follows the words of chat steps while they are written. */
+export interface AiChatWatcher {
+  /** An attempt begins: what the one before it wrote is void. */
+  started: (job: string) => void;
+  text: (job: string, delta: string) => void;
+  toolStarted: (job: string, name: string) => void;
+}
+
 export interface AiReview {
   say: string;
   /** Whether the second answer is the better one; without it the first stays. */
@@ -263,6 +287,7 @@ function parseJson(raw: string | null): unknown {
  */
 export class AiService {
   beforeDispatch?: (job: string) => boolean;
+  chatWatcher?: AiChatWatcher;
   private readonly controllers = new Map<string, AbortController>();
   private readonly concurrency: number;
   private readonly retryBaseMs: number;
@@ -1099,6 +1124,78 @@ export class AiService {
   }
 
   /**
+   * Queue one step of a tool loop. It writes nothing by itself, so it is tried
+   * again when the provider fails for a moment, and after a restart.
+   */
+  submitChatStep(
+    request: Omit<CreateAiJobRequest, 'action' | 'input'>,
+    step: AiChatStep,
+    maxOutputTokens: number,
+  ): AiJobRecord {
+    return this.submit(
+      {
+        ...request,
+        action: 'conversation',
+        input: { prompt: JSON.stringify(step), max_output_tokens: maxOutputTokens },
+      },
+      { remoteState: CHAT_STEP },
+    ).job;
+  }
+
+  private async runChatStep(
+    job: JobRow,
+    provider: AiProvider,
+    input: AiTextInput,
+    apiKey: string,
+    baseUrl: string | undefined,
+    signal: AbortSignal,
+  ): Promise<{ result: AiTextResult; answer: AiChatAnswer }> {
+    const step = JSON.parse(input.prompt) as AiChatStep;
+    const ask = (maxOutputTokens: number): Promise<AiChatResult> => {
+      this.chatWatcher?.started(job.id);
+      return this.streamChat(
+        provider,
+        { ...step, model: job.model, loop: true, maxOutputTokens, signal },
+        apiKey,
+        baseUrl,
+        {
+          text: (delta) => this.chatWatcher?.text(job.id, delta),
+          toolStarted: (name) => this.chatWatcher?.toolStarted(job.id, name),
+        },
+      );
+    };
+    let result: AiChatResult;
+    const usage = { input_tokens: 0, output_tokens: 0 };
+    try {
+      result = await ask(input.max_output_tokens);
+      if (result.finish === 'max_tokens') {
+        const first = result;
+        try {
+          result = await ask(retryLimit(input.max_output_tokens));
+          usage.input_tokens = first.usage.input_tokens;
+          usage.output_tokens = first.usage.output_tokens;
+        } catch (err) {
+          // E.g. more room than the model allows: the first answer was paid for.
+          if (isAbort(err, signal)) throw err;
+        }
+      }
+    } catch (err) {
+      if (!(err instanceof ProviderError) || err.detail !== TOOL_CUT_OFF) throw err;
+      result = await ask(retryLimit(input.max_output_tokens));
+    }
+    return {
+      result: {
+        ...result,
+        usage: {
+          input_tokens: usage.input_tokens + result.usage.input_tokens,
+          output_tokens: usage.output_tokens + result.usage.output_tokens,
+        },
+      },
+      answer: { calls: result.calls, raw: result.raw, cut: result.finish === 'max_tokens' },
+    };
+  }
+
+  /**
    * Queue a job unless an identical one is already queued or running (QC-029):
    * same provider, resolved model, action, work, `source_revision`, input and
    * task. Then that job is returned with `in_progress: true` and nothing is
@@ -1273,58 +1370,6 @@ export class AiService {
       }
     } finally {
       this.active++;
-    }
-  }
-
-  /**
-   * Run a lightweight, timeout-bounded text completion using an already-consented
-   * provider, returning null on any unavailability or error so callers can fall back.
-   */
-  async completeEphemeralText(
-    provider: AiProvider,
-    model: string | undefined,
-    input: AiTextInput,
-    timeoutMs = 5000,
-  ): Promise<string | null> {
-    try {
-      const status = this.providerStatus(provider);
-      if (!status.ready) return null;
-      const saved = await this.secrets.get(provider);
-      if (!saved) return null;
-      let apiKey = saved;
-      let baseUrl: string | undefined;
-      if (provider === 'new-api') {
-        const credential = NewApiCredentialSchema.safeParse(safeJson(saved));
-        if (!credential.success) return null;
-        if (
-          status.notice.credential_id !== undefined &&
-          credential.data.id !== status.notice.credential_id
-        ) {
-          return null;
-        }
-        apiKey = credential.data.api_key;
-        baseUrl = credential.data.base_url;
-      }
-      const resolvedModel = model?.trim() || status.text_model;
-      if (!resolvedModel) return null;
-      const result = await this.providers[provider].generateText(
-        {
-          model: resolvedModel,
-          system: input.system,
-          prompt: input.prompt,
-          jsonSchema: input.json_schema,
-          maxOutputTokens: outputLimit(provider, input.max_output_tokens),
-          signal: AbortSignal.timeout(timeoutMs),
-        },
-        apiKey,
-        baseUrl,
-      );
-      // Half a sentence is worse than the caller's own words.
-      if (result.finish === 'max_tokens') return null;
-      const text = result.text.trim();
-      return text || null;
-    } catch {
-      return null;
     }
   }
 
@@ -1514,6 +1559,24 @@ export class AiService {
       }
       const task = row.task === null ? null : AiTaskSchema.parse(JSON.parse(row.task));
       if (this.beforeDispatch && !this.beforeDispatch(row.id)) throw contextChanged();
+      if (isChatStep(parseJson(row.remote_state))) {
+        const { result, answer } = await this.runChatStep(
+          row,
+          provider,
+          input,
+          apiKey,
+          baseUrl,
+          controller.signal,
+        );
+        if (this.isCancelled(row.id)) return;
+        this.recordUsage(row, provider, result.model, result.usage);
+        this.finish(row.id, provider, 'succeeded', {
+          result: JSON.stringify({ text: result.text, json: answer }),
+          error: null,
+          error_code: null,
+        });
+        return;
+      }
       const execute = task === null ? undefined : this.executors.get(task.type);
       let result: AiTextResult =
         task !== null && execute !== undefined

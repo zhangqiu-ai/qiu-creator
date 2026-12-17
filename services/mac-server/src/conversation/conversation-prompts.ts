@@ -1,3 +1,4 @@
+import { USED_MEMORY_PROPERTY } from '../memory/prompt.js';
 import {
   PLATFORM_RULES,
   ruleMax,
@@ -170,8 +171,12 @@ export function targetBlock(
   return [`本輪目標：原稿的${where}`, ...keep, '<目標原文>', current, '</目標原文>'].join('\n');
 }
 
-/** The tool for the target: its input is the new text (or tags). */
-export function rewriteTool(target: ConversationTarget): AiChatTool {
+/**
+ * The tool for the target: its input is the new text (or tags), and which of
+ * the numbered memories went into it when the request has any.
+ */
+export function rewriteTool(target: ConversationTarget, memories = false): AiChatTool {
+  const used = memories ? { used_memory: USED_MEMORY_PROPERTY } : {};
   if (target.kind === 'variant' && target.field === 'tags') {
     return {
       name: REWRITE_TOOL_NAME,
@@ -184,8 +189,9 @@ export function rewriteTool(target: ConversationTarget): AiChatTool {
             items: { type: 'string' },
             description: '新的標籤，不加 # 號',
           },
+          ...used,
         },
-        required: ['tags'],
+        required: ['tags', ...Object.keys(used)],
         additionalProperties: false,
       },
     };
@@ -198,8 +204,9 @@ export function rewriteTool(target: ConversationTarget): AiChatTool {
       type: 'object',
       properties: {
         text: { type: 'string', description: '改寫後的目標文字（Markdown 或純文字，同原文）' },
+        ...used,
       },
-      required: ['text'],
+      required: ['text', ...Object.keys(used)],
       additionalProperties: false,
     },
   };

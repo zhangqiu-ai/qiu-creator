@@ -59,7 +59,7 @@ it('retract withdraws memories drawn from that message, keeps other sources, the
   const shared = items.find((i) => i.sources.some((s) => s.ref === first.ref));
   if (!explicit || !shared) throw new Error('Expected both memories to be extracted');
   expect(shared.sources.map((s) => s.ref).sort()).toEqual([first.ref, second.ref].sort());
-  expect(m.recall(turn('我偏好什麼標題')).map((i) => i.id)).toEqual([explicit.id]);
+  expect(m.notes(turn('我偏好什麼標題')).items.map((i) => i.id)).toEqual([explicit.id]);
 
   // The Bot turns and a reminder tied to the memory, which retract must not touch.
   botRow(db, only.ref, only.text);
@@ -74,12 +74,12 @@ it('retract withdraws memories drawn from that message, keeps other sources, the
 
   // Both memories with evidence from a retracted message are withdrawn.
   expect(m.list().items).toEqual([]);
-  expect(m.recall(turn('我偏好什麼標題'))).toEqual([]);
+  expect(m.notes(turn('我偏好什麼標題')).items).toEqual([]);
   // A retracted message is never drawn again.
   ask(m, only);
   for (let i = 0; i < 4; i++) m.tick();
   expect(m.list().items.map((i) => i.id)).not.toContain(explicit.id);
-  expect(m.recall(turn('我偏好什麼標題'))).toEqual([]);
+  expect(m.notes(turn('我偏好什麼標題')).items).toEqual([]);
 
   // The other message is still a usable source: repeating it infers again.
   ask(m, turn('我喜歡短句'));

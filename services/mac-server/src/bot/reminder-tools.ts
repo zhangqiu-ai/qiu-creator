@@ -152,6 +152,11 @@ function hasExplicitCalendarDate(text: string): boolean {
     /\d{4}[-/年]\d{1,2}[-/月]\d{1,2}/u.test(text) ||
     /\d{1,2}\s*月\s*\d{1,2}\s*[日號号]?/u.test(text) ||
     /(?:^|[^\d])\d{1,2}\/\d{1,2}(?!\d)/u.test(text) ||
+    // 「周五下午四點」, 「15 號」, 「大後天」: a day that the clock alone does not tell.
+    /(?:周|週|星期|礼拜|禮拜)[一二三四五六日天末]/u.test(text) ||
+    /(?:\d{1,2}|[一二三]?十[一二三四五六七八九]?|[一二三四五六七八九])\s*[號号]/u.test(text) ||
+    /大[後后]天|月底|天之?[後后]/u.test(text) ||
+    /\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b/iu.test(text) ||
     /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}\b/iu.test(text)
   );
 }
@@ -702,6 +707,11 @@ function conditionNote(condition: Config['condition'], lang: Lang): string {
     );
   }
   return '';
+}
+
+/** 「每天 20:00」, with its condition. */
+export function describeReminder(rule: Config, lang: Lang, nowMs = Date.now()): string {
+  return naturalScheduleText(rule, lang, nowMs) + conditionNote(rule.condition, lang);
 }
 
 function expired(rule: Config, nowMs = Date.now()) {
@@ -1381,6 +1391,7 @@ export function executeReminder(
   };
 }
 
+/** What a reminder action would do, for the author to confirm; or what is still missing (`reply`). */
 export function planReminder(
   service: ReminderService,
   actor: Principal,
@@ -1388,19 +1399,34 @@ export function planReminder(
   lang: Lang,
   timezone: string,
   context?: ReminderTurnContext,
-): { reply: string; pending?: ReminderPending } {
+): {
+  reply: string;
+  pending?: ReminderPending;
+  /** What a new or changed reminder will be. */
+  plan?: { title: string; rule: Config; next_at: string | null };
+} {
   const nowMs = context?.now ?? Date.now();
   const state = service.list(actor);
   const clean = resolveSpokenReminderInput(inputSchema.parse(input), timezone, context);
   const { reply, change } = review(state, clean, lang, timezone, nowMs, context);
   if (!change) return { reply };
+  const { title, replacement: rule } = change;
   return {
     reply,
     pending: { input: clean, timezone, digest: digest(state, actor, clean, change) },
+    ...(rule === undefined
+      ? {}
+      : {
+          plan: {
+            title,
+            rule,
+            next_at: new LocalSchedule(rule.timezone).next(rule.trigger, nowMs, true),
+          },
+        }),
   };
 }
 
-// Retained for backward-compatible resolution of any pre-upgrade pending confirmation row.
+/** The author said yes to what `planReminder` proposed. */
 export function confirmReminder(
   service: ReminderService,
   actor: Principal,

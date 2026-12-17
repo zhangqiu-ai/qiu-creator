@@ -1,10 +1,13 @@
 import {
+  BotJoinRequestSchema,
   BotMessageRemovalSchema,
   BotPageSchema,
   BotResolveSchema,
+  BotRetryRequestSchema,
   BotQuerySchema,
   BotSendRequestSchema,
   BotTaskSchema,
+  BotUndoRequestSchema,
   ErrorResponseSchema,
   IDEMPOTENT_REPLAYED_HEADER,
   IdSchema,
@@ -62,6 +65,62 @@ export function registerBotRoutes(app: App, bot: BotService) {
       },
     },
     (req) => bot.resolve(req.params.id, req.body, requirePrincipal(req.principal)),
+  );
+  // QC-285: one turn, followed, tried again, added to and taken back.
+  app.get(
+    '/api/v1/bot/tasks/:id',
+    {
+      schema: {
+        description:
+          'One turn as it is now, with the words written so far. For following `bot.stream`: read it when an event was missed.',
+        params: z.object({ id: IdSchema }),
+        response: { 200: BotTaskSchema, ...errors },
+      },
+    },
+    (req) => bot.get(req.params.id),
+  );
+  app.post(
+    '/api/v1/bot/tasks/:id/retry',
+    {
+      schema: {
+        description:
+          'Answer a failed or stopped turn again in place, or one failed step (`change_id`). What was done is not done twice. `attempt` is the one to try again; repeating it changes nothing. 409 `revision_conflict` when the work changed since: send `use_latest` to go on from the latest.',
+        params: z.object({ id: IdSchema }),
+        body: BotRetryRequestSchema,
+        response: { 202: BotTaskSchema, ...errors },
+      },
+    },
+    (req, reply) => {
+      const task = bot.retry(req.params.id, req.body, requirePrincipal(req.principal));
+      reply.code(202);
+      return task;
+    },
+  );
+  app.post(
+    '/api/v1/bot/tasks/:id/messages',
+    {
+      schema: {
+        description:
+          'Add to the request while the Bot works on it. 409 once the reply is being written or done: send it as a message of its own.',
+        params: z.object({ id: IdSchema }),
+        body: BotJoinRequestSchema,
+        response: { 200: BotTaskSchema, ...errors },
+      },
+    },
+    (req) => bot.join(req.params.id, req.body, requirePrincipal(req.principal)),
+  );
+  app.post(
+    '/api/v1/bot/tasks/:id/undo',
+    {
+      schema: {
+        description:
+          'Take back one change of the turn, or do it again (`redo`). 409 `revision_conflict` when it was changed since.',
+        params: z.object({ id: IdSchema }),
+        body: BotUndoRequestSchema,
+        response: { 200: BotTaskSchema, ...errors },
+      },
+    },
+    (req) => bot.undo(req.params.id, req.body, requirePrincipal(req.principal)),
   );
   // mobile-bot-cleanup-api: a task is one turn, the author's message and the reply.
   app.delete(

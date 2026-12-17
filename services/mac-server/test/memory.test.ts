@@ -51,11 +51,12 @@ it('recalls a cited preference across 100 turns, retry and restart without readi
   for (let i = 0; i < 6; i++) m.tick();
   close();
   const next = open().m;
-  const used = next.recall(turn('我偏好什么标题'));
+  const used = next.notes(turn('我偏好什么标题')).items;
   expect(used).toHaveLength(1);
   expect(used[0]?.sources.map((s) => s.ref)).toEqual([t.ref]);
   expect(next.list().items).toHaveLength(1);
-  expect(next.recall(turn('家裡有幾個女兒'))).toEqual([]);
+  // Given with any request (QC-279), and nothing the fictional character said is.
+  expect(next.notes(turn('家裡有幾個女兒')).items.map((i) => i.id)).toEqual([used[0]?.id]);
   expect(next.list().pending).toBe(0);
 });
 it('rejects stale publication, replays revocations over an old backup, quarantines a disconnected copy', async () => {
@@ -74,7 +75,7 @@ it('rejects stale publication, replays revocations over an old backup, quarantin
   expect(updated.revision).toBe(2);
   expect(m.publish(draft)).toBe(false);
   expect(() => m.apply({ op: 'disable', id: old.id, revision: 1 })).toThrow();
-  expect(m.recall(turn('标题'))[0]?.content).toBe('以後用描述性標題');
+  expect(m.notes(turn('标题')).items[0]?.content).toBe('以後用描述性標題');
   m.tick();
   m.apply({ op: 'forget', id: updated.id, revision: 2 });
   expect(m.historyAllowed(t.ref, {})).toBe(false);
@@ -91,7 +92,7 @@ it('rejects stale publication, replays revocations over an old backup, quarantin
   fs.copyFileSync(backup, file);
   const other = open(true).m;
   expect(other.list().quarantined).toBe(true);
-  expect(other.recall(turn('標題'))).toEqual([]);
+  expect(other.notes(turn('標題')).items).toEqual([]);
 });
 it('requires an independent scope and policy, honors mode and will not treat work limits as personal', () => {
   const { m, db, layout } = create();
@@ -105,12 +106,12 @@ it('requires an independent scope and policy, honors mode and will not treat wor
   ask(m, turn('這篇 600 字', { work_id }));
   m.tick();
   m.apply({ op: 'policy', project_id: b, inherit: false });
-  expect(m.recall(turn('标题字数', { work_id, project_id: b })).map((x) => x.content)).toEqual([
-    '這篇 600 字',
-  ]);
-  expect(m.recall(turn('标题字数', { work_id, project_id: a }))).toHaveLength(3);
-  expect(m.recall(turn('标题字数', { memory_mode: 'read_only' }))).toHaveLength(1);
-  expect(m.recall(turn('标题字数', { memory_mode: 'off' }))).toEqual([]);
+  expect(m.notes(turn('标题字数', { work_id, project_id: b })).items.map((x) => x.content)).toEqual(
+    ['這篇 600 字'],
+  );
+  expect(m.notes(turn('标题字数', { work_id, project_id: a })).items).toHaveLength(3);
+  expect(m.notes(turn('标题字数', { memory_mode: 'read_only' })).items).toHaveLength(1);
+  expect(m.notes(turn('标题字数', { memory_mode: 'off' })).items).toEqual([]);
   ask(m, turn('記住不要保存這句', { memory_mode: 'read_only' }));
   ask(m, turn('記住密碼是秘密'));
   ask(m, turn('我會替你發布'));
@@ -140,20 +141,20 @@ it('uses separate evidence and supports reversible suspension, view comparison a
     '我喜歡短句',
   );
   m.apply({ op: 'disable', id: inferred.id, revision: 1 });
-  expect(m.recall(turn('短句'))).toEqual([]);
+  expect(m.notes(turn('短句')).items.map((i) => i.content)).toEqual(['我偏好繁體中文']);
   m.apply({ op: 'enable', id: inferred.id, revision: 2 });
-  expect(m.recall(turn('短句'))[0]?.id).toBe(inferred.id);
+  expect(m.notes(turn('短句')).items.map((i) => i.id)).toContain(inferred.id);
 });
 it('never indexes or sends a withdrawn memory again, from its source, a retry or the background', () => {
   const { m, db } = create();
   const t = turn('記住標題簡短');
   ask(m, t);
-  const item = m.recall(turn('标题'))[0];
+  const item = m.notes(turn('标题')).items[0];
   if (!item) throw new Error('Expected the memory');
   const indexed = () => db.prepare('SELECT body FROM memory_fts').all();
   expect(indexed()).toHaveLength(1);
   const job = randomUUID();
-  m.track(t, m.buildContext(turn('标题')).used, job);
+  m.attach(t, job, m.notes(turn('标题')).items);
   expect(m.canSend(job)).toBe(true);
   m.apply({ op: 'forget', id: item.id, revision: item.revision });
   expect(m.canSend(job)).toBe(false);
@@ -162,7 +163,7 @@ it('never indexes or sends a withdrawn memory again, from its source, a retry or
   m.tick();
   expect(indexed()).toEqual([]);
   expect(m.list()).toMatchObject({ items: [], pending: 0, degraded: false });
-  expect(m.recall(turn('标题'))).toEqual([]);
+  expect(m.notes(turn('标题')).items).toEqual([]);
 });
 it('rechecks summary evidence when a paired editor corrects a preference and does not retain a deleted source in history', () => {
   const { m } = create();
@@ -224,7 +225,7 @@ it('keeps legacy project backfill within the selected project on a shared work a
   next.tick();
   expect(next.list().backfill).toBe(false);
   expect(next.list().items).toHaveLength(22);
-  expect(next.recall(turn('标题', { work_id, project_id: a }))).toHaveLength(22);
-  expect(next.recall(turn('标题', { work_id, project_id: b }))).toEqual([]);
-  expect(next.recall(turn('标题', { work_id }))).toEqual([]);
+  expect(next.notes(turn('标题', { work_id, project_id: a })).items).toHaveLength(22);
+  expect(next.notes(turn('标题', { work_id, project_id: b })).items).toEqual([]);
+  expect(next.notes(turn('标题', { work_id })).items).toEqual([]);
 });

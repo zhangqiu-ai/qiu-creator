@@ -1,4 +1,5 @@
 import type { MemoryUse } from '@qiu-creator/contracts';
+import { foldForSearch } from '@qiu-creator/domain/search';
 import type { Db } from '../db/database.js';
 import type { MemoryOptions } from './service.js';
 
@@ -6,6 +7,20 @@ import type { MemoryOptions } from './service.js';
 const REDACTED = JSON.stringify({ system: '', prompt: '已撤回', max_output_tokens: 16 });
 /** Answers of these only exist in the chat; other entries write into works, which stay. */
 const CHAT: ReadonlySet<string> = new Set(['bot', 'home', 'conversation']);
+
+const letters = (text: string): string => foldForSearch(text).replace(/[\s\p{P}\p{S}]+/gu, '');
+/** Shared letters that are no accident. */
+const SHARED = 6;
+
+/** Whether `text` says what the memory says: six letters in a row, or all of a shorter one. */
+export function mentions(memory: string, text: string): boolean {
+  const [needle, hay] = [Array.from(letters(memory)), letters(text)];
+  if (needle.length === 0) return false;
+  if (needle.length <= SHARED) return hay.includes(needle.join(''));
+  return needle.some(
+    (_, i) => i + SHARED <= needle.length && hay.includes(needle.slice(i, i + SHARED).join('')),
+  );
+}
 
 export interface TraceItem {
   kind: MemoryUse['kind'];
@@ -25,6 +40,7 @@ export interface Trace {
 }
 interface TraceRow {
   id: number;
+  ref: string;
   job_id: string | null;
   entry: string;
   context: string;
@@ -45,15 +61,14 @@ export class MemoryTraces {
 
   /**
    * Remember what the request `jobId` of the turn `ref` was given. The same
-   * request again replaces the list and stays withdrawn if it was. Until the
-   * models report what they used (S2), everything given counts as used.
+   * request again replaces the list and stays withdrawn if it was.
    */
   record(
     ref: string,
     jobId: string | null,
     entry: string,
     context: MemoryOptions,
-    uses: readonly MemoryUse[],
+    uses: readonly (MemoryUse & { used: boolean; alias?: string })[],
   ): void {
     const known = this.db
       .prepare<[string, string | null], { id: number }>(
@@ -72,30 +87,40 @@ export class MemoryTraces {
         .prepare('INSERT INTO memory_traces(ref,job_id,entry,context,created_at) VALUES(?,?,?,?,?)')
         .run(ref, jobId, entry, JSON.stringify(context), new Date().toISOString()).lastInsertRowid;
     const insert = this.db.prepare(
-      'INSERT OR IGNORE INTO memory_trace_items(trace_id,kind,target_id,revision,title,used) VALUES(?,?,?,?,?,1)',
+      'INSERT OR IGNORE INTO memory_trace_items(trace_id,kind,target_id,revision,title,alias,used) VALUES(?,?,?,?,?,?,?)',
     );
     // The words of a memory live in one place only, so forgetting it is enough.
     for (const u of uses)
-      insert.run(id, u.kind, u.id, u.revision, u.kind === 'memory' ? '' : u.title);
+      insert.run(
+        id,
+        u.kind,
+        u.id,
+        u.revision,
+        u.kind === 'memory' ? '' : u.title,
+        u.alias ?? null,
+        u.used ? 1 : 0,
+      );
   }
 
-  /** The request `from` is sent once more as `to`: it was given the same things. */
-  copy(from: string, to: string): void {
-    for (const row of this.rows('job_id', from)) {
-      const id = this.db
-        .prepare(
-          `INSERT INTO memory_traces(ref,job_id,entry,context,reported,stale,blocked,created_at)
-           SELECT ref,?,entry,context,reported,stale,blocked,? FROM memory_traces WHERE id=?`,
-        )
-        .run(to, new Date().toISOString(), row.id).lastInsertRowid;
-      this.db
-        .prepare(
-          `INSERT INTO memory_trace_items(trace_id,kind,target_id,revision,title,alias,used)
-           SELECT ?,kind,target_id,revision,title,alias,used FROM memory_trace_items
-           WHERE trace_id=? ORDER BY rowid`,
-        )
-        .run(id, row.id);
-    }
+  /** The memories given to any request of the turn. */
+  given(ref: string): string[] {
+    return this.db
+      .prepare<[string], { id: string }>(
+        `SELECT DISTINCT i.target_id id FROM memory_trace_items i JOIN memory_traces t ON t.id=i.trace_id
+         WHERE t.ref=? AND i.kind='memory'`,
+      )
+      .all(ref)
+      .map((row) => row.id);
+  }
+
+  /** The turn used this memory, in whichever of its requests it was given. */
+  markUsed(ref: string, memory: string): void {
+    this.db
+      .prepare(
+        `UPDATE memory_trace_items SET used=1 WHERE kind='memory' AND target_id=?
+         AND trace_id IN (SELECT id FROM memory_traces WHERE ref=?)`,
+      )
+      .run(memory, ref);
   }
 
   ofTurn(ref: string): Trace[] {
@@ -152,6 +177,12 @@ export class MemoryTraces {
 
   private redact(row: TraceRow, dropResult: boolean): void {
     this.db.prepare('UPDATE memory_traces SET stale=1 WHERE id=?').run(row.id);
+    // A Bot turn keeps what its next request would be sent with (QC-285).
+    this.db
+      .prepare(
+        "UPDATE bot_tasks SET state=json_remove(state,'$.opening','$.log','$.calls','$.failures') WHERE id=?",
+      )
+      .run(row.ref);
     if (row.job_id === null) return;
     this.db
       .prepare(

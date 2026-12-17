@@ -12,6 +12,8 @@ import {
   WorkRefSchema,
   WorkRefsQuerySchema,
   WorkSchema,
+  WorkStatusSchema,
+  WorkTypeSchema,
   type CreateWorkRequest,
   type ProjectMatch,
   type ExternalState,
@@ -30,6 +32,8 @@ import {
   type WorkRefsQuery,
   type WorkRefsResponse,
   type WorkRemoval,
+  type WorkStatus,
+  type WorkType,
 } from '@qiu-creator/contracts';
 import {
   checkRevision,
@@ -101,6 +105,26 @@ interface WorkRefRow {
   storage_mode: string;
   external_state: string | null;
   project_ids: string;
+}
+
+type DatedRow = Omit<WorkRefRow, 'current_revision_id' | 'storage_mode' | 'external_state'> & {
+  created_at: string;
+  updated_at: string;
+  published_at: string | null;
+};
+
+/** A work as the Bot counts and sorts it (QC-285). */
+export interface DatedWork {
+  id: string;
+  title: string;
+  type: WorkType;
+  status: WorkStatus;
+  tags: string[];
+  project_ids: string[];
+  created_at: string;
+  updated_at: string;
+  /** When it was last marked published; null when it is not, or that was never recorded. */
+  published_at: string | null;
 }
 
 /** What 最近刪除 needs to know about a work (QC-051). */
@@ -456,6 +480,48 @@ export class WorkService {
       )
       .all(...params);
     return { items: rows.map(toWorkRef), total };
+  }
+
+  /**
+   * Every work matching the filters with its dates, newest edit first, and
+   * without opening any file (QC-285: the Bot counts, groups and sorts them).
+   */
+  dated({
+    ids,
+    ...query
+  }: WorkFacetsQuery & { type?: WorkType; ids?: string[] } = {}): DatedWork[] {
+    const { type, ...filters } = query;
+    const { where, params } = this.filterSql({ ...WorkFacetsQuerySchema.parse(filters), type });
+    if (ids !== undefined) {
+      where.push('w.id IN (SELECT value FROM json_each(?))');
+      params.push(JSON.stringify(ids));
+    }
+    return this.db
+      .prepare<(string | number)[], DatedRow>(
+        `SELECT w.id, w.title, w.type, w.status, w.tags, w.created_at, w.updated_at,
+                e.at AS published_at,
+                (SELECT json_group_array(id) FROM (
+                   SELECT p.id FROM work_projects wp JOIN projects p ON p.id = wp.project_id
+                   WHERE wp.work_id = w.id AND p.deleted_at IS NULL
+                   ORDER BY p.sort_order, p.id)) AS project_ids
+         FROM works w
+         LEFT JOIN (SELECT subject, max(at) AS at FROM reminder_events
+                    WHERE kind = 'published' GROUP BY subject) e ON e.subject = w.id
+         WHERE ${where.join(' AND ')} ORDER BY w.updated_at DESC, w.id`,
+      )
+      .all(...params)
+      .map((row) => ({
+        id: row.id,
+        title: row.title,
+        type: WorkTypeSchema.parse(row.type),
+        status: WorkStatusSchema.parse(row.status),
+        tags: JSON.parse(row.tags) as string[],
+        project_ids: JSON.parse(row.project_ids) as string[],
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        // Marked as something else since: it counts as not published.
+        published_at: row.status === 'published' ? row.published_at : null,
+      }));
   }
 
   /** The list filters shared by `list`, `facets` and `refs` (all but `ids` and paging). */

@@ -24,6 +24,9 @@ export interface FakeReply {
   pauseMs?: number;
 }
 
+/** A reply, or one that depends on what was asked. */
+export type Scripted = FakeReply | ((seen: SeenRequest) => FakeReply);
+
 /** A streamed reply: text in pieces, then optionally one tool call. */
 export interface StreamScript {
   chunks: readonly string[];
@@ -479,7 +482,7 @@ export class FakeAiServer {
   readonly seen: SeenRequest[] = [];
   /** Requests whose client went away before the reply (aborts). */
   readonly aborted: SeenRequest[] = [];
-  private readonly queues: Record<Provider, FakeReply[]> = {
+  private readonly queues: Record<Provider, Scripted[]> = {
     anthropic: [],
     openai: [],
     gemini: [],
@@ -500,7 +503,7 @@ export class FakeAiServer {
   readonly imageReplies: FakeReply[] = [];
   readonly imageRequests: Record<string, unknown>[] = [];
 
-  script(provider: Provider, ...replies: FakeReply[]): void {
+  script(provider: Provider, ...replies: Scripted[]): void {
     this.queues[provider].push(...replies);
   }
 
@@ -575,7 +578,8 @@ export class FakeAiServer {
           body: raw === '' ? {} : (JSON.parse(raw) as Record<string, unknown>),
         };
         this.seen.push(seen);
-        const reply = this.queues[provider].shift() ?? ok(provider, 'default reply');
+        const next = this.queues[provider].shift() ?? ok(provider, 'default reply');
+        const reply = typeof next === 'function' ? next(seen) : next;
         const send = (): void => {
           // Only the response side tells whether the client is still there: Node
           // marks a fully read request `destroyed` (autoDestroy) right away.
