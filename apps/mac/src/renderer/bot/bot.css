@@ -1,0 +1,945 @@
+/*
+ * The Bot's replies (QC-286, docs/design/prototype/html/bot): what it says has no bubble and lines
+ * up with its cards. Put `bx` on any conversation that shows them. Parts come from UI SDK, so the
+ * states are its attributes.
+ */
+.bx {
+  --bx-curve: cubic-bezier(0.22, 0.8, 0.24, 1);
+  --bx-bar: color-mix(in srgb, #02a8ff 55%, var(--qc-surface));
+  --bx-new: color-mix(in srgb, var(--qc-ok) 18%, var(--qc-surface));
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+:where(.bx, .bx-menu) :where(p, ul, ol, dl, dd) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:where(.bx) :where(button) {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+:where(.bx) :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+:where(.bx) :where(button:focus-visible, a:focus-visible) {
+  outline: 2px solid var(--qc-accent);
+  outline-offset: -2px;
+}
+:where(.bx) :where(button:disabled, button[data-disabled]) {
+  cursor: default;
+}
+.bx-turn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.bx-sep {
+  align-self: center;
+  color: var(--qc-ink2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.bx-me {
+  align-self: flex-end;
+  max-width: 80%;
+  padding: 8px 12px;
+  border-radius: 12px 12px 4px;
+  background: var(--qc-sunken);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.bx-me--more {
+  margin-top: -2px;
+}
+.bx-a {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+}
+.bx-rest {
+  display: contents;
+}
+
+/* ---- text ---- */
+.bx-in {
+  max-width: 100%;
+  padding: 4px 32px 4px 0;
+  overflow-wrap: anywhere;
+}
+.bx-in .yj-md > * {
+  margin: 0 0 10px;
+  white-space: pre-wrap;
+}
+.bx-in .yj-md > :last-child {
+  margin-bottom: 0;
+}
+.bx-in :is(h1, h2, h3, h4, h5, h6) {
+  font-size: inherit;
+  font-weight: 600;
+}
+.bx-in .yj-md :is(ul, ol) {
+  padding-inline-start: 20px;
+  white-space: normal;
+}
+.bx-in .yj-md ul {
+  list-style: disc;
+}
+.bx-in .yj-md ol {
+  list-style: decimal;
+}
+.bx-in .yj-md li {
+  margin: 2px 0;
+  white-space: pre-wrap;
+}
+.bx-in .yj-md blockquote {
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--qc-line);
+  color: var(--qc-ink2);
+}
+.bx-in .yj-md code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--qc-sunken);
+  font-family: var(--qc-font-mono);
+  font-size: 12px;
+}
+.bx-in .yj-md pre {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--qc-sunken);
+  overflow-x: auto;
+}
+.bx-in .yj-md pre code {
+  padding: 0;
+  background: none;
+}
+.bx-in .yj-md td,
+.bx-in .yj-md th {
+  padding: 2px 8px;
+  border: 1px solid var(--qc-line);
+}
+.bx-word {
+  animation: bx-fade 260ms ease-out backwards;
+}
+.bx-cite,
+.bx-num {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--qc-ink) 9%, transparent);
+  color: var(--qc-ink2);
+  font-size: 12px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.bx-cite {
+  position: relative;
+  margin-inline: 3px;
+  vertical-align: 2px;
+}
+.bx-cite::after {
+  content: '';
+  position: absolute;
+  inset: -5px -3px;
+}
+@keyframes bx-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---- waiting: the Bot itself. Nothing counts, nothing spins. ---- */
+.bx-wait {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 34px;
+  color: var(--qc-ink2);
+  font-size: 13px;
+}
+.bx-wait > span {
+  animation: bx-fade 240ms ease-out;
+}
+.bx-face {
+  flex: none;
+  position: relative;
+  display: block;
+  width: 34px;
+  height: 34px;
+  background: url('./mascot.png') center / contain no-repeat;
+}
+.bx-face[data-alive] {
+  animation: bx-breathe 2.6s ease-in-out infinite;
+}
+.bx-eyes {
+  position: absolute;
+  inset: 40% 0 auto;
+  display: flex;
+  justify-content: center;
+  gap: 18%;
+}
+.bx-face[data-alive] .bx-eyes {
+  animation: bx-look 5.2s var(--bx-curve) infinite;
+}
+.bx-eyes i {
+  width: 4px;
+  height: 8px;
+  border-radius: 2px;
+  background: #fff;
+}
+.bx-face[data-alive] .bx-eyes i {
+  animation: bx-blink 5.2s ease-in-out infinite;
+}
+.bx-gone {
+  position: absolute;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  animation: bx-leave 190ms ease-in forwards;
+}
+@keyframes bx-leave {
+  to {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes bx-breathe {
+  0%,
+  100% {
+    transform: translateY(1px) scale(1);
+  }
+  50% {
+    transform: translateY(-1.5px) scale(1.05, 1.02);
+  }
+}
+@keyframes bx-look {
+  0%,
+  12%,
+  68%,
+  100% {
+    transform: translate(0, 0);
+  }
+  18%,
+  34% {
+    transform: translate(-3.5px, -2px);
+  }
+  42%,
+  60% {
+    transform: translate(3.5px, -1.5px);
+  }
+}
+@keyframes bx-blink {
+  0%,
+  36%,
+  41%,
+  76%,
+  81%,
+  84%,
+  89%,
+  100% {
+    transform: scaleY(1);
+  }
+  38.5%,
+  78.5%,
+  86.5% {
+    transform: scaleY(0.12);
+  }
+}
+
+/* ---- failed, stopped, waiting for its time: one calm line ---- */
+.bx-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 14px;
+  min-height: 34px;
+  padding-inline-end: 32px;
+  overflow-wrap: anywhere;
+}
+.bx-line--quiet {
+  min-height: 28px;
+  color: var(--qc-ink2);
+  font-size: 13px;
+}
+.bx-line > span {
+  min-width: 0;
+  max-width: 100%;
+}
+.bx .bx-text-btn {
+  min-height: 28px;
+  color: var(--qc-accent);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.bx .bx-text-btn--quiet {
+  color: var(--qc-ink2);
+}
+.bx .bx-text-btn:hover:not(:disabled, [data-disabled]) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.bx .bx-text-btn:is(:disabled, [data-disabled]) {
+  opacity: 0.5;
+}
+.bx-error {
+  color: var(--qc-bad);
+  font-size: 12px;
+}
+
+/* ---- cards ---- */
+.bx-card {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid var(--qc-line);
+  border-radius: var(--qc-radius-card);
+  background: var(--qc-surface);
+  overflow: hidden;
+}
+.bx .bx-row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+}
+.bx :is(button, a).bx-row:hover:not(:disabled, [data-disabled]),
+.bx-row[data-on] {
+  background: var(--qc-sunken);
+}
+.bx-card li + li,
+.bx-dids,
+.bx .bx-more,
+.bx-inline {
+  border-top: 1px solid var(--qc-line);
+}
+.bx .bx-row > svg,
+.bx-link > svg {
+  flex: none;
+  color: var(--qc-ink3);
+  transition: transform 0.2s var(--bx-curve);
+}
+.bx [aria-expanded='true'] > svg:last-child,
+.bx [aria-expanded='true'] > .bx-row > svg:last-child {
+  transform: rotate(180deg);
+}
+.bx-cover {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  aspect-ratio: 4 / 3;
+  border-radius: 6px;
+  background: var(--qc-sunken);
+  color: var(--qc-ink3);
+  overflow: hidden;
+}
+.bx-cover img,
+.bx-tiles img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.bx-what {
+  flex: 1;
+  min-width: 0;
+}
+.bx-what b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.bx-what small,
+.bx-note {
+  display: block;
+  margin-top: 2px;
+  color: var(--qc-ink2);
+  font-size: 12px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.bx .bx-more {
+  justify-content: center;
+  min-height: 44px;
+  color: var(--qc-accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+.bx .bx-big {
+  display: block;
+  width: 100%;
+}
+.bx-big .bx-cover {
+  width: 100%;
+  aspect-ratio: 5 / 2;
+  border-radius: 0;
+}
+.bx-big .bx-row {
+  padding-block: 12px;
+}
+.bx-big b {
+  font-weight: 600;
+}
+.bx-inline {
+  background: var(--qc-bg);
+}
+.bx-inline .bx-inline {
+  padding-inline-start: 12px;
+}
+.bx-hold {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 44px;
+  padding-inline: 14px;
+  color: var(--qc-ink2);
+  font-size: 12px;
+}
+
+/* groups and projects */
+.bx-name {
+  flex: none;
+  width: 7em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bx-name--wide {
+  flex: 1;
+  width: auto;
+}
+.bx-bar {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.bx-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--bx-bar);
+  transform-origin: left;
+}
+.bx-count {
+  flex: none;
+  min-width: 24px;
+  font-weight: 600;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.bx-ago {
+  flex: none;
+  color: var(--qc-ink2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* a work's platform texts */
+.bx-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 12px 14px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.bx .bx-tabs > button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--qc-sunken);
+  font-size: 13px;
+}
+.bx .bx-tabs > button[aria-selected='true'] {
+  background: var(--qc-ink);
+  color: var(--qc-surface);
+}
+.bx-inline .bx-tabs > button:not([aria-selected='true']) {
+  background: color-mix(in srgb, var(--qc-ink) 7%, transparent);
+}
+.bx-state {
+  padding: 10px 14px 0;
+  color: var(--qc-ink2);
+  font-size: 12px;
+}
+.bx-state[data-missing] {
+  color: var(--qc-warn);
+}
+.bx-field {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 12px;
+  padding: 8px 14px 10px;
+}
+.bx-field + .bx-field {
+  border-top: 1px solid var(--qc-line);
+}
+.bx-field small {
+  align-self: center;
+  color: var(--qc-ink2);
+  font-size: 12px;
+}
+.bx-field p {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.bx .copy-btn.ui-btn.ui-btn--ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  color: var(--qc-accent);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.bx .copy-btn.ui-btn:disabled {
+  opacity: 0.5;
+}
+.bx .copy-btn.ui-btn.ui-btn--ghost[data-result='copied'] {
+  color: var(--qc-ok);
+}
+.bx .copy-btn.ui-btn.ui-btn--ghost[data-result='failed'] {
+  color: var(--qc-bad);
+}
+.bx-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 14px 14px;
+}
+.bx .bx-btn,
+.bx .bx-foot .copy-btn.ui-btn.ui-btn--secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--qc-sunken);
+  color: var(--qc-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.bx-inline .bx-btn {
+  background: color-mix(in srgb, var(--qc-ink) 7%, transparent);
+}
+.bx .bx-btn:hover:not(:disabled, [data-disabled]) {
+  background: color-mix(in srgb, var(--qc-ink) 12%, transparent);
+}
+.bx .bx-btn:is(:disabled, [data-disabled]) {
+  opacity: 0.5;
+}
+.bx .bx-btn--main,
+.bx .bx-btn--main:hover:not(:disabled, [data-disabled]),
+.bx .bx-foot .copy-btn.ui-btn.ui-btn--secondary {
+  background: var(--qc-ink);
+  color: var(--qc-surface);
+}
+
+/* asks first */
+.bx-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px 12px;
+}
+.bx-ask header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--qc-ink2);
+  font-size: 13px;
+}
+.bx-ask[data-state='confirmed'] header > svg {
+  color: var(--qc-ok);
+}
+.bx-ask > b {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.bx-ask dl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 13px;
+}
+.bx-ask dl > div {
+  display: flex;
+  gap: 12px;
+}
+.bx-ask dt {
+  flex: none;
+  min-width: 2.2em;
+  color: var(--qc-ink2);
+}
+:lang(en) .bx-ask dt {
+  min-width: 3.2em;
+}
+.bx-ask dd {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bx .bx-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 28px;
+  margin-block: -4px;
+}
+.bx-link > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bx-ask .bx-inline {
+  margin: 8px -16px 0;
+}
+.bx-ask .bx-foot {
+  justify-content: flex-start;
+  padding: 10px 0 0;
+}
+.bx-said {
+  min-height: 28px;
+  color: var(--qc-ink2);
+  font-size: 13px;
+}
+
+/* what was done */
+.bx-did {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  align-items: center;
+  gap: 0 10px;
+  padding: 8px 14px;
+}
+.bx-did > svg {
+  color: var(--qc-ok);
+}
+.bx-did[data-state='failed'] > svg {
+  color: var(--qc-warn);
+}
+.bx-did:is([data-state='todo'], [data-state='busy'], [data-state='undone']) > svg {
+  color: var(--qc-ink3);
+}
+.bx-did[data-state='busy'] > svg {
+  animation: bx-turn 1.1s linear infinite;
+}
+@keyframes bx-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.bx-did b {
+  display: block;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.bx-did small {
+  display: block;
+  color: var(--qc-ink2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.bx-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 20px;
+}
+.bx-diff {
+  padding: 12px 16px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.bx-diff del {
+  color: var(--qc-ink2);
+  text-decoration-color: var(--qc-ink3);
+}
+.bx-diff ins {
+  padding-block: 1px;
+  border-radius: 3px;
+  background: var(--bx-new);
+  text-decoration: none;
+  box-decoration-break: clone;
+}
+.bx-diff small {
+  display: block;
+  color: var(--qc-ink2);
+  font-size: 12px;
+}
+.bx-note {
+  padding: 6px 16px 0;
+}
+.bx-act {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: -8px;
+  padding: 0 14px 4px 82px;
+  font-size: 13px;
+}
+.bx-act > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--qc-ok);
+}
+.bx-picked {
+  flex: none;
+  color: var(--qc-accent);
+}
+
+/* figures, pictures, sources */
+.bx-stats {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+.bx .bx-stats {
+  padding: 14px 0;
+}
+.bx-stats > div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  padding: 0 16px;
+}
+.bx-stats > div + div {
+  border-inline-start: 1px solid var(--qc-line);
+}
+.bx-stats dd {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.bx-stats dt {
+  color: var(--qc-ink2);
+  font-size: 12px;
+}
+.bx .bx-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 10px;
+  padding: 12px;
+}
+.bx-tiles li + li {
+  border-top: 0;
+}
+.bx-tiles button {
+  display: block;
+  width: 100%;
+}
+.bx-tiles button > span {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  background: var(--qc-sunken);
+  color: var(--qc-ink3);
+  overflow: hidden;
+}
+.bx-tiles small {
+  display: block;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--qc-ink2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bx-srcs > b {
+  flex: none;
+  font-weight: 500;
+}
+.bx-srcs > small {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--qc-ink2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- for who looks for it ---- */
+.bx .bx-dots {
+  position: absolute;
+  inset: 3px 0 auto auto;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--qc-ink2);
+  opacity: 0;
+}
+.bx .bx-dots:hover {
+  background: var(--qc-sunken);
+}
+.bx-turn:hover .bx-dots,
+.bx .bx-dots:is(:focus-visible, [aria-expanded='true'], [data-shown]) {
+  opacity: 1;
+}
+.bx-tech {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--qc-sunken);
+  color: var(--qc-ink2);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.bx-next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bx .bx-next button {
+  min-height: 30px;
+  padding: 4px 14px;
+  border: 1px solid var(--qc-line);
+  border-radius: 999px;
+  font-size: 13px;
+}
+.bx :is(.bx-next, .bx-starts) button:hover:not(:disabled, [data-disabled]) {
+  background: var(--qc-sunken);
+}
+.bx .bx-latest {
+  position: sticky;
+  bottom: 8px;
+  flex: none;
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-top: -60px;
+  border: 1px solid var(--qc-line);
+  border-radius: 18px;
+  background: var(--qc-surface);
+  box-shadow: 0 3px 12px rgb(0 0 0 / 0.12);
+}
+
+/* ---- nothing said yet ---- */
+.bx-hello {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+.bx-hello .bx-face {
+  width: 72px;
+  height: 72px;
+}
+.bx-hello .bx-eyes i {
+  width: 8px;
+  height: 17px;
+  border-radius: 4px;
+}
+.bx-starts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 420px;
+}
+.bx .bx-starts button {
+  min-height: 48px;
+  padding: 10px 16px;
+  border: 1px solid var(--qc-line);
+  border-radius: var(--qc-radius-card);
+}
+.bx-starts b {
+  display: block;
+  font-weight: 500;
+}
+.bx-starts small {
+  color: var(--qc-ink2);
+  font-size: 12px;
+}
+
+/* A reply that was waited for: the cards' frames are there at once, what is in them follows. */
+.bx-rest[data-live] > :is(.bx-card, .bx-next, .bx-line) {
+  animation: bx-rise 360ms var(--bx-curve) backwards;
+}
+.bx-rest[data-live] .bx-card li {
+  animation: bx-fade 300ms ease-out calc(90ms + var(--bx-n, 5) * 55ms) backwards;
+}
+.bx-card li:nth-child(1) {
+  --bx-n: 0;
+}
+.bx-card li:nth-child(2) {
+  --bx-n: 1;
+}
+.bx-card li:nth-child(3) {
+  --bx-n: 2;
+}
+.bx-card li:nth-child(4) {
+  --bx-n: 3;
+}
+.bx-card li:nth-child(5) {
+  --bx-n: 4;
+}
+@keyframes bx-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@media (width <= 640px) {
+  .bx-did {
+    grid-template-columns: 20px 1fr;
+  }
+  .bx-acts {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+}

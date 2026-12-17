@@ -1196,6 +1196,10 @@ export function App() {
                           setBotOpen(false);
                         }}
                         onOpenWork={openTab}
+                        onOpenHistory={(work) => {
+                          openTab(work);
+                          setSideAsk((a) => ({ tab: 'history', n: (a?.n ?? 0) + 1 }));
+                        }}
                         onOpenServices={() => {
                           setBotOpen(false);
                           goFrom({ page: 'settings', section: 'ai' });

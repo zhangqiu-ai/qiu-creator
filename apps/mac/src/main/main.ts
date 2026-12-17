@@ -153,6 +153,9 @@ const relay = new EventRelay({
   onConversationStream: (event) => {
     broadcast(IPC.conversationStream, event);
   },
+  onBotStream: (event) => {
+    broadcast(IPC.botStream, event);
+  },
 });
 
 /** Pasted images are queued from temporary files (QC-039); see PasteFiles. */

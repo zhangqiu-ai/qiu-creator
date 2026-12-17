@@ -1,5 +1,13 @@
-import { ApiError, type CreatorHubBotApi } from '@qiu-creator/api-client';
-import type { BotSendRequest, BotStep, BotTask, WorkListItem } from '@qiu-creator/contracts';
+import { ApiError, applyBotStream, type CreatorHubBotApi } from '@qiu-creator/api-client';
+import type {
+  BotPage,
+  BotRetryRequest,
+  BotSendRequest,
+  BotStep,
+  BotStreamEvent,
+  BotTask,
+  WorkListItem,
+} from '@qiu-creator/contracts';
 import { translate, type MessageKey } from '@qiu-creator/i18n';
 import { t } from './i18n.js';
 
@@ -78,30 +86,70 @@ export function activeTask(task: BotTask): boolean {
   return task.status === 'queued' || task.status === 'running' || task.status === 'waiting';
 }
 
-function mergeTasks(existing: BotTask[], incoming: BotTask[]): BotTask[] {
+/** The reply is being worked on or written (a check that waits for its time is not). */
+export function writingTask(task: BotTask): boolean {
+  return task.status === 'queued' || task.status === 'running';
+}
+
+/** Turns from before QC-285 have no `attempt`: they are asked again as a new message. */
+export function attemptOf(task: BotTask): number {
+  return task.attempt ?? 1;
+}
+
+/** The newer of two readings of one turn. */
+function newer(previous: BotTask, task: BotTask): BotTask {
+  // A retry goes back from ended to running: the larger attempt wins before any time is compared.
+  if (attemptOf(previous) !== attemptOf(task))
+    return attemptOf(task) > attemptOf(previous) ? task : previous;
+  // A removal does not move `updated_at`; a list read before it must not bring the words back.
+  if (
+    (previous.text_recalled_at != null && task.text_recalled_at == null) ||
+    (previous.reply_deleted_at != null && task.reply_deleted_at == null)
+  )
+    return previous;
+  // A poll may have started before a successful cancellation or a resend.
+  if (
+    previous.updated_at > task.updated_at ||
+    (!activeTask(previous) && previous.status !== task.status)
+  )
+    return previous;
+  // The stream is ahead of what a poll read.
+  if (
+    writingTask(previous) &&
+    writingTask(task) &&
+    previous.reply.length > task.reply.length &&
+    previous.reply.startsWith(task.reply)
+  )
+    return { ...task, reply: previous.reply, cards: previous.cards };
+  return task;
+}
+
+export function mergeTasks(existing: BotTask[], incoming: BotTask[]): BotTask[] {
   const byId = new Map(existing.map((item) => [item.id, item]));
   for (const task of incoming) {
     const previous = byId.get(task.id);
-    // A poll may have started before a successful cancellation or a resend.
-    if (
-      previous &&
-      (previous.updated_at > task.updated_at ||
-        (!activeTask(previous) && previous.status !== task.status))
-    )
-      continue;
-    byId.set(task.id, task);
+    byId.set(task.id, previous ? newer(previous, task) : task);
   }
   return [...byId.values()].sort((a, b) => a.seq - b.seq);
+}
+
+/** The work changed since the question, or since the change to undo. */
+export function isConflict(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 409;
 }
 
 interface BotState {
   tasks: BotTask[];
   engine: BotTask['engine'] | null;
+  /** For an empty conversation (QC-288). */
+  suggestions: NonNullable<BotPage['suggestions']>;
   more: boolean;
   loadingOlder: boolean;
   listError: unknown;
   olderError: unknown;
   resolving: ReadonlySet<string>;
+  /** Turns where one step is tried again by itself: its text and cards stay meanwhile. */
+  steps: ReadonlyMap<string, string>;
   sending: boolean;
   unsent: BotSendRequest | null;
   sendError: unknown;
@@ -109,19 +157,30 @@ interface BotState {
 
 const PAGE = 40;
 
+/** When an unanswered confirmation of a turn runs out; '' when there is none by that id. */
+function pendingUntil(task: BotTask, id: string): string {
+  const card = task.cards?.find((item) => item.kind === 'confirmation' && item.id === id);
+  if (card?.kind === 'confirmation') return card.state === 'pending' ? card.expires_at : '';
+  const old = task.status === 'waiting' ? task.confirmation : undefined;
+  return old?.id === id ? old.expires_at : '';
+}
+
 /** One in-memory conversation per connection. Closing the dialog stops polling, not the tasks. */
 export class CreatorBotSession {
   private readonly listeners = new Set<(state: BotState) => void>();
   private refreshing = false;
+  private readonly reading = new Set<string>();
   private newest: number | undefined;
   private state: BotState = {
     tasks: [],
     engine: null,
+    suggestions: [],
     more: false,
     loadingOlder: false,
     listError: null,
     olderError: null,
     resolving: new Set(),
+    steps: new Map(),
     sending: false,
     unsent: null,
     sendError: null,
@@ -142,6 +201,12 @@ export class CreatorBotSession {
 
   private update(patch: Partial<BotState>) {
     this.state = { ...this.state, ...patch };
+    if (patch.tasks) {
+      const steps = [...this.state.steps].filter(([id]) =>
+        this.state.tasks.some((task) => task.id === id && writingTask(task)),
+      );
+      if (steps.length < this.state.steps.size) this.state.steps = new Map(steps);
+    }
     for (const listener of this.listeners) listener(this.state);
   }
 
@@ -168,6 +233,7 @@ export class CreatorBotSession {
       this.update({
         tasks: mergeTasks(this.state.tasks, incoming),
         engine: head.engine,
+        suggestions: head.suggestions ?? [],
         more: first ? head.has_more : this.state.more,
         listError: null,
       });
@@ -207,18 +273,88 @@ export class CreatorBotSession {
     }
   }
 
-  async stop(id: string) {
-    const task = await this.api.cancel(id);
+  private take(task: BotTask) {
     this.update({ tasks: mergeTasks(this.state.tasks, [task]) });
+  }
+
+  /** One block of a reply as it is written. What does not fit the text at hand is read again. */
+  onStream(event: BotStreamEvent) {
+    const current = this.state.tasks.find((task) => task.id === event.task_id);
+    if (!current) {
+      // The list says what belongs to this conversation (the phone's home chat does not).
+      if (event.type === 'task') void this.refresh();
+      return;
+    }
+    const next = applyBotStream(current, event);
+    if (next === null) void this.reload(event.task_id);
+    else if (next !== current)
+      this.update({ tasks: this.state.tasks.map((task) => (task.id === next.id ? next : task)) });
+  }
+
+  async reload(id: string) {
+    if (this.reading.has(id)) return;
+    this.reading.add(id);
+    try {
+      this.take(await this.api.get(id));
+    } catch {
+      // The next poll catches up.
+    } finally {
+      this.reading.delete(id);
+    }
+  }
+
+  /** After the event stream reopens: what was written meanwhile is never sent again. */
+  resume() {
+    for (const task of this.state.tasks) if (writingTask(task)) void this.reload(task.id);
+  }
+
+  async stop(id: string) {
+    this.take(await this.api.cancel(id));
+  }
+
+  /** Answer the same message again, in place. */
+  async retry(task: BotTask, options: Omit<BotRetryRequest, 'attempt'> = {}) {
+    const next = await this.api.retry(task.id, { attempt: attemptOf(task), ...options });
+    if (options.change_id !== undefined && writingTask(next))
+      this.state.steps = new Map(this.state.steps).set(task.id, options.change_id);
+    this.take(next);
+  }
+
+  /** 撤銷 or 重做 one change. A 409 leaves everything as it is; the turn is read again. */
+  async undo(id: string, changeId: string, redo: boolean) {
+    try {
+      this.take(await this.api.undo(id, { change_id: changeId, redo }));
+    } catch (err) {
+      void this.reload(id);
+      throw err;
+    }
+  }
+
+  /**
+   * One more wish for the reply being worked on. False when it is too late for that: the words
+   * are then a message of their own.
+   */
+  async join(id: string, text: string): Promise<boolean> {
+    if (this.state.sending) return true;
+    this.update({ sending: true, sendError: null });
+    try {
+      this.take(await this.api.join(id, { text, idempotency_key: crypto.randomUUID() }));
+      return true;
+    } catch (err) {
+      if (err instanceof ApiError && [404, 409].includes(err.status)) return false;
+      this.update({ sendError: err });
+      throw err;
+    } finally {
+      this.update({ sending: false });
+    }
   }
 
   async resolve(id: string, confirmationId: string, approve: boolean) {
     const current = this.state.tasks.find((task) => task.id === id);
     if (
       this.state.resolving.has(id) ||
-      current?.status !== 'waiting' ||
-      current.confirmation?.id !== confirmationId ||
-      !(Date.parse(current.confirmation.expires_at) > Date.now())
+      !current ||
+      !(Date.parse(pendingUntil(current, confirmationId)) > Date.now())
     )
       return;
     this.update({ resolving: new Set(this.state.resolving).add(id) });
