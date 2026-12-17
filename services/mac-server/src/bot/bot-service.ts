@@ -141,6 +141,7 @@ function message(error: unknown) {
   return '工作中斷，請先檢查作品與步驟記錄，再決定是否重試。';
 }
 class BotError extends Error {}
+const CONTEXT_CHANGED = '內容或記憶已變更，請重新交辦。';
 const WRITE_STEPS = new Set(['建立原稿', '改寫原稿']);
 function effectsOf(r: Run): BotSideEffect[] {
   const found = new Set<BotSideEffect>(r.effects ?? []);
@@ -593,8 +594,14 @@ export class BotService {
         )
         .run(part === 'text' ? 1 : 0, removedAt, replyGone ? 1 : 0, removedAt, id);
       // Memories drawn from the removed words are withdrawn and never drawn again.
-      if (part === 'text') this.deps.memory.retract(id);
-      if (replyGone) this.deps.memory.retract(id + ':result');
+      if (part === 'text') {
+        this.deps.memory.retract(id);
+        this.deps.memory.messageRemoved(id, 'text');
+      }
+      if (replyGone) {
+        this.deps.memory.retract(id + ':result');
+        this.deps.memory.messageRemoved(id, 'reply');
+      }
       this.deps.feed.record('system', 'bot', 'bot.changed', {
         change: 'message_removed',
         task_id: id,
@@ -839,6 +846,8 @@ export class BotService {
         this.defer(r, 400);
         return;
       }
+      // Withdrawing a memory stops the job and clears its answer: say that, not "check the AI settings".
+      if (!this.deps.memory.canSend(job.id)) throw new BotError(CONTEXT_CHANGED);
       if (r.phase === 'model' && r.redone && !DecisionSchema.safeParse(job.result?.json).success) {
         // Asking again gave nothing: what was wrong with the first answer is the reason.
         await this.apply(r, ai.get(r.redone));
@@ -962,7 +971,7 @@ export class BotService {
         },
         { maxAttempts: 1 },
       );
-      this.deps.memory.track(r.task.id, used, job.id);
+      this.deps.memory.track(turn, used, job.id);
       r.phase = 'model';
       r.job = job.id;
       add(
@@ -1033,7 +1042,7 @@ export class BotService {
     const result = DecisionSchema.safeParse(job.result?.json);
     if (!result.success) throw new BotError('模型回傳的工作內容不完整，未寫入作品。');
     const plan = result.data;
-    if (!this.deps.memory.canSend(job.id)) throw new BotError('內容或記憶已變更，請重新交辦。');
+    if (!this.deps.memory.canSend(job.id)) throw new BotError(CONTEXT_CHANGED);
     if (r.input.channel && plan.action !== 'answer')
       throw new BotError('首頁討論不會直接修改作品。');
     const history = !r.input.channel ? this.recentHistory(r) : [];
@@ -1233,7 +1242,7 @@ export class BotService {
         },
         { maxAttempts: 1 },
       );
-      this.deps.memory.track(r.task.id, this.deps.memory.used(r.task.id), next.job.id);
+      this.deps.memory.trackAgain(job.id, next.job.id);
       r.redone = job.id;
       r.job = next.job.id;
       this.save(r, 300);

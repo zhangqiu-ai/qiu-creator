@@ -7,6 +7,7 @@ import {
   AiImageRequestSchema,
   AiImageResultSchema,
   AiJobRecordSchema,
+  ListAiJobsResponseSchema,
   AiProviderSchema,
   AiProviderStatusSchema,
   aiConsentNotice,
@@ -115,6 +116,56 @@ describe('server text as codes (QC-043)', () => {
     expect(() =>
       AiProviderStatusSchema.parse({ ...status, notice: { ...status.notice, template: 'other' } }),
     ).toThrow();
+  });
+
+  // QC-278: this is how the installed iPhone app (0.2.0, build 26) reads job lists and
+  // conversations, so a new code would leave it without any of them. A new reason goes in
+  // `error`, or in `error_detail`, next to a code the apps know.
+  it('refuses a whole list over one failure code it does not know', () => {
+    const job = (error_code: string) => ({
+      id: '11111111-1111-4111-8111-111111111111',
+      provider: 'openai',
+      model: 'm',
+      action: 'conversation',
+      status: 'failed',
+      work_id: null,
+      source_revision: null,
+      accepted_revision_id: null,
+      attempts: 1,
+      max_attempts: 1,
+      usage: null,
+      cost_usd: null,
+      estimate: {
+        provider: 'openai',
+        model: 'm',
+        input_tokens: 1,
+        max_output_tokens: 1,
+        max_cost_usd: null,
+        price: null,
+        estimated: true,
+      },
+      task: null,
+      progress: null,
+      result: null,
+      error_code,
+      error: '記憶或內容剛剛更新了，請重新送出。',
+      error_detail: null,
+      created_at: '2026-12-01T00:00:00.000Z',
+      updated_at: '2026-12-01T00:00:00.000Z',
+      started_at: null,
+      finished_at: null,
+    });
+    const read = (code: string) =>
+      ListAiJobsResponseSchema.safeParse({
+        items: [job('timeout'), job(code)],
+        total: 2,
+        limit: 50,
+        offset: 0,
+      });
+    expect(read('bad_request').error).toBeUndefined();
+    const refused = read('context_changed');
+    expect(refused.success).toBe(false);
+    expect(refused.error?.issues.map((i) => i.path.join('.'))).toEqual(['items.1.error_code']);
   });
 
   it('adds the credential_changed failure code and backup failure reasons', () => {

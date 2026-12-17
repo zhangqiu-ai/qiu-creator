@@ -233,6 +233,18 @@ export const nothingSupported = (): ProviderError =>
     AI_NOTHING_SUPPORTED,
   );
 
+/**
+ * A memory the request was given was withdrawn before it was sent (QC-278). Not a
+ * code of its own: installed phones refuse a whole list over a code they do not know.
+ */
+export const contextChanged = (): ProviderError =>
+  new ProviderError(
+    'bad_request',
+    '記憶或內容剛剛更新了，請重新送出。',
+    undefined,
+    'Context changed before dispatch',
+  );
+
 export function sanitizeDetail(detail: string): string {
   return detail
     .replace(

@@ -166,7 +166,7 @@ export function planMemory(
       ),
     };
   m.track(
-    turn.ref,
+    turn,
     [
       ...m.used(turn.ref),
       ...shown.map((i) => ({

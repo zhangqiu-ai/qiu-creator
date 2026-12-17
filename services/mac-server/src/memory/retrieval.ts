@@ -32,12 +32,8 @@ function words(text: string) {
   }
   return keys;
 }
-export interface MemoryProvider {
-  rank(query: string, eligible: MemoryItem[]): MemoryItem[];
-  index(id: string, content: string): void;
-  remove(id: string): void;
-}
-export class LocalProvider implements MemoryProvider {
+/** Orders memories the caller already allowed; it decides nothing about access. */
+export class LocalProvider {
   constructor(private readonly db: Db) {}
   remove(id: string) {
     this.db.prepare('DELETE FROM memory_fts WHERE id=?').run(id);

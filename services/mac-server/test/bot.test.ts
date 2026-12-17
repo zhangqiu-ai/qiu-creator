@@ -626,7 +626,7 @@ it('blocks a dependent approval when the recalled source was withdrawn on anothe
   });
   expect((await client.memory.list()).items).toHaveLength(0);
 });
-it('does not reuse expired facts in history or act on a mismatched project', async () => {
+it('does not give an expired fact as a memory again, keeps the turn that said it, and does not act on a mismatched project', async () => {
   const { client, phone, server, fake } = await start();
   const item = (
     await client.memory.apply({ op: 'remember', scope: 'personal', content: '合成藍鯨密語' })
@@ -645,6 +645,12 @@ it('does not reuse expired facts in history or act on a mismatched project', asy
   const other = await wait(server, await phone.bot.send(send('設成其他項目的偏好')));
   expect(other.reply).toContain('對應項目');
   expect(other.confirmation).toBeUndefined();
-  expect(JSON.stringify(fake.seen[1]?.body)).not.toContain(item.content);
+  // Running out is not being withdrawn: the turn stays what was said then (QC-278, 6.6).
+  const input = JSON.parse(String((fake.seen[1]?.body as { input: unknown }).input)) as {
+    notes: string[];
+    history: { user: string; result: string }[];
+  };
+  expect(input.notes).toEqual([]);
+  expect(input.history).toMatchObject([{ user: '列出我的偏好', result: found.reply }]);
   expect((await client.bot.list()).items[0]?.memory_used).toEqual([]);
 });
