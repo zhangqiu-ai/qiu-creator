@@ -338,7 +338,10 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
         return { text: failed(draft.error ?? t('ai.generateFailed')), tone: 'bad' };
       return draft?.phase === 'written' && draft.written !== null
         ? {
-            text: t('create.drafted', { count: countWords(draft.written) }),
+            text: [
+              t('create.drafted', { count: countWords(draft.written) }),
+              ...(draft.short ? [t('create.draftShort')] : []),
+            ].join(' · '),
             tone: 'ok',
             undo: true,
             again: runDraft,

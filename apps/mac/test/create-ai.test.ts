@@ -133,6 +133,27 @@ describe('用 AI 起草', () => {
     expect(placeholderCount(now.markdown)).toBe(1);
   });
 
+  it('knows a draft well short of the length chosen from one that reached it', async () => {
+    await client.ai.consent('anthropic', AI_NOTICE_VERSION);
+    const line = (n: number) =>
+      `第${String(n)}步，把坛子里的白菜压紧，再倒进凉开水，记下当天的日期。`;
+    const brief = line(1);
+    const full = Array.from({ length: 12 }, (_, i) => line(i + 1)).join('\n\n');
+    for (const [replies, short] of [
+      [[brief, brief], true],
+      [[full], false],
+    ] as const) {
+      const work = await article('');
+      const draft = drafting(work);
+      provider.replies.push(...replies);
+      await draft.start(work.current_revision_id, null, { targetChars: 300 });
+      await until(() => draft.snapshot.phase === 'written', 'the draft');
+      expect(draft.snapshot.short).toBe(short);
+      draft.dismiss();
+      expect(draft.snapshot.short).toBe(false);
+    }
+  });
+
   it('writes nothing once it was stopped', async () => {
     await client.ai.consent('anthropic', AI_NOTICE_VERSION);
     const work = await article('');

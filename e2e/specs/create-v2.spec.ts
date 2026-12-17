@@ -121,13 +121,21 @@ test('v2 空白文章起草：補充說明、長度與費用，同意前不送�
       .click();
     await expect(content(page)).toContainText('周六去菜市场');
     await expect(note(page)).toContainText('發布前請核對事實 · 還有 1 處【待補充】要你補');
+    // Far from the length chosen: it says why, where the count is.
+    await expect(note(page)).toContainText(
+      /AI 起草了 \d+ 字 · 資料較少，所以比所選長度短；補充後可以換一版 · 發布前請核對事實/,
+    );
     await shot(page, 'draft-check-facts');
     // At its narrowest, beside the side panel: the words wrap, and the buttons stay whole.
     const oneLine = (await note(page).boundingBox())?.height ?? 0;
     await page.setViewportSize({ width: 1024, height: 800 });
     await showSideTab(page, 'AI');
     await settle(page);
-    for (const text of ['發布前請核對事實', '還有 1 處【待補充】要你補'])
+    for (const text of [
+      '資料較少，所以比所選長度短',
+      '發布前請核對事實',
+      '還有 1 處【待補充】要你補',
+    ])
       await expect(note(page)).toContainText(text);
     expect((await note(page).boundingBox())?.height ?? 0).toBeGreaterThan(oneLine);
     // `trial` clicks nothing, but fails when the button is covered or cut off.
@@ -147,6 +155,21 @@ test('v2 空白文章起草：補充說明、長度與費用，同意前不送�
     await note(page).getByRole('button', { name: '換一版' }).click();
     await expect(content(page)).toContainText('周日在家腌泡菜');
     await expect(content(page)).not.toContainText('周六去菜市场');
+    await note(page).getByRole('button', { name: '撤銷' }).click();
+    await expect(start).toBeVisible();
+    await expect.poll(async () => (await c.works.get(work.id)).markdown.trim()).toBe('');
+  });
+
+  await test.step('寫到所選長度：提示和原來一樣，不提偏短', async () => {
+    // 300 characters were chosen; each line says something of its own.
+    const full = Array.from(
+      { length: 12 },
+      (_, i) => `第${String(i + 1)}步，把泡菜坛子里的白菜压紧，再倒进凉开水，记下当天的日期。`,
+    ).join('\n\n');
+    upstream.script('anthropic', ok('anthropic', full));
+    await start.getByRole('button', { name: '用 AI 起草' }).click();
+    await expect(note(page)).toContainText(/AI 起草了 \d+ 字 · 發布前請核對事實/);
+    await expect(note(page)).not.toContainText('資料較少');
     await note(page).getByRole('button', { name: '撤銷' }).click();
     await expect(start).toBeVisible();
     await expect.poll(async () => (await c.works.get(work.id)).markdown.trim()).toBe('');
