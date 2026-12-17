@@ -3,7 +3,9 @@ import { Button } from '@ui-sdk/react/button';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../Icon.js';
 import { formatNumber, t } from '../i18n.js';
-import { useAction, type TurnActions } from './ChangeParts.js';
+import { ActButton } from './ActButton.js';
+import { Changes, useAction, type TurnActions } from './ChangeParts.js';
+import { proposed } from './proposed.js';
 import { nextRun } from './when.js';
 import { WorkList, workTitle, type BotHost } from './WorkRows.js';
 
@@ -76,20 +78,29 @@ export function ConfirmationCard({
   card,
   host,
   actions,
-  old = false,
 }: {
   card: Confirmation;
   host: BotHost;
   actions: TurnActions;
-  /** From an older service, which does not say what it costs. */
-  old?: boolean;
 }) {
   const { busy, error, run } = useAction();
   const [listing, setListing] = useState(false);
+  const [seeing, setSeeing] = useState(false);
   const late = usePast(card.expires_at);
   const state = card.state === 'pending' && late ? 'expired' : card.state;
   const { change, works } = card;
-  if (state === 'cancelled') return <p className="bx-said">{t('botReply.skipped')}</p>;
+  if (state === 'cancelled')
+    return (
+      <p className="bx-said" role="status">
+        {card.outcome ?? t('botReply.skipped')}
+      </p>
+    );
+  // One change to a work, or a list of them; else a name or a sentence.
+  const changes =
+    card.subject !== null &&
+    (card.subject.includes('\n') || (card.action === 'other' && works.length > 0))
+      ? proposed(card.subject)
+      : null;
   const undone = change?.state === 'undone';
   const head = {
     pending: card.question,
@@ -99,7 +110,8 @@ export function ConfirmationCard({
     failed: card.outcome ?? t('botReply.notDone'),
   }[state];
   const names = works.slice(0, 2).map(workTitle).join(t('botReply.listSeparator'));
-  const open = state === 'pending' || (state === 'confirmed' && !undone);
+  // Once settled, a list of changes is history.
+  const open = state === 'pending' || (state === 'confirmed' && !undone && changes === null);
   const row = (label: string, value: ReactNode) => (
     <div>
       <dt>{label}</dt>
@@ -120,13 +132,30 @@ export function ConfirmationCard({
               ? 'checkCircle'
               : state === 'expired' || state === 'failed'
                 ? 'alertCircle'
-                : ICON[card.action]
+                : card.action === 'other' && works.length > 0
+                  ? 'edit'
+                  : ICON[card.action]
           }
           size={16}
         />
         <span role={state === 'pending' ? undefined : 'status'}>{head}</span>
       </header>
-      {card.subject !== null && <b>{card.subject}</b>}
+      {changes === null
+        ? card.subject !== null && <b>{card.subject}</b>
+        : state !== 'pending' && (
+            <Button
+              className="bx-link"
+              aria-expanded={seeing}
+              onClick={() => {
+                setSeeing(!seeing);
+              }}
+            >
+              {names !== '' && <span>{names}</span>}
+              {t(seeing ? 'botReply.hideChanges' : 'botReply.seeChanges')}
+              <Icon name="chevronDown" size={13} />
+            </Button>
+          )}
+      {changes !== null && (state === 'pending' || seeing) && <Changes changes={changes} />}
       {open && (
         <dl>
           {works.length > 0 &&
@@ -162,13 +191,8 @@ export function ConfirmationCard({
               card.effects.map((effect, i) => <div key={i}>{effect}</div>),
             )}
           {state === 'pending' &&
-            !old &&
-            row(
-              t('botReply.cost'),
-              card.cost_max_usd === null
-                ? t('botReply.free')
-                : t('botReply.costMax', { amount: money(card.cost_max_usd) }),
-            )}
+            card.cost_max_usd !== null &&
+            row(t('botReply.cost'), t('botReply.costMax', { amount: money(card.cost_max_usd) }))}
         </dl>
       )}
       {open && listing && (
@@ -183,7 +207,7 @@ export function ConfirmationCard({
       )}
       {state === 'pending' && (
         <div className="bx-foot">
-          <Button
+          <ActButton
             className="bx-btn bx-btn--main"
             disabled={busy}
             onClick={() => {
@@ -191,11 +215,11 @@ export function ConfirmationCard({
             }}
           >
             {card.confirm_label}
-          </Button>
-          <Button className="bx-btn" disabled={busy} onClick={actions.edit}>
+          </ActButton>
+          <ActButton className="bx-btn" disabled={busy} onClick={actions.edit}>
             {t('bot.edit')}
-          </Button>
-          <Button
+          </ActButton>
+          <ActButton
             className="bx-btn"
             disabled={busy}
             onClick={() => {
@@ -203,12 +227,12 @@ export function ConfirmationCard({
             }}
           >
             {t('botReply.notNow')}
-          </Button>
+          </ActButton>
         </div>
       )}
       {state === 'expired' && (
         <div className="bx-foot">
-          <Button
+          <ActButton
             className="bx-btn"
             disabled={busy}
             onClick={() => {
@@ -216,12 +240,12 @@ export function ConfirmationCard({
             }}
           >
             {t('botReply.askAgain')}
-          </Button>
+          </ActButton>
         </div>
       )}
       {state === 'confirmed' && change?.can_undo === true && (
         <div className="bx-foot">
-          <Button
+          <ActButton
             className="bx-btn"
             disabled={busy}
             onClick={() => {
@@ -229,7 +253,7 @@ export function ConfirmationCard({
             }}
           >
             {t(undone ? 'botReply.redo' : 'botReply.undo')}
-          </Button>
+          </ActButton>
         </div>
       )}
     </section>
