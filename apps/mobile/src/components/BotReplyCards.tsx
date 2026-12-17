@@ -1,68 +1,36 @@
 import type { BotCard, BotChange, BotTask, BotWork } from '@qiu-creator/contracts';
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { formatWhen, t } from '../i18n';
+import { t } from '../i18n';
 import { br } from '../i18n/botReply';
+import { splitFrontMatter } from '../lib/markdown';
 import {
   cardsOf,
   confirmationPhase,
   didState,
+  panelFromCard,
+  panelFromViews,
   stepActions,
-  type CardPlatformData,
-  type CardWork,
   type DidAction,
 } from '../lib/botCards';
-import { workStatusLabel, workTypeLabel } from '../lib/format';
-import { useTheme } from '../theme/theme';
+import { useSession } from '../state/session';
+import { useCardColors } from './BotCards';
 import {
   ChoicesCard,
   ConfirmCard,
+  DatesCard,
   DiffCard,
   DidCard,
+  GroupsCard,
   ListCard,
+  SourcesCard,
   StatsCard,
   WorksCard,
 } from './BotCards';
-import { PlatformSheet } from './PlatformSheet';
+import { PlatformSheet, type PanelState } from './PlatformSheet';
 import { SymbolIcon } from './SymbolIcon';
-
-const MISSING = {
-  title: 'missingTitle',
-  summary: 'missingSummary',
-  tags: 'missingTags',
-  cover: 'missingCover',
-  body: 'missingBody',
-  images: 'missingImages',
-} as const;
-
-const KIND = { article: 'article', image: 'image', video: 'video', mixed: 'image' } as const;
-
-/** A work of a card as a row: its kind, project, and when it was published or last edited. */
-export function cardWork(work: BotWork, show: 'published' | 'status'): CardWork {
-  const note = [workTypeLabel(work.type), work.project?.name].filter(Boolean).join(' · ');
-  const sub =
-    show === 'published' && work.published_at !== null
-      ? br('publishedAt', { x: formatWhen(work.published_at) })
-      : workStatusLabel(work.status) + ' · ' + br('edited', { x: formatWhen(work.updated_at) });
-  return {
-    id: work.id,
-    title: work.title === '' ? br('untitledWork') : work.title,
-    kind: KIND[work.type],
-    note,
-    sub,
-    cover: work.cover,
-  };
-}
-
-function platformData(card: Extract<BotCard, { kind: 'platforms' }>): CardPlatformData[] {
-  return card.platforms.map((p) => ({
-    platform: p.platform,
-    title: p.title,
-    summary: p.summary ?? '',
-    tags: p.tags,
-    missing: p.missing.map((key) => br(MISSING[key])),
-  }));
-}
+import { WorkChangeSheet } from './WorkChangeSheet';
+import { WorkHistorySheet } from './WorkHistorySheet';
 
 export interface BotCardHandlers {
   /** Open a work itself. */
@@ -73,16 +41,18 @@ export interface BotCardHandlers {
   onEditConfirmation: () => void;
   onUndo: (change: BotChange, redo: boolean) => void;
   onRetryChange: (change: BotChange) => void;
-  onHistory: (workId: string) => void;
-  /** 看改動 of a step that wrote text. */
-  onViewChange: (workId: string, change: BotChange) => void;
   online: boolean;
 }
 
+type Sheet =
+  | { kind: 'panel'; work: BotWork }
+  | { kind: 'change'; work: BotWork; change: BotChange }
+  | { kind: 'history'; workId: string };
+
 /**
  * The cards under a reply, in order. A kind this app does not know shows nothing (the reply's
- * words stand). Tapping a work opens its platform data first when this reply has them, then the
- * work from there.
+ * words stand). Tapping a work always opens its platform data first (from the reply's own
+ * `platforms` card when it has one, else read from the Mac), and the work from there.
  */
 export function BotReplyCards(props: {
   task: BotTask;
@@ -90,15 +60,47 @@ export function BotReplyCards(props: {
 }): React.JSX.Element | null {
   const cards = cardsOf(props.task);
   const { handlers } = props;
-  const [panel, setPanel] = useState<{ work: CardWork; platforms: CardPlatformData[] } | null>(
-    null,
-  );
+  const { client } = useSession();
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [panel, setPanel] = useState<PanelState>({ kind: 'loading' });
   const [picked, setPicked] = useState<string | null>(null);
-  const withPlatforms = (work: CardWork): void => {
-    const card = cards.find((c) => c.kind === 'platforms' && c.work.id === work.id);
-    if (card?.kind === 'platforms') setPanel({ work, platforms: platformData(card) });
-    else handlers.onOpenWork(work.id);
-  };
+  const load = useCallback(
+    async (work: BotWork) => {
+      const own = cards.find((c) => c.kind === 'platforms' && c.work.id === work.id);
+      if (own?.kind === 'platforms') {
+        setPanel({ kind: 'ready', platforms: panelFromCard(own) });
+        return;
+      }
+      setPanel({ kind: 'loading' });
+      try {
+        const [detail, views] = await Promise.all([
+          client.works.get(work.id),
+          client.variants.list(work.id),
+        ]);
+        setPanel({
+          kind: 'ready',
+          platforms: panelFromViews({
+            workType: detail.type,
+            description: splitFrontMatter(detail.markdown).bodyContent,
+            views: views.items,
+          }),
+        });
+      } catch {
+        setPanel({ kind: 'error' });
+      }
+    },
+    [cards, client],
+  );
+  const openPanel = useCallback(
+    (work: BotWork) => {
+      setSheet({ kind: 'panel', work });
+      void load(work);
+    },
+    [load],
+  );
+  const close = useCallback(() => {
+    setSheet(null);
+  }, []);
   if (cards.length === 0) return null;
   return (
     <View style={styles.stack}>
@@ -110,24 +112,45 @@ export function BotReplyCards(props: {
           handlers={handlers}
           picked={picked}
           onPicked={setPicked}
-          onWork={withPlatforms}
+          onWork={openPanel}
+          onChange={(work, change) => {
+            setSheet({ kind: 'change', work, change });
+          }}
+          onHistory={(workId) => {
+            setSheet({ kind: 'history', workId });
+          }}
         />
       ))}
-      {panel !== null && (
+      {sheet?.kind === 'panel' && (
         <PlatformSheet
-          visible
-          workTitle={panel.work.title}
-          platforms={panel.platforms}
+          workTitle={sheet.work.title === '' ? br('untitledWork') : sheet.work.title}
+          state={panel}
+          onRetry={() => void load(sheet.work)}
           onOpenWork={() => {
-            const id = panel.work.id;
-            setPanel(null);
+            const id = sheet.work.id;
+            setSheet(null);
             handlers.onOpenWork(id);
           }}
-          onClose={() => {
-            setPanel(null);
-          }}
+          onClose={close}
         />
       )}
+      {sheet?.kind === 'change' &&
+        sheet.change.from_revision !== null &&
+        sheet.change.to_revision !== null && (
+          <WorkChangeSheet
+            workId={sheet.work.id}
+            workTitle={sheet.work.title === '' ? br('untitledWork') : sheet.work.title}
+            fromRevision={sheet.change.from_revision}
+            toRevision={sheet.change.to_revision}
+            onOpenWork={() => {
+              const id = sheet.work.id;
+              setSheet(null);
+              handlers.onOpenWork(id);
+            }}
+            onClose={close}
+          />
+        )}
+      {sheet?.kind === 'history' && <WorkHistorySheet workId={sheet.workId} onClose={close} />}
     </View>
   );
 }
@@ -138,19 +161,20 @@ function CardView(props: {
   handlers: BotCardHandlers;
   picked: string | null;
   onPicked: (id: string) => void;
-  onWork: (work: CardWork) => void;
+  onWork: (work: BotWork) => void;
+  onChange: (work: BotWork, change: BotChange) => void;
+  onHistory: (workId: string) => void;
 }): React.JSX.Element | null {
   const { card, handlers } = props;
-  const { theme } = useTheme();
   switch (card.kind) {
     case 'works':
       return (
-        <WorksCard works={card.items.map((w) => cardWork(w, card.show))} onPress={props.onWork} />
+        <WorksCard works={card.items} total={card.total} show={card.show} onPress={props.onWork} />
       );
     case 'choices':
       return (
         <ChoicesCard
-          works={card.items.map((w) => cardWork(w, 'status'))}
+          works={card.items}
           picked={props.picked}
           onPick={(work) => {
             props.onPicked(work.id);
@@ -159,56 +183,41 @@ function CardView(props: {
         />
       );
     case 'platforms':
-      return <WorksCard works={[cardWork(card.work, 'status')]} onPress={props.onWork} />;
+      return <WorksCard works={[card.work]} total={1} show="status" onPress={props.onWork} />;
     case 'stats':
-      return <StatsCard items={card.rows.map((r) => ({ label: r.name, value: r.text }))} />;
+      return <StatsCard card={card} />;
     case 'groups':
-      return (
-        <ListCard
-          rows={card.rows.map((r) => ({
-            key: r.name,
-            title: r.name,
-            end: br('groupCount', { n: r.count }),
-          }))}
-        />
-      );
+      return <GroupsCard card={card} />;
     case 'dates':
-      return (
-        <ListCard
-          rows={card.rows.map((r) => ({
-            key: r.id,
-            title: r.name,
-            end: r.last_at === null ? '' : formatWhen(r.last_at),
-          }))}
-        />
-      );
+      return <DatesCard card={card} />;
     case 'assets':
-      return <ListCard rows={card.items.map((a) => ({ key: a.id, title: a.name }))} />;
+      return <ListCard icon="photo" rows={card.items.map((a) => ({ key: a.id, title: a.name }))} />;
     case 'reminders':
       return (
-        <ListCard rows={card.items.map((r) => ({ key: r.id, title: r.title, sub: r.when }))} />
-      );
-    case 'memories':
-      return <ListCard rows={card.items.map((m) => ({ key: m.id, title: m.content }))} />;
-    case 'sources':
-      return (
         <ListCard
-          rows={card.items.map((s) => ({
-            key: String(s.n),
-            title: `[${String(s.n)}] ${s.title}`,
-            sub: s.site,
-          }))}
+          icon="bell"
+          rows={card.items.map((r) => ({ key: r.id, title: r.title, sub: r.when }))}
         />
       );
+    case 'memories':
+      return (
+        <ListCard icon="sparkles" rows={card.items.map((m) => ({ key: m.id, title: m.content }))} />
+      );
+    case 'sources':
+      return <SourcesCard card={card} />;
     case 'brief':
       return (
-        <WorksCard works={card.works.map((w) => cardWork(w, 'status'))} onPress={props.onWork} />
+        <WorksCard
+          works={card.works}
+          total={card.works.length}
+          show="status"
+          onPress={props.onWork}
+        />
       );
-    case 'edit': {
-      const work = cardWork(card.work, 'status');
+    case 'edit':
       return (
         <DiffCard
-          work={work}
+          work={card.work}
           summary={
             br('charsChanged', { a: card.chars_before, b: card.chars_after }) +
             (card.truncated ? ' · ' + br('moreCut') : '')
@@ -217,37 +226,33 @@ function CardView(props: {
           onOpenWork={props.onWork}
         />
       );
-    }
     case 'done':
       return (
         <DidCard
-          work={card.work === null ? null : cardWork(card.work, 'status')}
+          work={card.work}
           onOpenWork={props.onWork}
           rows={card.steps.map((step) => ({
             key: step.id,
             state: didState(step),
             name: step.label,
+            // What the service says comes first; the local words stand in when it says nothing.
             note:
-              step.state === 'undone'
-                ? br('undone')
-                : step.state === 'todo'
-                  ? br('notYet')
-                  : (step.note ?? ''),
+              step.note ??
+              (step.state === 'undone' ? br('undone') : step.state === 'todo' ? br('notYet') : ''),
             actions: stepActions(step),
+            change: step,
           }))}
           onAct={(row, action: DidAction) => {
-            const step = card.steps.find((s) => s.id === row.key);
-            if (step === undefined) return;
+            const step = row.change;
             if (action === 'undo' || action === 'redo') handlers.onUndo(step, action === 'redo');
             else if (action === 'retry') handlers.onRetryChange(step);
-            else if (action === 'history' && card.work !== null) handlers.onHistory(card.work.id);
-            else if (action === 'view' && card.work !== null)
-              handlers.onViewChange(card.work.id, step);
+            else if (action === 'history' && card.work !== null) props.onHistory(card.work.id);
+            else if (action === 'view' && card.work !== null) props.onChange(card.work, step);
           }}
         />
       );
     case 'confirmation':
-      return <ConfirmationView card={card} handlers={handlers} color={theme.colors} />;
+      return <ConfirmationView card={card} handlers={handlers} />;
     case 'unknown':
       return null;
   }
@@ -256,9 +261,9 @@ function CardView(props: {
 function ConfirmationView(props: {
   card: Extract<BotCard, { kind: 'confirmation' }>;
   handlers: BotCardHandlers;
-  color: { ink: string; ink2: string; accent: string; surface: string; border: string };
 }): React.JSX.Element | null {
-  const { card, handlers, color } = props;
+  const { card, handlers } = props;
+  const c = useCardColors();
   const phase = confirmationPhase(card, Date.now());
   if (phase === 'replaced') return null;
   if (phase === 'pending' || phase === 'expired') {
@@ -288,6 +293,7 @@ function ConfirmationView(props: {
     ];
     return (
       <ConfirmCard
+        action={card.action}
         head={card.question}
         what={card.subject ?? card.works[0]?.title ?? card.question}
         rows={rows}
@@ -309,15 +315,16 @@ function ConfirmationView(props: {
       : phase === 'cancelled'
         ? br('skipped')
         : (card.outcome ?? br('confirmFailed'));
+  const done = phase === 'confirmed';
   return (
-    <View style={[styles.result, { borderColor: color.border, backgroundColor: color.surface }]}>
+    <View style={[styles.result, { borderColor: c.line, backgroundColor: c.surface }]}>
       <SymbolIcon
-        name={phase === 'confirmed' ? 'checkmark.circle' : 'exclamationmark.circle'}
+        name={done ? 'checkmark.circle' : 'minus.circle'}
         size={16}
-        color={color.ink2}
+        color={done ? c.good : c.ink2}
       />
-      <Text style={[styles.resultText, { color: color.ink }]}>{text}</Text>
-      {phase === 'confirmed' && card.change !== null && card.change.can_undo && (
+      <Text style={[styles.resultText, { color: done ? c.good : c.ink2 }]}>{text}</Text>
+      {done && card.change?.can_undo === true && (
         <Pressable
           accessibilityRole="button"
           hitSlop={8}
@@ -325,7 +332,7 @@ function ConfirmationView(props: {
             if (card.change !== null) handlers.onUndo(card.change, false);
           }}
         >
-          <Text style={[styles.resultText, { color: color.accent, fontWeight: '600' }]}>
+          <Text style={[styles.resultText, { color: c.accent, fontWeight: '600' }]}>
             {br('undo')}
           </Text>
         </Pressable>
@@ -340,8 +347,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 18,
+    borderWidth: 0.5,
+    borderRadius: 20,
     padding: 14,
   },
   resultText: { flex: 1, fontSize: 15, lineHeight: 21 },

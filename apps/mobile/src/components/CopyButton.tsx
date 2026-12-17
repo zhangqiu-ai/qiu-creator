@@ -27,6 +27,8 @@ export interface CopyButtonProps {
   /** With `wide`: the quiet tinted look and size of the small button, for a page that is not
    *  about copying (the adapt page, where writing and AI come first). */
   quiet?: boolean;
+  /** With `wide`: the main dark button (ink on the page colour) instead of the accent fill. */
+  dark?: boolean;
 }
 
 /**
@@ -68,7 +70,16 @@ export function CopyButton(props: CopyButtonProps): React.JSX.Element {
     });
   }, [text, read]);
   const filled = props.wide === true && props.quiet !== true;
-  const tint = copied ? colors.ok : filled ? colors.onAccent : colors.accent;
+  const dark = filled && props.dark === true;
+  const tint = copied
+    ? dark
+      ? colors.surface
+      : colors.ok
+    : dark
+      ? colors.surface
+      : filled
+        ? colors.onAccent
+        : colors.accent;
   return (
     <Pressable
       onPress={press}
@@ -83,7 +94,11 @@ export function CopyButton(props: CopyButtonProps): React.JSX.Element {
         filled ? styles.wide : styles.small,
         props.quiet === true && styles.quiet,
         {
-          backgroundColor: filled && !copied ? colors.accent : colors.accentSoft,
+          backgroundColor: dark
+            ? colors.ink
+            : filled && !copied
+              ? colors.accent
+              : colors.accentSoft,
           opacity: off ? 0.4 : pressed ? 0.7 : 1,
         },
       ]}

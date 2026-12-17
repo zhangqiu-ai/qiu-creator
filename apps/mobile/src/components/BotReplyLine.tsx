@@ -1,12 +1,12 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { br } from '../i18n/botReply';
 import { useTheme } from '../theme/theme';
 
 /**
  * One line in the reply bubble that says what happened and offers the next move: 「這次沒能回答
- * 重試」 or 「已停止 重新問」. What went wrong in technical terms stays behind 「查看技術細節」, so
- * the line itself never shows an error code.
+ * 重試」 or 「已停止 重新問」. The technical side stays in the message menu (long press), never on
+ * the line itself.
  */
 export function BotReplyLine(props: {
   kind: 'failed' | 'stopped';
@@ -14,15 +14,11 @@ export function BotReplyLine(props: {
   actionLabel?: string;
   onAction: () => void;
   actionDisabled?: boolean;
-  /** Technical lines (steps, codes); empty hides the disclosure. */
-  details?: readonly string[];
   /** The accessibility name of the action, naming the message it acts on. */
   actionA11y?: string;
 }): React.JSX.Element {
   const { theme } = useTheme();
   const { colors } = theme;
-  const [open, setOpen] = useState(false);
-  const details = props.details ?? [];
   const label = props.actionLabel ?? (props.kind === 'failed' ? br('retry') : br('askAgain'));
   return (
     <View style={styles.wrap}>
@@ -49,26 +45,6 @@ export function BotReplyLine(props: {
           <Text style={[styles.action, { color: colors.accent }]}>{label}</Text>
         </Pressable>
       </View>
-      {details.length > 0 && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: open }}
-          hitSlop={{ top: 8, bottom: 8 }}
-          onPress={() => {
-            setOpen((value) => !value);
-          }}
-        >
-          <Text style={[styles.small, { color: colors.ink3 }]}>
-            {open ? br('techHide') : br('techShow')}
-          </Text>
-        </Pressable>
-      )}
-      {open &&
-        details.map((line, i) => (
-          <Text key={String(i) + line} selectable style={[styles.detail, { color: colors.ink3 }]}>
-            {line}
-          </Text>
-        ))}
     </View>
   );
 }

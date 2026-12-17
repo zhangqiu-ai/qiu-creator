@@ -7,9 +7,9 @@ import {
   stepActions,
   usesLegacyBlocks,
   panelCopies,
-  platformsWithContent,
+  panelFromViews,
   visibleWorks,
-  type CardPlatformData,
+  type PanelPlatform,
 } from '../src/lib/botCards.ts';
 import type { CopySource } from '../src/lib/copyField.ts';
 
@@ -21,7 +21,7 @@ const format = (source: CopySource) => ({
   all: 'all',
 });
 
-const data = (patch: Partial<CardPlatformData> = {}): CardPlatformData => ({
+const data = (patch: Partial<PanelPlatform> = {}): PanelPlatform => ({
   platform: 'douyin',
   title: '標題',
   summary: '描述',
@@ -30,11 +30,14 @@ const data = (patch: Partial<CardPlatformData> = {}): CardPlatformData => ({
   ...patch,
 });
 
-void test('a list shows a few works and counts the rest', () => {
-  const works = [1, 2, 3, 4, 5];
-  assert.deepEqual(visibleWorks(works, false), { shown: [1, 2, 3], hidden: 2 });
-  assert.deepEqual(visibleWorks(works, true), { shown: works, hidden: 0 });
-  assert.deepEqual(visibleWorks([1, 2], false), { shown: [1, 2], hidden: 0 });
+void test('a list starts with five works and can show the rest', () => {
+  const works = [1, 2, 3, 4, 5, 6, 7];
+  assert.deepEqual(visibleWorks(works, false), { shown: [1, 2, 3, 4, 5], canExpand: true });
+  assert.deepEqual(visibleWorks(works, true), { shown: works, canExpand: true });
+  assert.deepEqual(visibleWorks([1, 2, 3, 4, 5], false), {
+    shown: [1, 2, 3, 4, 5],
+    canExpand: false,
+  });
 });
 
 void test('the panel copies what the platform holds and turns off what is empty', () => {
@@ -47,12 +50,59 @@ void test('the panel copies what the platform holds and turns off what is empty'
   assert.equal(bare.tags, '');
 });
 
-void test('platforms with nothing written are left out of the panel', () => {
-  const none = data({ platform: 'wechat_mp', title: '', summary: '', tags: [] });
+const view = (
+  platform: 'douyin' | 'xiaohongshu' | 'wechat_mp' | 'wechat_channels',
+  patch = {},
+) => ({
+  platform,
+  title: '',
+  summary: null,
+  summary_max_chars: 200,
+  tags: [] as string[],
+  ...patch,
+});
+
+void test('every platform of the work type is listed, empty ones with what they lack', () => {
+  const list = panelFromViews({
+    workType: 'video',
+    description: '',
+    views: [
+      view('douyin', { title: '標題', summary: '描述', tags: ['番茄'] }),
+      view('wechat_channels', { title: '標題' }),
+      view('wechat_mp'),
+    ],
+  });
   assert.deepEqual(
-    platformsWithContent([data(), none]).map((p) => p.platform),
-    ['douyin'],
+    list.map((p) => p.platform),
+    ['douyin', 'wechat_channels'],
   );
+  assert.deepEqual(list.at(0)?.missing, []);
+  assert.deepEqual(list.at(1)?.missing, ['summary', 'tags']);
+});
+
+void test('an image post on 小紅書 uses the work description, and says when there is none', () => {
+  const views = [view('xiaohongshu', { title: 'T', summary_max_chars: null, tags: ['a'] })];
+  const full = panelFromViews({ workType: 'image', description: '說明', views });
+  assert.equal(full.at(0)?.summary, '說明');
+  assert.deepEqual(full.at(0)?.missing, []);
+  const bare = panelFromViews({ workType: 'image', description: '', views });
+  assert.deepEqual(bare.at(0)?.missing, ['summary']);
+});
+
+void test('a cover the platform lacks is named', () => {
+  const list = panelFromViews({
+    workType: 'video',
+    description: '',
+    views: [
+      view('douyin', {
+        title: 'T',
+        summary: 'S',
+        tags: ['a'],
+        completion: { missing: ['cover'] },
+      }),
+    ],
+  });
+  assert.deepEqual(list.at(0)?.missing, ['cover']);
 });
 
 const step = (patch: Partial<Parameters<typeof stepActions>[0]> = {}) => ({

@@ -1,52 +1,39 @@
-import type { Platform, PublishCopy } from '@qiu-creator/contracts';
-import { copyTexts, type CopySource } from './copyField.ts';
+import type { BotCardOf, Platform, PublishCopy, PublishField } from '@qiu-creator/contracts';
+import { copySourceOf, copyTexts, type CopySource } from './copyField.ts';
+import { platformsForWorkType } from './format.ts';
 
 /*
- * What the Bot's cards show (QC-286). These are the phone's own view models: the card contract
- * from the service is not fixed yet, and when it is, a thin mapper turns it into these. Every
- * word and number on a card comes from the service's tool results, never from the model.
+ * What the Bot's cards show (QC-286). Every word and number on a card comes from the service's
+ * tool results, never from the model; the types are the contract's (`BotCard`).
  */
-export type CardWorkKind = 'article' | 'image' | 'video';
 
-/** What a work's thumbnail needs: its version, or null for the kind's icon. */
-export type CardCover = { version: string } | null;
+/** A list of works starts with this many; `total` of the card says how many there are in all. */
+export const WORKS_FIRST = 5;
 
-export interface CardWork {
-  id: string;
-  title: string;
-  kind: CardWorkKind;
-  /** The line under the title, e.g. 「視頻 · 廚房實驗」, already in the interface language. */
-  note: string;
-  cover?: CardCover;
-  /** A second line (when it was published, or its status and last edit); '' for none. */
-  sub: string;
+/** A work list shows the first few; `canExpand` when there are more of them in the card. */
+export function visibleWorks<T>(
+  items: readonly T[],
+  expanded: boolean,
+  first: number = WORKS_FIRST,
+): { shown: readonly T[]; canExpand: boolean } {
+  const canExpand = items.length > first;
+  return { shown: expanded || !canExpand ? items : items.slice(0, first), canExpand };
 }
 
-export interface CardPlatformData {
+/** One platform's data as the panel shows it: what there is, and what is still missing. */
+export interface PanelPlatform {
   platform: Platform;
   title: string;
   /** The platform's description; '' where it has none or nothing is written. */
   summary: string;
   tags: readonly string[];
-  /** What is still missing for this platform, in the interface language. */
-  missing: readonly string[];
+  missing: readonly PanelMissing[];
 }
-
-export const WORKS_CARD_LIMIT = 3;
-
-/** A work list shows a few and says how many more there are; `expanded` shows them all. */
-export function visibleWorks<T>(
-  works: readonly T[],
-  expanded: boolean,
-  limit: number = WORKS_CARD_LIMIT,
-): { shown: readonly T[]; hidden: number } {
-  if (expanded || works.length <= limit) return { shown: works, hidden: 0 };
-  return { shown: works.slice(0, limit), hidden: works.length - limit };
-}
+export type PanelMissing = 'title' | 'summary' | 'tags' | 'cover' | 'body' | 'images';
 
 /** What each copy button on a platform's panel puts on the clipboard ('' = off). */
 export function panelCopies(
-  data: CardPlatformData,
+  data: PanelPlatform,
   format: (source: CopySource) => PublishCopy,
 ): PublishCopy {
   return copyTexts(
@@ -55,11 +42,59 @@ export function panelCopies(
   );
 }
 
-/** The platforms that have anything to hand over, in the order given. */
-export function platformsWithContent(
-  platforms: readonly CardPlatformData[],
-): readonly CardPlatformData[] {
-  return platforms.filter((p) => p.title !== '' || p.summary !== '' || p.tags.length > 0);
+/** The panel's platforms from a `platforms` card of a reply. */
+export function panelFromCard(card: BotCardOf<'platforms'>): PanelPlatform[] {
+  return card.platforms.map((p) => ({
+    platform: p.platform,
+    title: p.title,
+    summary: p.summary ?? '',
+    tags: p.tags,
+    missing: p.missing,
+  }));
+}
+
+/** The pieces of a platform as the work gives them (`VariantView` fields that matter here). */
+export interface PanelView {
+  platform: Platform;
+  title: string;
+  summary: string | null;
+  summary_max_chars: number | null;
+  tags: readonly string[];
+  completion?: { missing: readonly PublishField[] } | undefined;
+}
+
+/**
+ * The panel's platforms for a work read from the platform views: every platform the work type
+ * publishes on is listed, those with nothing written too, each with what it still lacks.
+ */
+export function panelFromViews(input: {
+  workType: 'article' | 'image' | 'video' | 'mixed';
+  /** The work's own description (an image or video work's text). */
+  description: string;
+  views: readonly PanelView[];
+}): PanelPlatform[] {
+  const out: PanelPlatform[] = [];
+  for (const platform of platformsForWorkType(input.workType)) {
+    const view = input.views.find((v) => v.platform === platform);
+    if (view === undefined) continue;
+    const source = copySourceOf({
+      workType: input.workType,
+      platform,
+      platformHasSummary: view.summary_max_chars !== null,
+      title: view.title,
+      variantSummary: view.summary ?? '',
+      workDescription: input.description,
+      tags: view.tags,
+    });
+    const summary = source.summary ?? '';
+    const missing: PanelMissing[] = [];
+    if (source.title.trim() === '') missing.push('title');
+    if (source.summary !== null && summary.trim() === '') missing.push('summary');
+    if (source.tags.length === 0) missing.push('tags');
+    if (view.completion?.missing.includes('cover') === true) missing.push('cover');
+    out.push({ platform, title: source.title, summary, tags: source.tags, missing });
+  }
+  return out;
 }
 
 /** A card's rows of what was done: each one is done, undone, failed or still to do. */

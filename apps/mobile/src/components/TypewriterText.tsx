@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { nextWordCount, revealed, typewriterDelayMs, typewriterWords } from '../lib/typewriter';
+import { nextWordCount, revealed, typewriterStep, typewriterWords } from '../lib/typewriter';
 import { useReducedMotion } from '../lib/useReducedMotion';
 import { ChatMarkdownText } from './ChatMarkdownText';
 
@@ -19,7 +19,7 @@ export function TypewriterText(props: {
   const reducedMotion = useReducedMotion();
   const words = useMemo(() => typewriterWords(props.text), [props.text]);
   const instant = props.settled === true || reducedMotion;
-  const [shown, setShown] = useState(instant ? words.length : 0);
+  const [shown, setShown] = useState(instant ? words.length : Math.min(1, words.length));
   const shownRef = useRef(shown);
   shownRef.current = shown;
   const done = useRef(props.onDone);
@@ -31,12 +31,12 @@ export function TypewriterText(props: {
     }
     if (shownRef.current >= words.length) return;
     const last = words[shownRef.current - 1] ?? '';
-    const timer = setTimeout(
-      () => {
-        setShown((n) => nextWordCount({ shown: n, total: words.length, reducedMotion: false }));
-      },
-      shownRef.current === 0 ? 120 : typewriterDelayMs(last),
-    );
+    const step = typewriterStep({ backlog: words.length - shownRef.current, last });
+    const timer = setTimeout(() => {
+      setShown((n) =>
+        nextWordCount({ shown: n, total: words.length, reducedMotion: false, step: step.count }),
+      );
+    }, step.delay);
     return () => {
       clearTimeout(timer);
     };

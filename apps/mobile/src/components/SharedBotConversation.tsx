@@ -33,6 +33,8 @@ import { useTheme } from '../theme/theme';
 import { br } from '../i18n/botReply';
 import { previousVisibleIndex, turnHasContent } from '../lib/botThread';
 import { BotReplyLine } from './BotReplyLine';
+import { useCardColors } from './BotCards';
+import { NextChips } from './BotCards';
 import { BotReplyCards } from './BotReplyCards';
 import { BotToolCards } from './BotToolCards';
 import { usesLegacyBlocks } from '../lib/botCards';
@@ -67,6 +69,8 @@ export interface SharedBotConversationProps {
   onPrompt: (text: string) => void;
   /** A work was picked on a choices card: the next message goes to it. */
   onPickWork?: (workId: string) => void;
+  /** Say something as a new message (a suggested next question). */
+  onSend?: (text: string) => void;
   /** Optional override for top content padding (defaults to clearing the floating hero header). */
   contentInsetTop?: number;
   /** The Bot cleaning up messages (recall, delete); without it the menu offers neither. */
@@ -288,17 +292,27 @@ function TaskReply({
   onRetry,
   onPrompt,
   onPickWork,
+  onSend,
   cleanup,
   reducedMotion,
 }: Pick<
   SharedBotConversationProps,
-  'bot' | 'state' | 'online' | 'onOpen' | 'onRetry' | 'onPrompt' | 'onPickWork' | 'cleanup'
+  | 'bot'
+  | 'state'
+  | 'online'
+  | 'onOpen'
+  | 'onRetry'
+  | 'onPrompt'
+  | 'onPickWork'
+  | 'onSend'
+  | 'cleanup'
 > & {
   reducedMotion: boolean;
   task: BotTask;
   timeSeparator: string | null;
 }) {
   const locale = useLocale();
+  const cardColors = useCardColors();
   const [expanded, setExpanded] = useState(false);
   const {
     theme: { colors, isDark },
@@ -568,6 +582,15 @@ function TaskReply({
           )}
         </CleanupBubble>
       )}
+      {/* What was added while it worked: part of the same request, so it sits under the message. */}
+      {task.joined?.map((more) => (
+        <View
+          key={more.at + more.text}
+          style={[styles.author, styles.joined, { backgroundColor: userBubbleBg }]}
+        >
+          <Text style={[styles.userBody, { color: chat.authorText }]}>{more.text}</Text>
+        </View>
+      ))}
 
       {/* Editorial Assistant Card & Attachments */}
       {/* A deleted reply takes its whole side of the turn with it (cards, sources, work link). */}
@@ -636,13 +659,6 @@ function TaskReply({
                         else if (inPlace) retryNow();
                         else onPrompt(task.text);
                       }}
-                      details={failedSteps.map(
-                        (step) =>
-                          step.label +
-                          ' · ' +
-                          t('bot.failed') +
-                          (step.detail ? ' · ' + step.detail : ''),
-                      )}
                     />
                   )}
                   {task.reply !== '' && (
@@ -675,7 +691,7 @@ function TaskReply({
                   onPickWork?.(id);
                 },
                 onResolve: (id, approve) => {
-                  if (task.confirmation?.id === id) void bot.resolve(task, approve);
+                  void bot.resolveCard(task, id, approve);
                 },
                 onEditConfirmation: () => {
                   onPrompt(bot.snapshot().draft || task.text);
@@ -685,10 +701,6 @@ function TaskReply({
                 },
                 onRetryChange: (change) => {
                   void bot.retry(task, { changeId: change.id });
-                },
-                onHistory: onOpen,
-                onViewChange: (id) => {
-                  onOpen(id);
                 },
                 online,
               }}
@@ -707,6 +719,12 @@ function TaskReply({
             />
           )}
           <Sources uses={task.memory_used} />
+          {task.status === 'succeeded' &&
+            onSend !== undefined &&
+            (task.next?.length ?? 0) > 0 &&
+            bot.snapshot().tasks.at(-1)?.id === task.id && (
+              <NextChips items={task.next ?? []} onPick={onSend} />
+            )}
 
           {workId && !task.results?.some((work) => work.id === workId) && (
             <Pressable
@@ -765,17 +783,28 @@ function TaskReply({
                   <SymbolIcon name="xmark" size={12} color={colors.ink2} />
                 </Pressable>
               </View>
-              {task.steps.map(
-                (step, index) =>
-                  step.status !== 'failed' && (
-                    <Text key={step.label + String(index)} style={[styles.meta, muted]}>
-                      {t(`bot.${step.status}`) +
-                        ' · ' +
-                        step.label +
-                        (step.detail ? ' — ' + step.detail : '')}
-                    </Text>
-                  ),
-              )}
+              {task.steps.map((step, index) => (
+                <Text
+                  key={step.label + String(index)}
+                  style={[
+                    styles.meta,
+                    {
+                      color:
+                        step.status === 'failed'
+                          ? cardColors.warn
+                          : step.status === 'succeeded'
+                            ? cardColors.good
+                            : colors.ink2,
+                    },
+                  ]}
+                >
+                  {(step.status === 'succeeded' ? '✓ ' : '') +
+                    t(`bot.${step.status}`) +
+                    ' · ' +
+                    step.label +
+                    (step.detail ? ' — ' + step.detail : '')}
+                </Text>
+              ))}
             </View>
           )}
         </View>
@@ -850,6 +879,7 @@ export function SharedBotConversation({
   onRetry,
   onPrompt,
   onPickWork,
+  onSend,
   contentInsetTop,
   contentInsetBottom,
   scrollButtonBottom,
@@ -1068,6 +1098,7 @@ export function SharedBotConversation({
               onRetry={onRetry}
               onPrompt={onPrompt}
               onPickWork={onPickWork}
+              onSend={onSend}
               cleanup={cleanup}
               reducedMotion={reducedMotion}
             />
@@ -1192,6 +1223,7 @@ const styles = StyleSheet.create({
     borderRadius: CHAT_METRICS.bubbleRadius,
     borderCurve: 'continuous',
   },
+  joined: { marginTop: 4 },
   userBody: {
     fontSize: CHAT_METRICS.bodySize,
     lineHeight: CHAT_METRICS.bodyLineHeight,

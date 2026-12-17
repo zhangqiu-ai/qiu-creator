@@ -1731,11 +1731,14 @@ function AssistantSession({
   const sharedRunning = shared
     ? feed.tasks.findLast((task) => activeTask(task) && !task.confirmation)
     : undefined;
+  // Words typed while it works are one more wish for the same reply (the stop button turns into send).
+  const joinable = shared && !homeJob && sharedRunning !== undefined;
   // The composer's microphone and send button cross-fade (scale and fade, 160 ms).
   const showsMic =
     composerTrailing({
       text: shared ? feed.draft : draft,
       stoppable: Boolean(homeJob) || sharedRunning !== undefined,
+      joinable: joinable,
       sending: shared ? feed.sending : sending,
       labelled: !shared && (drafting || continuation),
       disabled: false,
@@ -1938,6 +1941,7 @@ function AssistantSession({
   const trailing = composerTrailing({
     text: input,
     stoppable: Boolean(homeJob) || sharedRunning !== undefined,
+    joinable: joinable,
     sending: sendingNow,
     labelled: creating,
     disabled,
@@ -2032,6 +2036,13 @@ function AssistantSession({
             online={isConnected && !feed.unsupported}
             onOpen={openEditor}
             onRetry={(task) => void checkBotTarget(task.work_id, task)}
+            onSend={(text) => {
+              hapticLight();
+              scrollToBottom();
+              void bot.send(
+                delivery(text, feed.target, selectedModel, outputLanguage, false, memory.value),
+              );
+            }}
             onPickWork={(id) => {
               void checkBotTarget(id);
               composer.current?.focus();
@@ -2831,6 +2842,22 @@ function AssistantSession({
                   <Pressable
                     onPress={() => {
                       if (sharedRunning !== undefined && !homeJob) {
+                        if (input.trim() !== '') {
+                          hapticLight();
+                          scrollToBottom();
+                          void bot.joinOrSend(
+                            sharedRunning,
+                            delivery(
+                              input,
+                              feed.target,
+                              selectedModel,
+                              outputLanguage,
+                              true,
+                              memory.value,
+                            ),
+                          );
+                          return;
+                        }
                         void bot.cancel(sharedRunning);
                         return;
                       }
@@ -2859,7 +2886,7 @@ function AssistantSession({
                     hitSlop={4}
                     accessibilityRole="button"
                     accessibilityLabel={
-                      homeJob || sharedRunning !== undefined
+                      homeJob || (sharedRunning !== undefined && trailing.kind === 'stop')
                         ? t('ai.stop')
                         : shared
                           ? t('mobile.botSendA11y')

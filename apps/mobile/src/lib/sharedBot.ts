@@ -612,6 +612,35 @@ export class SharedBotSession {
     }
   }
 
+  /**
+   * One more wish while the reply is being worked on: it joins the same reply. Once the reply is
+   * being written (409) the words are sent as a message of their own; nothing typed is lost.
+   */
+  async joinOrSend(task: BotTask, request: Delivery) {
+    const text = request.input.text.trim();
+    if (this.state.sending || text === '') return;
+    this.update({ sending: true, actionError: null });
+    try {
+      const result = await this.api.join(task.id, {
+        text,
+        idempotency_key: createIdempotencyKey('mobj'),
+      });
+      this.update({
+        tasks: mergeTasks(this.state.tasks, [result]),
+        draft: this.state.draft.trim() === text ? '' : this.state.draft,
+      });
+      this.update({ sending: false });
+    } catch (actionError) {
+      this.update({ sending: false });
+      // The answer is already on its way: say it as a new message.
+      if (statusCode(actionError) === 409 || statusCode(actionError) === 404) {
+        await this.send(request);
+        return;
+      }
+      this.update({ actionError });
+    }
+  }
+
   async send(request: Delivery) {
     if (
       this.state.sending ||
@@ -693,6 +722,28 @@ export class SharedBotSession {
       // Discard a poll started before the decision and read back without replaying it.
       this.refreshId = undefined;
       await this.refresh();
+    } finally {
+      this.update({ resolving: null });
+    }
+  }
+
+  /** Answer one confirmation card of a reply (a reply can hold several). */
+  async resolveCard(task: BotTask, confirmationId: string, approve: boolean) {
+    if (this.state.resolving || this.state.cancelling === task.id) return;
+    this.update({ resolving: task.id, actionError: null });
+    try {
+      const result = await this.api.resolve(task.id, {
+        confirmation_id: confirmationId,
+        approve,
+      });
+      this.update({ tasks: mergeTasks(this.state.tasks, [result]) });
+    } catch (actionError) {
+      this.update({
+        actionError: [409, 410].includes(statusCode(actionError))
+          ? confirmationConflict
+          : actionError,
+      });
+      await this.reload(task.id);
     } finally {
       this.update({ resolving: null });
     }

@@ -5,6 +5,7 @@ import {
   nextWordCount,
   revealed,
   typewriterDelayMs,
+  typewriterStep,
   typewriterWords,
 } from '../src/lib/typewriter.ts';
 
@@ -72,4 +73,33 @@ void test('a word is added one at a time, never taken back, and Reduce Motion sh
   assert.equal(nextWordCount({ shown: 3, total: 10, reducedMotion: false }), 4);
   assert.equal(nextWordCount({ shown: 10, total: 10, reducedMotion: false }), 10);
   assert.equal(nextWordCount({ shown: 3, total: 10, reducedMotion: true }), 10);
+});
+
+void test('a long backlog is out within about a second, and a short one keeps the pace', () => {
+  const total = 400;
+  let shown = 1;
+  let elapsed = 0;
+  while (shown < total) {
+    const step = typewriterStep({ backlog: total - shown, last: '好' });
+    elapsed += step.delay;
+    shown += step.count;
+  }
+  assert.ok(elapsed <= 1500, 'took ' + String(elapsed) + ' ms');
+  assert.deepEqual(typewriterStep({ backlog: 5, last: '好' }), { count: 1, delay: 46 });
+  assert.deepEqual(typewriterStep({ backlog: 5, last: '。' }), { count: 1, delay: 184 });
+  assert.equal(typewriterStep({ backlog: 400, last: '。' }).delay >= 16, true);
+});
+
+void test('text that keeps arriving never trails by more than about a second', () => {
+  // 20 words arrive each second while the reader runs at the normal pace.
+  let shown = 1;
+  let worst = 0;
+  for (let ms = 0; ms < 10000; ms += 16) {
+    const arrived = Math.floor((ms / 1000) * 20) + 1;
+    const backlog = arrived - shown;
+    if (backlog > 0 && ms % 46 < 16) shown += typewriterStep({ backlog, last: 'a' }).count;
+    shown = Math.min(shown, arrived);
+    worst = Math.max(worst, arrived - shown);
+  }
+  assert.ok(worst <= 21, 'trailed ' + String(worst));
 });

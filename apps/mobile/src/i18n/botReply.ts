@@ -50,6 +50,12 @@ const messages = {
     'The work was edited after you asked. Answer again with its current text?',
   ],
   useLatest: ['用現在的內容', '用现在的内容', 'Use current text'],
+  readAt: ['{x} 讀取', '{x} 读取', 'read {x}'],
+  panelFailed: [
+    '沒能讀到這件作品的平台資料',
+    '没能读到这件作品的平台资料',
+    'Could not read this work',
+  ],
   seeAll: ['看全部 {n} 件', '看全部 {n} 件', 'See all {n}'],
   showLess: ['收起', '收起', 'Show less'],
   fieldTitle: ['標題', '标题', 'Title'],
