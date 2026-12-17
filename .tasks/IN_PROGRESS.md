@@ -1,8 +1,8 @@
-## QC-278: 記憶 v3 · S1 撤回範圍與歷史
+## QC-285: Bot 改成會連續用工具的 Agent：核心與查詢
 
-**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend
+**Priority:** P0 | **Assignee:** qc-backend | **Tags:** backend
 
-一條記憶的變更只影響用過它的對話。含 migration，整套級驗證。依方案第 6 節與 S1。
+多輪工具執行、逐字輸出、作品查詢與讀取工具（含發布日期範圍）、原地重試與自動重試，並接上記憶（QC-279 一起做）。依 [Bot 升級方案](../docs/creator-bot-agent-plan.md)。整套級驗證。
 
 ## QC-283: 標題、描述、標籤一鍵複製（Mac 與手機）
 
