@@ -63,13 +63,11 @@ export function botServer(server: Server, answer: (call: BotCall) => Answer) {
       calls.push(call);
       const result = answer(call);
       if (typeof result === 'number') {
-        res
-          .writeHead(result)
-          .end(
-            JSON.stringify({
-              error: { code: 'conflict', message: 'Changed since', request_id: 'x' },
-            }),
-          );
+        res.writeHead(result).end(
+          JSON.stringify({
+            error: { code: 'conflict', message: 'Changed since', request_id: 'x' },
+          }),
+        );
         return;
       }
       put(result);

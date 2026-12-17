@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BotTurn, timeBetween } from '../src/renderer/bot/BotTurn.js';
 import { passagesOf } from '../src/renderer/bot/ChangeParts.js';
 import { citations, closeMarks, nextCut, PACE_MS, wordEnds } from '../src/renderer/bot/pace.js';
+import { dayAndTime } from '../src/renderer/bot/when.js';
 import { CreatorBotSession, mergeTasks } from '../src/renderer/creator-bot.js';
+import { formatDateTime } from '../src/renderer/i18n.js';
 
 function api(items: BotTask[] = []) {
   const page: BotPage = { items, has_more: false, engine: 'local' };
@@ -268,6 +270,8 @@ describe('the Bot replies', () => {
     expect(timeBetween(at(17, 9, 30), at(17, 9, 0), now)).toBe('09:30');
     expect(timeBetween(at(16, 20, 0), undefined, now)).toBe('昨天 20:00');
     expect(timeBetween(at(14, 8, 5), undefined, now)).toBe('12/14 08:05');
+    expect(dayAndTime(at(17, 21, 0), now)).toBe('21:00');
+    expect(dayAndTime(at(18, 9, 16), now)).toBe(formatDateTime(new Date(at(18, 9, 16))));
   });
 
   it('cuts long kept text in a comparison of two versions', () => {

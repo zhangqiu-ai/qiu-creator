@@ -23,6 +23,11 @@ QC_BOT_CAPTURE_DIR=/tmp/qc286 node e2e/run.mjs --mode both --workers 2 -- specs/
 | 提醒、記憶清單卡片 | 原型沒有畫，用同一種列 |
 | 舊服務的回覆（沒有 `attempt`） | 重試仍先核對目標，再另送一則 |
 
+## 檢查結果
+
+- 單元測試：Mac 864 項、i18n 33 項全過；型別、eslint、prettier 通過。
+- Bot 的四支 e2e：一般、動效、v1 各 23 項全過（開始負載 14.75、9.90、7.46）。之後只改了未來時間的寫法，`creator-bot-replies` 重跑一般與動效各 7 項全過（開始負載 14.49）。
+
 ## 設計參考庫
 
 qiuge-design `40f2fed`，關鍵字：逐字、串流、streaming、思考中，標籤 `ai-chat`。
