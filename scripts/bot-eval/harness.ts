@@ -212,12 +212,18 @@ export function observe(task: BotTask, works: ReadonlySet<string>): Reply {
   };
   visit(task, '', false);
   return {
-    text: task.reply,
+    // The card stays on screen with what came of it.
+    text: [task.reply, ...settledCards(task)].join('\n'),
     workIds: ids,
     card: task.confirmation === undefined ? null : { summary: task.confirmation.summary },
     status: task.status,
   };
 }
+
+const settledCards = (task: BotTask): string[] =>
+  (task.cards ?? []).flatMap((c) =>
+    c.kind === 'confirmation' && c.outcome !== null ? [c.outcome] : [],
+  );
 
 const over = (t: BotTask): boolean => t.status !== 'queued' && t.status !== 'running';
 const POLL_MS = 60;
@@ -329,7 +335,7 @@ export async function ask(
       after: state,
       firstMs,
       doneMs,
-      tools: task.steps.length,
+      tools: task.details?.tools.length ?? 0,
       costUsd: (await total()) - cost,
     });
   }

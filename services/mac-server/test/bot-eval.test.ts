@@ -399,13 +399,13 @@ describe('through the service', () => {
       expect(publishedAt(work('old-fan'))).toBeNull();
 
       const real = idsOf(seeded);
-      const run = async (id: string, name: 'right' | 'planner') => {
+      const run = async (id: string, name: 'right' | 'steps') => {
         const q = question(id);
         const turns = await ask(q, session, seeded, {
           choice: choice(),
           timeoutMs: 20_000,
           onTurn: (turn) => {
-            fake.brain = brain(name, turn, real);
+            fake.brain = brain(name, q, turn, real);
           },
         });
         return { turns, grade: grade(q, turns, real) };
@@ -415,7 +415,7 @@ describe('through the service', () => {
       expect(right.turns[0]?.firstMs).toBeGreaterThan(0);
       expect(right.turns[0]?.changes).toEqual([]);
       // Memory: the card comes first, and only the yes saves it.
-      const memory = await run('R13', 'planner');
+      const memory = await run('R13', 'steps');
       expect(memory.grade).toEqual({ verdict: 'pass', issues: [] });
       expect(memory.turns[0]?.beforeAnswer).toEqual([]);
       expect(memory.turns[0]?.changes).toHaveLength(1);

@@ -46,8 +46,7 @@ const chosen = QUESTIONS.filter(
   (q) => only === undefined || only.some((o) => q.id === o || q.id.replace(/\d+$/u, '') === o),
 );
 if (chosen.length === 0) stop(`--only ${values.only ?? ''}：沒有這樣的題`);
-if (!['right', 'wrong', 'planner'].includes(values.brain))
-  stop('--brain 是 right、wrong 或 planner');
+if (!['right', 'wrong', 'steps'].includes(values.brain)) stop('--brain 是 right、wrong 或 steps');
 const provider = values.provider;
 if (provider !== 'openai' && provider !== 'anthropic' && provider !== 'gemini')
   throw new Error('--provider 是 openai、anthropic 或 gemini');
@@ -139,7 +138,7 @@ async function one(question: Question, fake: FakeModel): Promise<Outcome> {
             },
           }),
       onTurn: (turn) => {
-        fake.brain = brain(values.brain as BrainName, turn, ids);
+        fake.brain = brain(values.brain as BrainName, question, turn, ids);
       },
     });
     const before = turns[0]?.before;

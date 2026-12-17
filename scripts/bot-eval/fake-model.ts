@@ -16,14 +16,30 @@ export interface Asked {
   tools: string[];
   /** JSON Schema of the answer, when one is wanted. */
   schema: Record<string, unknown> | null;
+  /** What the tools gave so far this turn, the first one first. */
+  results: Record<string, unknown>[];
 }
 export interface FakeAnswer {
   /** A JSON answer, or plain text. */
   json?: unknown;
   text?: string;
-  tool?: { name: string; input: Record<string, unknown> };
+  /** Tools to call, after the text. */
+  calls?: { name: string; input: Record<string, unknown> }[];
 }
 export type Brain = (asked: Asked) => FakeAnswer;
+
+function results(input: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(input)) return [];
+  return (input as { type?: string; output?: string }[])
+    .filter((i) => i.type === 'function_call_output')
+    .map(({ output = '' }): Record<string, unknown> => {
+      try {
+        return JSON.parse(output) as Record<string, unknown>;
+      } catch {
+        return { error: output };
+      }
+    });
+}
 
 export class FakeModel {
   calls = 0;
@@ -71,15 +87,14 @@ export class FakeModel {
       text: JSON.stringify([body['instructions'], body['input']]),
       tools: tools.map((t) => t.name ?? ''),
       schema: format?.schema ?? null,
+      results: results(body['input']),
     });
     const text = answer.json === undefined ? (answer.text ?? '') : JSON.stringify(answer.json);
     const cut = this.fault === 'provider_slow_cut';
     if (body['stream'] === true)
       return streamed('openai', {
         chunks: text.match(/[\s\S]{1,12}/gu) ?? [],
-        ...(answer.tool === undefined
-          ? {}
-          : { tool: answer.tool.input, toolName: answer.tool.name }),
+        ...(answer.calls === undefined ? {} : { calls: answer.calls }),
         cut,
       });
     const reply = ok('openai', cut ? text.slice(0, Math.floor(text.length / 2)) : text);

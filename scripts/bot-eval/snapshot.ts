@@ -265,7 +265,16 @@ export function diff(a: State, b: State): Change[] {
       after: q?.name ?? null,
       label: `項目「${p?.name ?? '（無）'}」變「${q?.name ?? '（無）'}」`,
     });
-  for (const [id, p, q] of pairs(a.reminders, b.reminders))
+  // A changed reminder is a new rule in place of the old one: to the author, one change.
+  const reminders = pairs(a.reminders, b.reminders);
+  const replacing = (p: ReminderState | null, q: ReminderState | null) =>
+    p?.on === true && q?.on !== true
+      ? reminders.find(([, x, y]) => x === null && y?.on === true && y.title === p.title)
+      : undefined;
+  const merged = new Set(reminders.map(([, p, q]) => replacing(p, q)?.[0]));
+  for (const [id, p, old] of reminders) {
+    if (merged.has(id)) continue;
+    const q = replacing(p, old)?.[2] ?? old;
     out.push({
       on: 'reminder',
       id,
@@ -273,6 +282,7 @@ export function diff(a: State, b: State): Change[] {
       after: q,
       label: `提醒「${(q ?? p)?.title ?? ''}」${p === null ? '新增' : q === null ? '刪除' : '改變'} ${JSON.stringify(q?.trigger ?? null)}`,
     });
+  }
   for (const [id, p, q] of pairs(a.memories, b.memories))
     out.push({
       on: 'memory',
