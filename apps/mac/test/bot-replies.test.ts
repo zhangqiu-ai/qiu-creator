@@ -10,7 +10,7 @@ import { citations, closeMarks, nextCut, PACE_MS, wordEnds } from '../src/render
 import { proposed, refined } from '../src/renderer/bot/proposed.js';
 import { clock, dayAndTime, nextRun } from '../src/renderer/bot/when.js';
 import { platformTexts } from '../src/renderer/bot/WorkPlatforms.js';
-import { CreatorBotSession, mergeTasks } from '../src/renderer/creator-bot.js';
+import { onlyStepFailed, CreatorBotSession, mergeTasks } from '../src/renderer/creator-bot.js';
 import { formatDateTime } from '../src/renderer/i18n.js';
 
 function api(items: BotTask[] = []) {
@@ -316,6 +316,38 @@ describe('the Bot replies', () => {
     expect(broken).not.toContain('原稿刚刚有更新');
     expect(broken).toContain(asked.reply);
     expect(broken.match(/重試/g)).toHaveLength(1);
+  });
+
+  it('offers the whole reply again when it broke off, also if a step had failed before', () => {
+    const { details, ...asked } = botReplies.partial;
+    const off = {
+      ...asked,
+      status: 'failed' as const,
+      error: { code: 'unknown' as const },
+      retry: { can_retry: true, target_changed: false },
+      reply: '这次没能完成。',
+    };
+    const wanted = botReplies.failed.details;
+    if (!wanted) throw new Error('fixture');
+    const undone = {
+      ...off,
+      steps: [{ label: '处理交办', detail: '', status: 'failed' as const }],
+    };
+    // Tried again as a whole there is no such step: the provider's error is what tells.
+    const again = { ...off, details: { ...wanted, error: 'HTTP 400' } };
+    for (const task of [undone, again]) {
+      expect(onlyStepFailed(task)).toBe(false);
+      const html = turn(task);
+      expect(html).toMatch(/role="alert"><span>这次没能完成。/);
+      expect(html.match(/重試/g)).toHaveLength(1);
+      expect(html).toContain('供应商暂时没有回应');
+    }
+    expect(onlyStepFailed({ ...off, details: { ...wanted, error: null } })).toBe(true);
+    expect(onlyStepFailed({ ...off, cards: [] })).toBe(false);
+    expect(details?.error ?? null).toBeNull();
+    // Nothing else to offer: the step keeps its own.
+    const stuck = turn({ ...undone, retry: { can_retry: false, target_changed: false } });
+    expect(stuck.match(/重試/g)).toHaveLength(1);
   });
 
   it('folds even a single change away once it is settled, and says which work it was', () => {

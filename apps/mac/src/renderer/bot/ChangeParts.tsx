@@ -23,6 +23,8 @@ export interface TurnActions {
   /** 重新問 after a confirmation ran out. */
   again: () => Promise<void>;
   pick: (work: BotWork) => Promise<void>;
+  /** The whole reply is offered again: its steps are not, one by one. */
+  whole?: boolean;
   /** The step being tried again by itself. */
   retrying: string | undefined;
 }
@@ -232,7 +234,7 @@ function Step({
               {t('botReply.openHistory')}
             </Button>
           )}
-          {shown === 'failed' && can_retry && (
+          {shown === 'failed' && can_retry && actions.whole !== true && (
             <ActButton
               className="bx-text-btn"
               disabled={busy}

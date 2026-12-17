@@ -3,7 +3,7 @@ import { announce } from '@ui-sdk/core';
 import { Button } from '@ui-sdk/react/button';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu';
 import { useEffect, useState } from 'react';
-import { botStepText, isConflict, writingTask } from '../creator-bot.js';
+import { botStepText, isConflict, onlyStepFailed, writingTask } from '../creator-bot.js';
 import { WORK_TYPE } from '../format.js';
 import { copyText } from '../FullTextResults.js';
 import { Icon } from '../Icon.js';
@@ -94,15 +94,9 @@ function BotReply({
 }: BotTurnProps) {
   const [source, setSource] = useState<SourceAsk>();
   const [tech, setTech] = useState(false);
-  // A step that did not work says why and is tried again by itself: the reply stands.
-  const inStep =
-    task.error?.code === 'unknown' &&
-    task.cards?.some(
-      (card) =>
-        card.kind === 'done' &&
-        card.steps.some((step) => step.state === 'failed' && step.can_retry),
-    );
-  const failed = task.status === 'failed' && inStep !== true;
+  const failed = task.status === 'failed' && !onlyStepFailed(task);
+  // Trying the whole reply again takes in the step that failed on the way.
+  const whole = failed && (task.attempt === undefined || task.retry?.can_retry !== false);
   const stopped = task.status === 'cancelled';
   // One step tried again by itself leaves the rest of the reply where it is.
   const writing = writingTask(task) && actions.retrying === undefined;
@@ -160,7 +154,13 @@ function BotReply({
       )}
       {ended && (
         <div className="bx-rest" data-live={live || undefined}>
-          <BotCards cards={cards} host={host} actions={actions} picked={picked} source={source} />
+          <BotCards
+            cards={cards}
+            host={host}
+            actions={{ ...actions, whole }}
+            picked={picked}
+            source={source}
+          />
           {old && (
             <ConfirmationCard
               key={old.id}

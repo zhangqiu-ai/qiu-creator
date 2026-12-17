@@ -37,7 +37,7 @@ import { useCardColors } from './BotCards';
 import { NextChips } from './BotCards';
 import { BotReplyCards } from './BotReplyCards';
 import { BotToolCards } from './BotToolCards';
-import { cardsOf, failureShownOnCard, usesLegacyBlocks } from '../lib/botCards';
+import { cardsOf, failureShownOnCard, usesLegacyBlocks, wholeRetryOffered } from '../lib/botCards';
 import { BotWaitBubble } from './BotWaitBubble';
 import { TypewriterText } from './TypewriterText';
 import { Sources } from './ChatMemoryControls';
@@ -722,6 +722,7 @@ function TaskReply({
             <BotReplyCards
               task={task}
               cite={cite}
+              wholeRetry={wholeRetryOffered(task)}
               handlers={{
                 onOpenWork: onOpen,
                 onPick: (id) => {
