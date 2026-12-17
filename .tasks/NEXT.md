@@ -1,5 +1,23 @@
 # Next
 
+## QC-285: Bot 改成會連續用工具的 Agent：核心與查詢
+
+**Priority:** P0 | **Assignee:** qc-backend | **Tags:** backend
+
+多輪工具執行、逐字輸出、作品查詢與讀取工具（含發布日期範圍）、原地重試與自動重試，並接上記憶。修正「今天發了幾個」答成全部數量。依 [Bot 升級方案](../docs/creator-bot-agent-plan.md)。依賴 QC-278。
+
+## QC-287: Bot 的寫作、整理、素材、提醒與記憶工具
+
+**Priority:** P0 | **Assignee:** qc-backend | **Tags:** backend
+
+含分級確認、撤銷，以及和 MCP 工具比對的覆蓋測試。依賴 QC-285。
+
+## QC-288: Bot 網路搜尋、每日簡報與定期工作
+
+**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend
+
+依賴 QC-287。
+
 ## QC-279: 記憶 v3 · S2 Bot 與作品對話
 
 **Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend

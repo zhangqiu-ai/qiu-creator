@@ -414,8 +414,8 @@ const T0_BOOTSTRAP_FALLBACK: Readonly<
   'mobile.statusReady': { 'zh-Hant': '待發布', 'zh-Hans': '待发布', en: 'Ready' },
   'mobile.statusPublished': { 'zh-Hant': '已發布', 'zh-Hans': '已发布', en: 'Published' },
   'mobile.typeArticle': { 'zh-Hant': '長文', 'zh-Hans': '长文', en: 'Article' },
-  'mobile.typeImage': { 'zh-Hant': '圖文', 'zh-Hans': '图文', en: 'Image Post' },
-  'mobile.typeVideo': { 'zh-Hant': '視頻腳本', 'zh-Hans': '视频脚本', en: 'Video Script' },
+  'mobile.typeImage': { 'zh-Hant': '貼圖', 'zh-Hans': '贴图', en: 'Image post' },
+  'mobile.typeVideo': { 'zh-Hant': '視頻', 'zh-Hans': '视频', en: 'Video' },
   'mobile.typeMixed': { 'zh-Hant': '混合', 'zh-Hans': '混合', en: 'Mixed' },
   'mobile.platformXiaohongshu': {
     'zh-Hant': '小紅書',

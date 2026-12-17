@@ -1,3 +1,9 @@
+## QC-284: 手機作品頁可切換長文、貼圖、視頻
+
+**Priority:** P1 | **Tags:** mobile
+
+**Done:** 2026-12-17。已選類型時再點一次展開選單；搜尋中也可篩三種類型；類型名稱與 Mac 一致（貼圖、視頻）。單元測試與 iPhone 模擬器通過，未發版。iPad、VoiceOver 未驗。
+
 ## QC-277: 記憶 v3 介面原型（Mac 與手機）
 
 **Priority:** P1 | **Tags:** prototype, frontend, mobile

@@ -160,18 +160,18 @@ void describe('work type and published status labels across locales', async () =
   await it('returns localized work type and published status labels', () => {
     setSystemLocaleTagsForTesting(['zh-Hant']);
     assert.equal(workTypeLabel('article'), '長文');
-    assert.equal(workTypeLabel('image'), '圖文');
-    assert.equal(workTypeLabel('video'), '視頻腳本');
+    assert.equal(workTypeLabel('image'), '貼圖');
+    assert.equal(workTypeLabel('video'), '視頻');
     assert.equal(workStatusLabel('published'), '已發布');
 
     setSystemLocaleTagsForTesting(['zh-Hans']);
     assert.equal(workTypeLabel('article'), '长文');
-    assert.equal(workTypeLabel('image'), '图文');
+    assert.equal(workTypeLabel('image'), '贴图');
     assert.equal(workStatusLabel('published'), '已发布');
 
     setSystemLocaleTagsForTesting(['en-US']);
     assert.equal(workTypeLabel('article'), 'Article');
-    assert.equal(workTypeLabel('image'), 'Image Post');
+    assert.equal(workTypeLabel('image'), 'Image post');
     assert.equal(workStatusLabel('published'), 'Published');
 
     setSystemLocaleTagsForTesting(null);

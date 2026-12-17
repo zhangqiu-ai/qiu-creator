@@ -6,6 +6,17 @@ type Copy = readonly [traditional: string, simplified: string, english: string];
 const index = { 'zh-Hant': 0, 'zh-Hans': 1, en: 2 } as const satisfies Record<Locale, number>;
 
 const messages = {
+  // Works page type filter
+  typeMenuTitle: ['作品類型', '作品类型', 'Work type'],
+  typeSegmentHint: ['再點一下可選擇類型', '再点一下可选择类型', 'Tap again to choose a type'],
+  typeSegmentHintAll: ['點一下只看這個類型', '点一下只看这个类型', 'Tap to show only this type'],
+  typeEmptyTitle: ['還沒有{type}', '还没有{type}', 'No {type} yet'],
+  typeEmptyDesc: [
+    '這個類型下還沒有作品。點「全部」或換一個類型看看。',
+    '这个类型下还没有作品。点“全部”或换一个类型看看。',
+    'There are no works of this type yet. Tap All or pick another type.',
+  ],
+  typeEmptyFilterTitle: ['找不到符合的{type}', '找不到符合的{type}', 'No matching {type}'],
   // Field buttons
   btnFill: ['AI 填充', 'AI 填充', 'Fill with AI'],
   btnOptimize: ['優化{field}', '优化{field}', 'Improve {field}'],
@@ -35,6 +46,19 @@ const messages = {
   ],
   leaveStay: ['留在這裡', '留在这里', 'Stay here'],
   leaveDiscard: ['不儲存，直接離開', '不储存，直接离开', 'Leave without saving'],
+  // Copy for publishing by hand (QC-283)
+  copyBtn: ['複製', '复制', 'Copy'],
+  copyDone: ['已複製', '已复制', 'Copied'],
+  copyAll: ['複製全部', '复制全部', 'Copy all'],
+  copyAllLabel: [
+    '複製標題、描述和標籤',
+    '复制标题、描述和标签',
+    'Copy title, description and tags',
+  ],
+  copyFieldLabel: ['複製{field}', '复制{field}', 'Copy {field}'],
+  copyFailed: ['沒能複製，請再試一次', '没能复制，请再试一次', 'Could not copy. Please try again'],
+  copyPublishTitle: ['手動發布時複製', '手动发布时复制', 'Copy to publish by hand'],
+  copyEmpty: ['還沒有內容', '还没有内容', 'Nothing yet'],
   btnHistory: ['去歷史', '去历史', 'History'],
   fixAll: ['AI 修好 {count} 項', 'AI 修好 {count} 项', 'Fix {count} with AI'],
   pubLeft: ['還差 {count} 項', '还差 {count} 项', '{count} left'],
