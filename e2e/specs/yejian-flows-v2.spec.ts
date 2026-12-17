@@ -112,6 +112,23 @@ const onThread = (page: Page, expr: string): Promise<number> =>
     `(() => { const el = document.querySelector('.tab-pane:not([hidden]) .yj-thread'); return ${expr}; })()`,
   );
 
+/** How far the pen moves, in px: read every frame until it clearly did or is gone. */
+const penTravel = (page: Page): Promise<number> =>
+  page.evaluate<number>(`new Promise((done) => {
+    let from = null;
+    let far = 0;
+    const look = () => {
+      const svg = document.querySelector('.tab-pane:not([hidden]) .qc-reveal__pen svg');
+      if (svg === null) return done(far);
+      const at = svg.getBoundingClientRect();
+      from ??= at;
+      far = Math.max(far, Math.hypot(at.x - from.x, at.y - from.y));
+      if (far > 2) done(far);
+      else requestAnimationFrame(look);
+    };
+    look();
+  })`);
+
 const frames = (page: Page): Promise<Frame[]> => page.evaluate<Frame[]>('window.__qc211');
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => void;
@@ -227,7 +244,9 @@ test('頁間：寫入一次留快照、標明模型；立即顯示只結束筆�
   await expect.poll(server).toBe(WRITTEN);
   const card = yejianWritten(page);
   if (MOTION) {
-    await expect(layer(page).locator('.qc-reveal__eraser, .qc-reveal__pen').first()).toBeVisible();
+    // The pen's own box is 0×0 at its nib; what one sees is the drawing in it.
+    await expect(layer(page).locator('.qc-reveal__pen svg')).toBeVisible();
+    expect(await penTravel(page)).toBeGreaterThan(2);
     await card.getByRole('button', { name: '立即顯示' }).click();
     await expect(layer(page).locator('*')).toHaveCount(0);
   }
