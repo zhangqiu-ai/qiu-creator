@@ -17,15 +17,20 @@ export function composerTrailing(input: {
   text: string;
   /** A job the composer can stop (Home's running request). */
   stoppable: boolean;
+  /**
+   * What is running takes one more wish into the same reply: with text in the box the button
+   * sends it (instead of stopping) and the author can still stop with an empty box.
+   */
+  joinable?: boolean;
   sending: boolean;
   /** A draft flow, whose button says what it does. */
   labelled: boolean;
   /** Sending is not possible now (offline, waiting for a confirmation, …). */
   disabled: boolean;
 }): ComposerTrailing {
-  if (input.stoppable) return { kind: 'stop' };
-  if (input.sending) return { kind: 'busy' };
   const hasText = input.text.trim() !== '';
+  if (input.stoppable && !(input.joinable === true && hasText)) return { kind: 'stop' };
+  if (input.sending) return { kind: 'busy' };
   if (input.labelled) return { kind: 'label', enabled: hasText && !input.disabled };
   if (hasText) return { kind: 'send', enabled: !input.disabled };
   return { kind: 'mic', enabled: !input.disabled };

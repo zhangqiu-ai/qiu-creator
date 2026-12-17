@@ -30,11 +30,20 @@ import {
 } from '../lib/sharedBot';
 import { useReducedMotion } from '../lib/useReducedMotion';
 import { useTheme } from '../theme/theme';
+import { br } from '../i18n/botReply';
+import { previousVisibleIndex, turnHasContent } from '../lib/botThread';
+import { BotReplyLine } from './BotReplyLine';
+import { useCardColors } from './BotCards';
+import { NextChips } from './BotCards';
+import { BotReplyCards } from './BotReplyCards';
 import { BotToolCards } from './BotToolCards';
+import { cardsOf, usesLegacyBlocks } from '../lib/botCards';
+import { BotWaitBubble } from './BotWaitBubble';
+import { TypewriterText } from './TypewriterText';
 import { Sources } from './ChatMemoryControls';
 import { CHAT_METRICS, chatPalette } from '../theme/chatPalette';
 import type { CleanupPart } from '../lib/botCleanupStore';
-import { ChatMarkdownText } from './ChatMarkdownText';
+import { CiteContext, ChatMarkdownText } from './ChatMarkdownText';
 import { CleanupBubble } from './CleanupBubble';
 import { MessageMenu, type MessageMenuEntry } from './MessageMenu';
 import { SelectTextSheet } from './SelectTextSheet';
@@ -58,6 +67,10 @@ export interface SharedBotConversationProps {
   onOpen: (id: string) => void;
   onRetry: (task: BotTask) => void;
   onPrompt: (text: string) => void;
+  /** A work was picked on a choices card: the next message goes to it. */
+  onPickWork?: (workId: string) => void;
+  /** Say something as a new message (a suggested next question). */
+  onSend?: (text: string) => void;
   /** Optional override for top content padding (defaults to clearing the floating hero header). */
   contentInsetTop?: number;
   /** The Bot cleaning up messages (recall, delete); without it the menu offers neither. */
@@ -278,23 +291,35 @@ function TaskReply({
   onOpen,
   onRetry,
   onPrompt,
+  onPickWork,
+  onSend,
   cleanup,
   reducedMotion,
 }: Pick<
   SharedBotConversationProps,
-  'bot' | 'state' | 'online' | 'onOpen' | 'onRetry' | 'onPrompt' | 'cleanup'
+  | 'bot'
+  | 'state'
+  | 'online'
+  | 'onOpen'
+  | 'onRetry'
+  | 'onPrompt'
+  | 'onPickWork'
+  | 'onSend'
+  | 'cleanup'
 > & {
   reducedMotion: boolean;
   task: BotTask;
   timeSeparator: string | null;
 }) {
   const locale = useLocale();
+  const cardColors = useCardColors();
   const [expanded, setExpanded] = useState(false);
   const {
     theme: { colors, isDark },
   } = useTheme();
   const pending = activeTask(task);
   const failed = task.status === 'failed';
+  const stopped = task.status === 'cancelled';
   const workId = task.work_id;
   const title = task.work_title || t('mobile.untitledWork');
   const status = t(`bot.${task.status}`);
@@ -302,11 +327,37 @@ function TaskReply({
     ? task.steps.find((step) => step.status === 'running' || step.status === 'waiting')
     : undefined;
   const confirming = task.status === 'waiting' && !!task.confirmation;
+  // Once words are coming nothing else says it is working: the words are the sign.
   const showStatus =
-    !confirming && (task.status !== 'succeeded' || (!task.reply && !task.results?.length));
+    !confirming &&
+    (task.status !== 'succeeded' || (!task.reply && !task.results?.length)) &&
+    !(pending && task.reply !== '');
   const failedSteps = task.steps.filter((step) => step.status === 'failed');
   const hasDetails = task.created_at !== '' || task.steps.length > 0;
-  const canRetry = failed && online && !state.sending && !state.unconfirmed;
+  const inPlace = task.retry?.can_retry === true;
+  const canRetry =
+    failed && online && !state.sending && !state.unconfirmed && (task.retry?.can_retry ?? true);
+  // A service that answers in place retries the same turn; an older one sends the message again.
+  const retryNow = (mode: 'retry' | 'continue' = 'retry') => {
+    if (!inPlace) {
+      onRetry(task);
+      return;
+    }
+    if (task.retry?.target_changed === true) {
+      Alert.alert(br('workChangedTitle'), br('workChangedBody'), [
+        { text: t('common.cancel') },
+        {
+          text: br('useLatest'),
+          onPress: () => {
+            void bot.retry(task, { mode, useLatest: true });
+          },
+        },
+      ]);
+      return;
+    }
+    void bot.retry(task, { mode });
+  };
+  const cutShort = stopped && typeof task.cut_at === 'number' && task.reply !== '';
   const muted = { color: colors.ink2 };
   const danger = { color: colors.bad };
   const chat = chatPalette(isDark);
@@ -314,6 +365,22 @@ function TaskReply({
   const aiBubbleBg = chat.assistantBubble;
   const timeSeparatorColor = chat.timestamp;
   const replyDeleted = Boolean(task.reply_deleted_at);
+  const waitSince = Number.isNaN(Date.parse(task.created_at)) ? null : Date.parse(task.created_at);
+  // Nothing to read yet: the Bot's own face waits where the answer will appear.
+  const waiting =
+    pending && !confirming && task.reply === '' && ['running', 'queued'].includes(task.status);
+  // Only a reply that was waited for appears word by word; history is simply there.
+  // Cards come after the words: the prototype lets the text finish, then the cards settle in.
+  const [typed, setTyped] = useState(false);
+  const sawWaiting = useRef(false);
+  if (waiting) sawWaiting.current = true;
+  const cardsReady = typed || task.reply === '' || !sawWaiting.current;
+  // A `[n]` in the words was tapped: the sources card opens and marks that one.
+  const [cite, setCite] = useState<{ n: number; tick: number } | null>(null);
+  const hasSources = cardsOf(task).some((card) => card.kind === 'sources');
+  const onCite = useCallback((n: number) => {
+    setCite((prev) => ({ n, tick: (prev?.tick ?? 0) + 1 }));
+  }, []);
   const hasAiBubble =
     showStatus ||
     failedSteps.length > 0 ||
@@ -527,12 +594,24 @@ function TaskReply({
           )}
         </CleanupBubble>
       )}
+      {/* What was added while it worked: part of the same request, so it sits under the message. */}
+      {task.joined?.map((more) => (
+        <View
+          key={more.at + more.text}
+          style={[styles.author, styles.joined, { backgroundColor: userBubbleBg }]}
+        >
+          <Text style={[styles.userBody, { color: chat.authorText }]}>{more.text}</Text>
+        </View>
+      ))}
 
       {/* Editorial Assistant Card & Attachments */}
       {/* A deleted reply takes its whole side of the turn with it (cards, sources, work link). */}
       {!replyDeleted && (
         <View style={styles.aiGroup}>
-          {hasAiBubble && (
+          {hasAiBubble && waiting && (
+            <BotWaitBubble {...(waitSince === null ? {} : { since: waitSince })} />
+          )}
+          {hasAiBubble && !waiting && (
             <CleanupBubble
               api={cleanup}
               taskId={task.id}
@@ -566,67 +645,47 @@ function TaskReply({
                     hiddenWhileMenu('reply'),
                   ]}
                 >
-                  {showStatus && (
+                  {showStatus && !failed && !stopped && (
                     <View style={styles.progress}>
                       {task.status === 'running' || task.status === 'queued' ? (
                         <ActivityIndicator color={colors.ink2} size="small" />
                       ) : (
-                        <SymbolIcon
-                          name={statusIcon[task.status]}
-                          color={failed ? colors.bad : colors.ink2}
-                          size={16}
-                        />
+                        <SymbolIcon name={statusIcon[task.status]} color={colors.ink2} size={16} />
                       )}
-                      <Text
-                        accessibilityLiveRegion="polite"
-                        style={[styles.status, failed ? danger : muted]}
-                      >
+                      <Text accessibilityLiveRegion="polite" style={[styles.status, muted]}>
                         {current ? current.label + ' · ' + status : status}
                       </Text>
-                      {pending && (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={t('ai.stop') + ' · ' + task.text}
-                          accessibilityState={{ disabled: !online || state.cancelling !== null }}
-                          disabled={!online || state.cancelling !== null}
-                          onPress={() => void bot.cancel(task)}
-                          style={({ pressed }) => [
-                            styles.stopPill,
-                            {
-                              backgroundColor: colors.badSoft,
-                              opacity:
-                                !online || state.cancelling !== null ? 0.45 : pressed ? 0.72 : 1,
-                            },
-                          ]}
-                        >
-                          <Text style={[styles.stopPillText, { color: colors.bad }]}>
-                            {t('ai.stop')}
-                          </Text>
-                        </Pressable>
-                      )}
                     </View>
                   )}
-                  {failedSteps.map((step, index) => (
-                    <Text
-                      key={step.label + String(index)}
-                      accessibilityRole="alert"
-                      style={[styles.warning, danger]}
-                    >
-                      {step.label +
-                        ' · ' +
-                        t('bot.failed') +
-                        (step.detail ? ' · ' + step.detail : '')}
-                    </Text>
-                  ))}
+                  {(failed || stopped) && (
+                    <BotReplyLine
+                      kind={failed ? 'failed' : 'stopped'}
+                      actionLabel={cutShort ? br('resume') : undefined}
+                      actionDisabled={failed ? !canRetry : !online || state.sending}
+                      actionA11y={
+                        (failed ? t('bot.retryTitle') : br('askAgain')) + ' · ' + task.text
+                      }
+                      onAction={() => {
+                        if (failed) retryNow();
+                        else if (cutShort) retryNow('continue');
+                        else if (inPlace) retryNow();
+                        else onPrompt(task.text);
+                      }}
+                    />
+                  )}
                   {task.reply !== '' && (
                     <View
                       style={showStatus || failedSteps.length > 0 ? styles.replyGap : undefined}
                     >
-                      <ChatMarkdownText
-                        text={task.reply}
-                        color={chat.assistantText}
-                        size={CHAT_METRICS.bodySize}
-                      />
+                      <CiteContext.Provider value={hasSources && cardsReady ? onCite : null}>
+                        <TypewriterText
+                          text={task.reply}
+                          color={chat.assistantText}
+                          size={CHAT_METRICS.bodySize}
+                          settled={!sawWaiting.current}
+                          onCompleteChange={setTyped}
+                        />
+                      </CiteContext.Provider>
                     </View>
                   )}
                   {pending && task.next_run_at && (
@@ -638,7 +697,32 @@ function TaskReply({
               )}
             </CleanupBubble>
           )}
-          {(confirming || !!task.results?.length) && (
+          {!usesLegacyBlocks(task) && cardsReady && (
+            <BotReplyCards
+              task={task}
+              cite={cite}
+              handlers={{
+                onOpenWork: onOpen,
+                onPick: (id) => {
+                  onPickWork?.(id);
+                },
+                onResolve: (id, approve) => {
+                  void bot.resolveCard(task, id, approve);
+                },
+                onEditConfirmation: () => {
+                  onPrompt(bot.snapshot().draft || task.text);
+                },
+                onUndo: (change, redo) => {
+                  void bot.undo(task, change, redo);
+                },
+                onRetryChange: (change) => {
+                  void bot.retry(task, { changeId: change.id });
+                },
+                online,
+              }}
+            />
+          )}
+          {usesLegacyBlocks(task) && (confirming || !!task.results?.length) && (
             <BotToolCards
               task={task}
               online={online}
@@ -651,58 +735,42 @@ function TaskReply({
             />
           )}
           <Sources uses={task.memory_used} />
+          {task.status === 'succeeded' &&
+            cardsReady &&
+            onSend !== undefined &&
+            (task.next?.length ?? 0) > 0 &&
+            bot.snapshot().tasks.at(-1)?.id === task.id && (
+              <NextChips items={task.next ?? []} onPick={onSend} />
+            )}
 
-          {failed && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('bot.retryTitle') + ' · ' + task.text}
-              accessibilityState={{ disabled: !canRetry }}
-              disabled={!canRetry}
-              onPress={() => {
-                onRetry(task);
-              }}
-              style={({ pressed }) => [
-                styles.retryPill,
-                {
-                  backgroundColor: aiBubbleBg,
-                  borderColor: colors.border,
-                  opacity: !canRetry ? 0.48 : pressed ? 0.72 : 1,
-                },
-              ]}
-            >
-              <SymbolIcon name="arrow.clockwise" size={14} color={colors.ink} />
-              <Text style={[styles.retryPillText, { color: colors.ink }]}>
-                {t('bot.retryTitle')}
-              </Text>
-            </Pressable>
-          )}
-
-          {workId && !task.results?.some((work) => work.id === workId) && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('bot.openWork') + ' · ' + title}
-              onPress={() => {
-                onOpen(workId);
-              }}
-              style={({ pressed }) => [
-                styles.work,
-                {
-                  borderColor: colors.border,
-                  backgroundColor: aiBubbleBg,
-                  opacity: pressed ? 0.76 : 1,
-                },
-              ]}
-            >
-              <SymbolIcon name="doc.text" size={19} color={colors.ink} />
-              <View style={styles.workName}>
-                <Text numberOfLines={1} style={[styles.workTitle, { color: colors.ink }]}>
-                  {title}
-                </Text>
-                <Text style={[styles.meta, muted]}>{t('bot.openWork')}</Text>
-              </View>
-              <SymbolIcon name="chevron.right" size={13} color={colors.ink2} />
-            </Pressable>
-          )}
+          {usesLegacyBlocks(task) &&
+            workId &&
+            !task.results?.some((work) => work.id === workId) && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('bot.openWork') + ' · ' + title}
+                onPress={() => {
+                  onOpen(workId);
+                }}
+                style={({ pressed }) => [
+                  styles.work,
+                  {
+                    borderColor: colors.border,
+                    backgroundColor: aiBubbleBg,
+                    opacity: pressed ? 0.76 : 1,
+                  },
+                ]}
+              >
+                <SymbolIcon name="doc.text" size={19} color={colors.ink} />
+                <View style={styles.workName}>
+                  <Text numberOfLines={1} style={[styles.workTitle, { color: colors.ink }]}>
+                    {title}
+                  </Text>
+                  <Text style={[styles.meta, muted]}>{t('bot.openWork')}</Text>
+                </View>
+                <SymbolIcon name="chevron.right" size={13} color={colors.ink2} />
+              </Pressable>
+            )}
 
           {expanded && (
             <View
@@ -734,17 +802,28 @@ function TaskReply({
                   <SymbolIcon name="xmark" size={12} color={colors.ink2} />
                 </Pressable>
               </View>
-              {task.steps.map(
-                (step, index) =>
-                  step.status !== 'failed' && (
-                    <Text key={step.label + String(index)} style={[styles.meta, muted]}>
-                      {t(`bot.${step.status}`) +
-                        ' · ' +
-                        step.label +
-                        (step.detail ? ' — ' + step.detail : '')}
-                    </Text>
-                  ),
-              )}
+              {task.steps.map((step, index) => (
+                <Text
+                  key={step.label + String(index)}
+                  style={[
+                    styles.meta,
+                    {
+                      color:
+                        step.status === 'failed'
+                          ? cardColors.warn
+                          : step.status === 'succeeded'
+                            ? cardColors.good
+                            : colors.ink2,
+                    },
+                  ]}
+                >
+                  {(step.status === 'succeeded' ? '✓ ' : '') +
+                    t(`bot.${step.status}`) +
+                    ' · ' +
+                    step.label +
+                    (step.detail ? ' — ' + step.detail : '')}
+                </Text>
+              ))}
             </View>
           )}
         </View>
@@ -818,6 +897,8 @@ export function SharedBotConversation({
   onOpen,
   onRetry,
   onPrompt,
+  onPickWork,
+  onSend,
   contentInsetTop,
   contentInsetBottom,
   scrollButtonBottom,
@@ -1018,13 +1099,13 @@ export function SharedBotConversation({
           )
         }
         renderItem={({ item, index }) => {
-          const previousTask = index > 0 ? state.tasks[index - 1] : undefined;
-          const timeSeparator = shouldShowTimeSeparator(
-            item.created_at,
-            previousTask ? previousTask.created_at : null,
-          )
-            ? formatTimeSeparatorLabel(item.created_at)
-            : null;
+          const previousIndex = previousVisibleIndex(state.tasks, index);
+          const previousTask = previousIndex >= 0 ? state.tasks[previousIndex] : undefined;
+          const timeSeparator =
+            turnHasContent(item) &&
+            shouldShowTimeSeparator(item.created_at, previousTask ? previousTask.created_at : null)
+              ? formatTimeSeparatorLabel(item.created_at)
+              : null;
           return (
             <TaskReply
               task={item}
@@ -1035,6 +1116,8 @@ export function SharedBotConversation({
               onOpen={onOpen}
               onRetry={onRetry}
               onPrompt={onPrompt}
+              onPickWork={onPickWork}
+              onSend={onSend}
               cleanup={cleanup}
               reducedMotion={reducedMotion}
             />
@@ -1159,6 +1242,7 @@ const styles = StyleSheet.create({
     borderRadius: CHAT_METRICS.bubbleRadius,
     borderCurve: 'continuous',
   },
+  joined: { marginTop: 4 },
   userBody: {
     fontSize: CHAT_METRICS.bodySize,
     lineHeight: CHAT_METRICS.bodyLineHeight,

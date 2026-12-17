@@ -27,6 +27,10 @@ export interface CopyButtonProps {
   /** With `wide`: the quiet tinted look and size of the small button, for a page that is not
    *  about copying (the adapt page, where writing and AI come first). */
   quiet?: boolean;
+  /** With `wide`: the main dark button (ink on the page colour) instead of the accent fill. */
+  dark?: boolean;
+  /** With `wide`: the 50pt pill of a sheet's footer, same height as its other button. */
+  tall?: boolean;
 }
 
 /**
@@ -68,7 +72,16 @@ export function CopyButton(props: CopyButtonProps): React.JSX.Element {
     });
   }, [text, read]);
   const filled = props.wide === true && props.quiet !== true;
-  const tint = copied ? colors.ok : filled ? colors.onAccent : colors.accent;
+  const dark = filled && props.dark === true;
+  const tint = copied
+    ? dark
+      ? colors.surface
+      : colors.ok
+    : dark
+      ? colors.surface
+      : filled
+        ? colors.onAccent
+        : colors.accent;
   return (
     <Pressable
       onPress={press}
@@ -81,15 +94,22 @@ export function CopyButton(props: CopyButtonProps): React.JSX.Element {
       style={({ pressed }) => [
         styles.btn,
         filled ? styles.wide : styles.small,
+        filled && props.tall === true && styles.tall,
         props.quiet === true && styles.quiet,
         {
-          backgroundColor: filled && !copied ? colors.accent : colors.accentSoft,
+          backgroundColor: dark
+            ? colors.ink
+            : filled && !copied
+              ? colors.accent
+              : colors.accentSoft,
           opacity: off ? 0.4 : pressed ? 0.7 : 1,
         },
       ]}
     >
       <SymbolIcon name={copied ? 'checkmark' : 'doc.on.doc'} size={14} color={tint} />
-      <Text style={[styles.text, { color: tint }]}>{copied ? af('copyDone') : props.label}</Text>
+      <Text style={[styles.text, props.tall === true && styles.textTall, { color: tint }]}>
+        {copied ? af('copyDone') : props.label}
+      </Text>
     </Pressable>
   );
 }
@@ -161,6 +181,8 @@ const styles = StyleSheet.create({
   // 36pt to look at; the hit slop makes the touch area 44pt
   small: { minHeight: 36, borderRadius: 18 },
   quiet: { alignSelf: 'flex-end' },
+  tall: { minHeight: 50, borderRadius: 25, marginTop: 0 },
+  textTall: { fontSize: 17 },
   text: { fontSize: 14, fontWeight: '600' },
   card: { borderRadius: 18, padding: 16, gap: 4 },
   cardTitle: { fontSize: 13, fontWeight: '600', marginBottom: 4 },
