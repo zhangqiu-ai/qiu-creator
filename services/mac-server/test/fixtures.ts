@@ -9,6 +9,11 @@ export async function pngBytes(width = 800, height = 600, color = '#3366ff'): Pr
     .toBuffer();
 }
 
+/** A real PNG of a small drawing (SVG). */
+export async function drawnPng(svg: string): Promise<Buffer> {
+  return sharp(Buffer.from(svg)).png().toBuffer();
+}
+
 /**
  * A real JPEG with EXIF capture time, camera and a GPS position (QC-142: the
  * service reads the first two and never the position).
