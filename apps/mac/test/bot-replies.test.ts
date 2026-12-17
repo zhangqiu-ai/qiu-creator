@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BotTurn, timeBetween } from '../src/renderer/bot/BotTurn.js';
 import { passagesOf } from '../src/renderer/bot/ChangeParts.js';
 import { citations, closeMarks, nextCut, PACE_MS, wordEnds } from '../src/renderer/bot/pace.js';
+import { proposed } from '../src/renderer/bot/proposed.js';
 import { clock, dayAndTime, nextRun } from '../src/renderer/bot/when.js';
 import { platformTexts } from '../src/renderer/bot/WorkPlatforms.js';
 import { CreatorBotSession, mergeTasks } from '../src/renderer/creator-bot.js';
@@ -40,6 +41,7 @@ const turn = (task: BotTask, newest = true) =>
       actions: {
         undo: vi.fn(),
         retryStep: vi.fn(),
+        changed: false,
         resolve: vi.fn(),
         edit: vi.fn(),
         again: vi.fn(),
@@ -241,7 +243,7 @@ describe('the Bot replies', () => {
     expect(turn(botReplies.stoppedText)).toContain('繼續');
     const nothing = turn({ ...botReplies.stoppedText, reply: '', cut_at: null });
     expect(nothing).toContain('重新問');
-    expect(turn(botReplies.declined)).toContain('好，這次不做。');
+    expect(turn(botReplies.declined)).toContain('好，这次不做。');
     expect(turn(botReplies.declined)).not.toContain('已停止');
   });
 
@@ -250,6 +252,30 @@ describe('the Bot replies', () => {
     const html = turn(botReplies.confirmReminder);
     expect(html).toContain('這個確認過期了');
     expect(html).not.toContain('取消本次');
+  });
+
+  it('marks what each proposed change takes out and puts in', () => {
+    const [title, small, whole, left] = proposed(
+      [
+        '《旧》→《新》',
+        '「摊子慢慢收起来了，灯还亮着」',
+        '→「摊子收起来了，灯还亮着」',
+        '「今天没有开门」',
+        '→「她说明年春天再回来看看这条街」',
+        '另外还有 3 处没有列出',
+      ].join('\n'),
+    );
+    expect(title).toEqual([{ kind: 'same', text: '《旧》→《新》' }]);
+    expect(small).toEqual([
+      { kind: 'same', text: '「摊子' },
+      { kind: 'del', text: '慢慢' },
+      { kind: 'same', text: '收起来了，灯还亮着」' },
+    ]);
+    expect(whole).toEqual([
+      { kind: 'del', text: '「今天没有开门」' },
+      { kind: 'ins', text: '「她说明年春天再回来看看这条街」' },
+    ]);
+    expect(left).toEqual([{ kind: 'same', text: '另外还有 3 处没有列出' }]);
   });
 
   it('does not repeat what is only there for older apps', () => {

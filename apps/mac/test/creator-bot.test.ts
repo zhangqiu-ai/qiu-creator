@@ -75,6 +75,7 @@ function renderTurn(item: BotTask, more: Partial<BotTurnProps> = {}): string {
       actions: {
         undo: vi.fn(),
         retryStep: vi.fn(),
+        changed: false,
         resolve: vi.fn(),
         edit: vi.fn(),
         again: vi.fn(),

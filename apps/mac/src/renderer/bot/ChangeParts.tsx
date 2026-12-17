@@ -6,13 +6,16 @@ import { Icon, type IconName } from '../Icon.js';
 import { errorText, t } from '../i18n.js';
 import { isConflict } from '../creator-bot.js';
 import { diffSentences } from '../rewrite-diff.js';
+import { ActButton } from './ActButton.js';
 import { LoadLine, useLoaded, WorkPlatforms } from './WorkPlatforms.js';
 import { WorkCover, workTitle, type BotHost } from './WorkRows.js';
 
 /** What the buttons of one reply do. A rejection is shown where the button is. */
 export interface TurnActions {
   undo: (changeId: string, redo: boolean) => Promise<void>;
-  retryStep: (changeId: string) => Promise<void>;
+  retryStep: (changeId: string, useLatest: boolean) => Promise<void>;
+  /** The work was changed since the question: a step is only tried again on its latest text. */
+  changed: boolean;
   resolve: (confirmationId: string, approve: boolean) => Promise<void>;
   /** 更改: the request goes back into the input. */
   edit: () => void;
@@ -146,6 +149,8 @@ function Step({
 }) {
   const { busy, error, run } = useAction();
   const [open, setOpen] = useState(false);
+  const [moved, setMoved] = useState(false);
+  const latest = moved || actions.changed;
   const { id, state, can_undo, can_retry, from_revision: from, to_revision: to } = change;
   const doing = actions.retrying === id;
   const shown = doing ? 'busy' : state;
@@ -190,16 +195,16 @@ function Step({
                 : t(open ? 'botReply.hideDetails' : 'botReply.seeDetails')}
             </Button>
           )}
-          {shown === 'done' && can_undo && (
-            <Button
-              className="bx-text-btn bx-text-btn--quiet"
+          {(shown === 'done' || shown === 'undone') && can_undo && (
+            <ActButton
+              className={shown === 'done' ? 'bx-text-btn bx-text-btn--quiet' : 'bx-text-btn'}
               disabled={busy}
               onClick={() => {
-                undo(false);
+                undo(shown === 'undone');
               }}
             >
-              {t('botReply.undo')}
-            </Button>
+              {t(shown === 'undone' ? 'botReply.redo' : 'botReply.undo')}
+            </ActButton>
           )}
           {shown === 'done' && !can_undo && from !== null && work !== null && (
             <Button
@@ -211,27 +216,23 @@ function Step({
               {t('botReply.openHistory')}
             </Button>
           )}
-          {shown === 'undone' && can_undo && (
-            <Button
-              className="bx-text-btn"
-              disabled={busy}
-              onClick={() => {
-                undo(true);
-              }}
-            >
-              {t('botReply.redo')}
-            </Button>
-          )}
           {shown === 'failed' && can_retry && (
-            <Button
+            <ActButton
               className="bx-text-btn"
               disabled={busy}
               onClick={() => {
-                run(() => actions.retryStep(id));
+                run(async () => {
+                  try {
+                    await actions.retryStep(id, latest);
+                  } catch (err) {
+                    if (isConflict(err)) setMoved(true);
+                    throw err;
+                  }
+                }, t('botReply.stale'));
               }}
             >
-              {t('common.retry')}
-            </Button>
+              {t(latest ? 'botReply.useLatest' : 'common.retry')}
+            </ActButton>
           )}
         </span>
       </div>
@@ -334,7 +335,7 @@ export function EditCard({
           </Button>
         ) : (
           change.can_undo && (
-            <Button
+            <ActButton
               className="bx-btn"
               disabled={busy}
               onClick={() => {
@@ -342,7 +343,7 @@ export function EditCard({
               }}
             >
               {t(undone ? 'botReply.redo' : 'botReply.undo')}
-            </Button>
+            </ActButton>
           )
         )}
         <Button

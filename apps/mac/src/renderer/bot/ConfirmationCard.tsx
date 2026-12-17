@@ -3,7 +3,9 @@ import { Button } from '@ui-sdk/react/button';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../Icon.js';
 import { formatNumber, t } from '../i18n.js';
+import { ActButton } from './ActButton.js';
 import { useAction, type TurnActions } from './ChangeParts.js';
+import { proposed } from './proposed.js';
 import { nextRun } from './when.js';
 import { WorkList, workTitle, type BotHost } from './WorkRows.js';
 
@@ -71,6 +73,27 @@ export function oldConfirmation(old: NonNullable<BotTask['confirmation']>): Conf
   };
 }
 
+/** Every place that would change, what goes struck through and what comes marked. */
+function Changes({ changes }: { changes: ReturnType<typeof proposed> }) {
+  return (
+    <ul className="bx-changes">
+      {changes.map((runs, i) => (
+        <li key={i}>
+          {runs.map(({ kind, text }, n) =>
+            kind === 'del' ? (
+              <del key={n}>{text}</del>
+            ) : kind === 'ins' ? (
+              <ins key={n}>{text}</ins>
+            ) : (
+              <span key={n}>{text}</span>
+            ),
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** 確認: what it is about, what it does and what it costs, before anything happens. */
 export function ConfirmationCard({
   card,
@@ -86,10 +109,17 @@ export function ConfirmationCard({
 }) {
   const { busy, error, run } = useAction();
   const [listing, setListing] = useState(false);
+  const [seeing, setSeeing] = useState(false);
   const late = usePast(card.expires_at);
   const state = card.state === 'pending' && late ? 'expired' : card.state;
   const { change, works } = card;
-  if (state === 'cancelled') return <p className="bx-said">{t('botReply.skipped')}</p>;
+  if (state === 'cancelled')
+    return (
+      <p className="bx-said" role="status">
+        {card.outcome ?? t('botReply.skipped')}
+      </p>
+    );
+  const changes = card.subject?.includes('\n') ? proposed(card.subject) : null;
   const undone = change?.state === 'undone';
   const head = {
     pending: card.question,
@@ -99,7 +129,8 @@ export function ConfirmationCard({
     failed: card.outcome ?? t('botReply.notDone'),
   }[state];
   const names = works.slice(0, 2).map(workTitle).join(t('botReply.listSeparator'));
-  const open = state === 'pending' || (state === 'confirmed' && !undone);
+  // Once settled, a list of changes is history: what was done has a card of its own.
+  const open = state === 'pending' || (state === 'confirmed' && !undone && changes === null);
   const row = (label: string, value: ReactNode) => (
     <div>
       <dt>{label}</dt>
@@ -126,7 +157,22 @@ export function ConfirmationCard({
         />
         <span role={state === 'pending' ? undefined : 'status'}>{head}</span>
       </header>
-      {card.subject !== null && <b>{card.subject}</b>}
+      {changes === null
+        ? card.subject !== null && <b>{card.subject}</b>
+        : state !== 'pending' && (
+            <Button
+              className="bx-link"
+              aria-expanded={seeing}
+              onClick={() => {
+                setSeeing(!seeing);
+              }}
+            >
+              {names !== '' && <span>{names}</span>}
+              {t(seeing ? 'botReply.hideChanges' : 'botReply.seeChanges')}
+              <Icon name="chevronDown" size={13} />
+            </Button>
+          )}
+      {changes !== null && (state === 'pending' || seeing) && <Changes changes={changes} />}
       {open && (
         <dl>
           {works.length > 0 &&
@@ -183,7 +229,7 @@ export function ConfirmationCard({
       )}
       {state === 'pending' && (
         <div className="bx-foot">
-          <Button
+          <ActButton
             className="bx-btn bx-btn--main"
             disabled={busy}
             onClick={() => {
@@ -191,11 +237,11 @@ export function ConfirmationCard({
             }}
           >
             {card.confirm_label}
-          </Button>
-          <Button className="bx-btn" disabled={busy} onClick={actions.edit}>
+          </ActButton>
+          <ActButton className="bx-btn" disabled={busy} onClick={actions.edit}>
             {t('bot.edit')}
-          </Button>
-          <Button
+          </ActButton>
+          <ActButton
             className="bx-btn"
             disabled={busy}
             onClick={() => {
@@ -203,12 +249,12 @@ export function ConfirmationCard({
             }}
           >
             {t('botReply.notNow')}
-          </Button>
+          </ActButton>
         </div>
       )}
       {state === 'expired' && (
         <div className="bx-foot">
-          <Button
+          <ActButton
             className="bx-btn"
             disabled={busy}
             onClick={() => {
@@ -216,12 +262,12 @@ export function ConfirmationCard({
             }}
           >
             {t('botReply.askAgain')}
-          </Button>
+          </ActButton>
         </div>
       )}
       {state === 'confirmed' && change?.can_undo === true && (
         <div className="bx-foot">
-          <Button
+          <ActButton
             className="bx-btn"
             disabled={busy}
             onClick={() => {
@@ -229,7 +275,7 @@ export function ConfirmationCard({
             }}
           >
             {t(undone ? 'botReply.redo' : 'botReply.undo')}
-          </Button>
+          </ActButton>
         </div>
       )}
     </section>

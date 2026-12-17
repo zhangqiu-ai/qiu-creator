@@ -382,6 +382,128 @@ test('確認、撤銷、單獨重試一步、選哪一件、改過就去歷史',
   await expect(page.getByRole('main', name('editor.pageLabel'))).toBeVisible();
 });
 
+test('先看再改的確認卡：標出每處改動，取消、過期、作品已改過都說清楚，鍵盤操作不丟焦點', async ({
+  desktop,
+}) => {
+  const { page } = desktop;
+  const until = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const asked = now(botReplies.confirmReminder);
+  const [card] = asked.cards ?? [];
+  if (card?.kind !== 'confirmation') throw new Error('fixture');
+  const proposal = (rest: Partial<typeof card> = {}): typeof card => ({
+    ...card,
+    action: 'other',
+    question: '要這樣改嗎？',
+    subject: [
+      '《收摊》→《收摊以后》',
+      '「第1个摊子慢慢收起来了，老板和很多客人打招呼…」',
+      '→「第1个摊子收起来了，老板和七八个客人打招呼…」',
+      '「第5个摊子收起来了。」',
+      `→「${'她说这条街每天晚上十一点以后才算安静下来，'.repeat(5)}…」`,
+      '另外還有 3 處沒有列出',
+    ].join('\n'),
+    when: null,
+    next_run_at: null,
+    effects: ['正文 549 字變成 702 字', '標題會換掉'],
+    confirm_label: '就這樣改',
+    expires_at: until(20 * 60_000),
+    ...rest,
+  });
+  const told = (rest: Partial<typeof card>, more: Partial<BotTask> = {}) =>
+    later(asked, { cards: [proposal(rest)], ...more });
+  const done = now(botReplies.edit);
+  const [edit] = done.cards ?? [];
+  if (edit?.kind !== 'edit') throw new Error('fixture');
+  const partial = now(botReplies.partial);
+  const steps = partial.cards?.find((item) => item.kind === 'done');
+  if (steps?.kind !== 'done') throw new Error('fixture');
+  const failed = steps.steps.find(({ state }) => state === 'failed');
+  if (!failed) throw new Error('fixture');
+  const bot = await scripted(desktop, (call) => {
+    if (call.path.endsWith('/retry')) return told({});
+    if (call.path.endsWith('/undo'))
+      return later(asked, {
+        status: 'succeeded',
+        cards: [
+          { ...edit, change: { ...edit.change, state: 'undone', can_undo: true } },
+          proposal({ state: 'confirmed', outcome: '照你說的做了' }),
+        ],
+      });
+    return call.body['approve'] === true
+      ? later(asked, {
+          status: 'succeeded',
+          cards: [
+            { ...edit, change: { ...edit.change, state: 'done', can_undo: true } },
+            proposal({ state: 'confirmed', outcome: '照你說的做了' }),
+          ],
+        })
+      : told(
+          { state: 'cancelled', outcome: '好，這次不做，什麼都沒動。' },
+          { status: 'cancelled' },
+        );
+  });
+  bot.put(told({}));
+  await page.setViewportSize({ width: 760, height: 820 });
+  const dialog = await openBot(page);
+  const box = dialog.getByRole('textbox', name('bot.message'));
+  const ask = dialog.getByRole('region', { name: '要這樣改嗎？' });
+  const changes = ask.getByRole('listitem');
+  await expect(changes).toHaveCount(4);
+  await expect(changes.nth(1).getByRole('deletion')).toHaveText(['慢慢', '很多']);
+  await expect(changes.nth(1).getByRole('insertion')).toHaveText(['七八个']);
+  await expect(changes.nth(2).getByRole('deletion')).toHaveText(['「第5个摊子收起来了。」']);
+  await settle(page);
+  expect(await wide(dialog)).toEqual([]);
+  await shot(page, 'proposal-narrow');
+
+  // Cancelled: nothing was touched, and the next thing can be typed at once.
+  await ask.getByRole('button', name('botReply.notNow')).focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByText('好，這次不做，什麼都沒動。')).toBeVisible();
+  await expect(box).toBeFocused();
+
+  // Confirmed: what was done is one card, and the list is not said twice.
+  bot.emit({ type: 'task', task_id: asked.id, attempt: 1, task: told({}) });
+  await ask.getByRole('button', { name: '就這樣改' }).focus();
+  await page.keyboard.press('Space');
+  await expect(ask.getByText('照你說的做了')).toBeVisible();
+  await expect(box).toBeFocused();
+  await expect(changes).toHaveCount(0);
+  await ask.getByRole('button', { name: translate('zh-Hant', 'botReply.seeChanges') }).click();
+  await expect(changes).toHaveCount(4);
+  await dialog.getByRole('button', name('botReply.undo')).focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByText(translate('zh-Hant', 'botReply.undone'))).toBeVisible();
+  await expect(dialog.getByRole('button', name('botReply.redo'))).toBeFocused();
+
+  // Changed by the author meanwhile: said so, and the way on starts from the latest text.
+  bot.emit({
+    type: 'task',
+    task_id: asked.id,
+    attempt: 1,
+    task: later(asked, {
+      status: 'failed',
+      retry: { can_retry: true, target_changed: true },
+      cards: [
+        { ...steps, steps: [{ ...failed, note: '原稿剛剛有更新，沒有覆蓋', can_retry: true }] },
+        proposal({ state: 'failed', outcome: '原稿剛剛有更新，沒有覆蓋' }),
+      ],
+    }),
+  });
+  await expect(ask.getByText('原稿剛剛有更新，沒有覆蓋')).toBeVisible();
+  await dialog.getByRole('button', name('botReply.useLatest')).click();
+  await expect(changes).toHaveCount(4);
+  expect(bot.calls.at(-1)?.body).toMatchObject({ change_id: failed.id, use_latest: true });
+
+  // It runs out by itself while a button of it has focus.
+  const soon = told({ expires_at: until(2500) });
+  bot.emit({ type: 'task', task_id: asked.id, attempt: 1, task: soon });
+  await ask.getByRole('button', { name: '就這樣改' }).focus();
+  await expect(ask.getByText(translate('zh-Hant', 'botReply.expired'))).toBeVisible();
+  await expect(ask.getByRole('button', name('botReply.askAgain'))).toBeVisible();
+  await expect(box).toBeFocused();
+});
+
 test('長回答不把問題推出畫面；往上看時不拉回，可一鍵回到最新；空白時給建議', async ({
   desktop,
 }) => {

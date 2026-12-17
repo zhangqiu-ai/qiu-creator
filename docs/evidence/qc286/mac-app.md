@@ -65,3 +65,22 @@ qiuge-design `40f2fed`，關鍵字：逐字、串流、streaming、思考中，�
 
 - NOT_VERIFIED：真的模型（服務端用的是假模型）。
 - NOT_VERIFIED：真實剪貼簿、VoiceOver、打包版、整套 gate。
+
+## 先看再改的確認卡（2026-12-17）
+
+接 `serve:bot` 的真服務走過，修了四個問題：
+
+| 看到的 | 現在 |
+| --- | --- |
+| 每處改動是兩行粗體純文字，看不出哪幾個字變了 | 同一處合成一段，刪掉的畫線、換上的標色；兩句差太多就整句先舊後新 |
+| 確認、失敗、被取代後，整份清單又重複一次 | 收起，按「看改動」才展開；做了什麼由改稿卡說明，撤銷也在那裡 |
+| 取消、確認、撤銷後焦點掉到對話框外；過期時同理 | 撤銷後停在「重做」，其他回到輸入框（UI SDK 的 `createFocusRecovery`） |
+| 作品已改過時，那一步的「重試」永遠只回「內容已在別處被修改」 | 按鈕改成「用最新內容重試」，會依最新原稿重新出確認卡，作者剛寫的字還在 |
+
+取消後也改用服務的原話（「好，這次不做，什麼都沒動。」），中途停下時才看得到已經做了哪些。
+
+- 真服務走過：待確認、取消、確認、撤銷、確認前作品已被改過、用最新內容重試、被新卡取代；寬 1180 與 760。觸發句和 18 段的測試文章是臨時加在 `scripts/bot-eval/` 的，沒有提交。
+- 過期只用 e2e 驗過（真服務要等到期），包括按鈕有焦點時自己過期。
+- 測試：Mac 單元 868／868；`creator-bot-replies`＋`creator-bot-confirmation` 一般、動效各 12／12（負載 6.80），v1 的 `creator-bot-replies` 9／9；型別、eslint、prettier 通過。
+- 設計參考庫 `40f2fed`，關鍵字 確認、approval、diff、改動、改動前後。採用 `cases/codex-change-proposal-comparison-table/case.md`（`concept`，一處改動一列，原句和新句放在一起）、`cases/peek-ui-component-gallery/case.md`（`concept`，對象、影響、費用和按鈕集中在同一張）、`cases/agent-ui-copy-essential-information/case.md`（`concept`，做完後不重複說明）。窄版沒有用表格，維持單欄。
+- `NOT_VERIFIED`：真模型、VoiceOver、打包版。
