@@ -22,6 +22,12 @@
 
 使用者 2026-12-17 要求：等待時不展示後台過程，改成優雅動畫；重試不再多出一條重複訊息；用生成式介面呈現回覆，發布的詳細資訊也要展示。先做 Mac 與 iPhone 原型給使用者核准。
 
+## QC-289: Bot 考題、合成作品庫與真實模型驗收
+
+**Priority:** P0 | **Assignee:** qc-test | **Tags:** test
+
+至少 150 題口語問法與自動判分，先用假模型跑通，再依使用者同意的費用上限跑真實模型。依 [Bot 升級方案](../docs/creator-bot-agent-plan.md) 第 8 節。
+
 ## QC-033: Mac 生產可用實機驗收
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3
