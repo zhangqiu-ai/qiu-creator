@@ -85,23 +85,25 @@ export function AdaptCard(props: {
     >
       <View style={styles.cardHead}>
         <Text style={[styles.cardLabel, { color: colors.ink3 }]}>{props.label}</Text>
-        {props.counter !== undefined && props.counter !== '' && (
-          <Text
-            style={[
-              styles.counter,
-              { color: props.counterBad === true ? colors.warn : colors.ink3 },
-            ]}
-          >
-            {props.counter}
-          </Text>
-        )}
-        {props.copy !== undefined && (
-          <CopyButton
-            text={props.copy.text}
-            label={af('copyBtn')}
-            accessibilityLabel={props.copy.accessibilityLabel}
-          />
-        )}
+        <View style={styles.cardHeadEnd}>
+          {props.counter !== undefined && props.counter !== '' && (
+            <Text
+              style={[
+                styles.counter,
+                { color: props.counterBad === true ? colors.warn : colors.ink3 },
+              ]}
+            >
+              {props.counter}
+            </Text>
+          )}
+          {props.copy !== undefined && (
+            <CopyButton
+              text={props.copy.text}
+              label={af('copyBtn')}
+              accessibilityLabel={props.copy.accessibilityLabel}
+            />
+          )}
+        </View>
       </View>
       {props.children}
     </View>
@@ -191,6 +193,7 @@ export function AdaptBottomBar(props: {
 }
 
 const styles = StyleSheet.create({
+  cardHeadEnd: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   stopBtn: { marginLeft: 'auto', paddingLeft: 12 },
   platRow: { flexDirection: 'row', gap: 8 },
   plat: {

@@ -63,10 +63,10 @@ export function CopyButton(props: CopyButtonProps): React.JSX.Element {
       accessibilityLabel={props.accessibilityLabel}
       accessibilityState={{ disabled: off }}
       accessibilityValue={copied ? { text: af('copyDone') } : {}}
-      hitSlop={props.wide === true ? 0 : 6}
+      hitSlop={props.wide === true ? 0 : { top: 4, bottom: 4, left: 6, right: 6 }}
       style={({ pressed }) => [
         styles.btn,
-        props.wide === true && styles.wide,
+        props.wide === true ? styles.wide : styles.small,
         {
           backgroundColor: props.wide === true && !copied ? colors.accent : colors.accentSoft,
           opacity: off ? 0.4 : pressed ? 0.7 : 1,
@@ -143,6 +143,8 @@ const styles = StyleSheet.create({
     borderRadius: 22,
   },
   wide: { alignSelf: 'stretch', marginTop: 4 },
+  // 36pt to look at; the hit slop makes the touch area 44pt
+  small: { minHeight: 36, borderRadius: 18 },
   text: { fontSize: 14, fontWeight: '600' },
   card: { borderRadius: 18, padding: 16, gap: 4 },
   cardTitle: { fontSize: 13, fontWeight: '600', marginBottom: 4 },
