@@ -192,14 +192,9 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
     const yj = page.getByRole('complementary', { name: 'AI，作品 AI 助手' });
     await title.getByRole('textbox', { name: '標題' }).click();
     await expect(yj.getByRole('button', { name: /^本輪目標/ })).toContainText('公眾號 · 標題');
-    upstream.script(
-      'anthropic',
-      streamed('anthropic', { chunks: ['六平米阳台，一个夏天收了二十斤番茄'] }),
-    );
+    upstream.script('anthropic', streamed('anthropic', { chunks: ['阳台番茄收了二十斤'] }));
     await yj.getByRole('button', { name: '/縮短標題' }).click();
-    await expect(title.getByRole('textbox', { name: '標題' })).toHaveValue(
-      '六平米阳台，一个夏天收了二十斤番茄',
-    );
+    await expect(title.getByRole('textbox', { name: '標題' })).toHaveValue('阳台番茄收了二十斤');
     await expect(title).toContainText('AI 填入');
     await title.getByRole('button', { name: '撤銷' }).click();
     await expect(title.getByRole('textbox', { name: '標題' })).toHaveValue(MY_TITLE);

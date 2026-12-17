@@ -47,10 +47,18 @@ import {
   prose,
 } from './language.js';
 import { builtinRewriteMode, expandPrompt, type PromptService } from './prompt-service.js';
-import { providerError } from './provider.js';
+import { nothingSupported, providerError } from './provider.js';
 import { isTypedWork } from '../works/typed-media.js';
 import { droppedParts, droppedSections, partsLine } from './content.js';
-import { grounded, onlyGaps, onlyRepeats, proseLength, withAsked } from './grounds.js';
+import {
+  grounded,
+  losesFacts,
+  onlyGaps,
+  onlyRepeats,
+  overlap,
+  proseLength,
+  withAsked,
+} from './grounds.js';
 import { asksToDelete, asksToShorten, keepLine, redoLine, referenceChanges } from './references.js';
 
 const MATERIAL_RULE =
@@ -292,9 +300,15 @@ const writingTokens = (chars = 0): number => clamp(chars * 2 + 512, 1024, 16_000
 /** Some models begin with the last words they were given: only what is new counts. */
 function withoutOriginal(text: string, source: string): string {
   const tail = source.trimEnd();
-  if (text.startsWith(tail)) return text.slice(tail.length).trim();
+  // What went on from those words begins on its own now: 「而每次澆水……」.
+  const after = (said: string): string =>
+    text
+      .slice(said.length)
+      .trim()
+      .replace(/^而(?![是且言])/u, '');
+  if (text.startsWith(tail)) return after(tail);
   const last = tail.slice(tail.lastIndexOf('\n') + 1).trim();
-  return last.length >= 8 && text.startsWith(last) ? text.slice(last.length).trim() : text;
+  return last.length >= 8 && text.startsWith(last) ? after(last) : text;
 }
 
 function stripFence(text: string): string {
@@ -338,6 +352,14 @@ export class TextAiService {
       const written = proseLength(made.text);
       const wanted = task.mode === 'draft' ? (task.target_chars ?? 0) : 0;
       const short = written < wanted * SHORT_OF;
+      // Another draft is only better when it is still about what was asked for.
+      const about = `${this.works.get(job.work_id).title}\n${task.instruction ?? ''}`;
+      const related = (text: string): boolean => {
+        const said = overlap(about, text);
+        return (
+          said >= overlap(about, made.text) / 2 && (said > 0 || overlap(made.text, text) >= 0.2)
+        );
+      };
       if (changes === null && parts.length === 0 && !short) return null;
       return {
         say: [
@@ -349,7 +371,23 @@ export class TextAiService {
               ]
             : []),
         ].join('\n\n'),
-        usable: changes === null,
+        better: (second) => {
+          const next = this.composed(second, task, source);
+          if (next === null) return false;
+          if (
+            task.mode === 'draft' &&
+            (!related(next.text) || losesFacts(made.text, next.text, task.instruction ?? ''))
+          ) {
+            return false;
+          }
+          const lost = this.changes(task, source, next.full);
+          if (changes !== null) return lost === null;
+          if (lost !== null) return false;
+          if (this.leftOut(task, job.work_id ?? '', source, next.text).length > parts.length) {
+            return false;
+          }
+          return !short || proseLength(next.text) > written;
+        },
       };
     });
     ai.registerReviser('rewrite', {
@@ -377,7 +415,7 @@ export class TextAiService {
       }
       return {
         text: output.text,
-        json: this.shapeRewrite(output.text, task, job.work_id, job.source_revision),
+        json: this.shapeRewrite(output, task, job.work_id, job.source_revision),
       };
     });
   }
@@ -898,17 +936,21 @@ export class TextAiService {
   }
 
   private shapeRewrite(
-    output: string,
+    output: { text: string; first: string },
     task: Extract<AiTask, { type: 'rewrite' }>,
     workId: string,
     sourceRevision: string,
   ): RewriteResult {
     const source = this.works.revisionMarkdown(workId, sourceRevision);
-    const composed = this.composed(output, task, source);
+    const composed = this.composed(output.text, task, source);
     if (task.continues === true) {
       const said = `${this.works.get(workId).title}\n${source}`;
-      if (composed === null || onlyGaps(composed.text) || onlyRepeats(composed.text, said)) {
-        throw providerError('nothing_to_add');
+      const nothing = (made: typeof composed): boolean =>
+        made === null || onlyGaps(made.text) || onlyRepeats(made.text, said);
+      if (nothing(composed)) {
+        throw nothing(this.composed(output.first, task, source))
+          ? providerError('nothing_to_add')
+          : nothingSupported();
       }
     }
     if (composed === null) throw providerError('invalid_output', 'nothing was written');

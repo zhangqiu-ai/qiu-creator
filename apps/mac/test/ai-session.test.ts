@@ -455,28 +455,37 @@ describe('RewriteSession', () => {
     expect(rewrite.snapshot).toMatchObject({ nothing: null, notice: null });
   });
 
-  it('an article with nothing to add is an answer, not a failure (QC-268)', async () => {
-    await ready();
-    const { rewrite } = open();
-    const read = client.ai.job.bind(client.ai);
-    vi.spyOn(client.ai, 'job').mockImplementation(async (id) => {
-      const job = await read(id);
-      return job.status === 'failed' ? { ...job, error_code: 'nothing_to_add' } : job;
-    });
-    provider.replies.push(' ');
-    await rewrite.generate({ mode: 'continue', targetChars: 300, range: null });
-    await until(() => rewrite.snapshot.nothing !== null, 'the answer');
-    expect(rewrite.snapshot).toMatchObject({
-      phase: 'idle',
-      nothing: 'finished',
-      failure: null,
-      done: null,
-    });
-    expect((await client.works.get(work.id)).markdown).toBe(MD);
-    // Asking again starts over.
-    provider.replies.push('第三段。');
-    await rewrite.retry();
-    expect(rewrite.snapshot.nothing).toBeNull();
-    await until(() => rewrite.snapshot.done !== null, 'the write');
-  });
+  it.each([
+    [null, '已經寫完'],
+    ['unsupported', '找不到依據'],
+  ])(
+    'an article with nothing to add is an answer, not a failure (QC-268): %s',
+    async (detail, said) => {
+      await ready();
+      const { rewrite } = open();
+      const read = client.ai.job.bind(client.ai);
+      vi.spyOn(client.ai, 'job').mockImplementation(async (id) => {
+        const job = await read(id);
+        return job.status === 'failed'
+          ? { ...job, error_code: 'nothing_to_add', error_detail: detail }
+          : job;
+      });
+      provider.replies.push(' ');
+      await rewrite.generate({ mode: 'continue', targetChars: 300, range: null });
+      await until(() => rewrite.snapshot.nothing !== null, 'the answer');
+      expect(rewrite.snapshot).toMatchObject({
+        phase: 'idle',
+        nothing: 'finished',
+        notice: expect.stringContaining(said) as string,
+        failure: null,
+        done: null,
+      });
+      expect((await client.works.get(work.id)).markdown).toBe(MD);
+      // Asking again starts over.
+      provider.replies.push('第三段。');
+      await rewrite.retry();
+      expect(rewrite.snapshot.nothing).toBeNull();
+      await until(() => rewrite.snapshot.done !== null, 'the write');
+    },
+  );
 });

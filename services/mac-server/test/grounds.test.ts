@@ -173,7 +173,9 @@ describe('asking the model what rules cannot tell', () => {
     ['早上澆水，【待補充：澆水的量】', '早上澆水。【待補充：澆水的量】'],
     ['【待補充：澆水的量】因為早上澆水的時候。', '【待補充：澆水的量】'],
   ])('keeps no half sentence beside a gap: %s', async (fix, expected) => {
-    const { out } = await run('昨天種得很開心。', [item(1, 'subject', '', '很開心', fix)]);
+    const { out } = await run('昨天種得很開心，再搭架子和網子。', [
+      item(1, 'subject', '', '很開心', fix),
+    ]);
     expect(out).toBe(expected);
   });
 
@@ -313,8 +315,6 @@ describe('what the author named', () => {
       [
         '## 先備好花盆',
         '',
-        '花盆的價格是很多人最先問的。',
-        '',
         '下一段。',
         '',
         '【待補充：花盆的價格】',
@@ -392,6 +392,124 @@ describe('what the author named', () => {
     const ask = '番茄苗和竹竿要一起買，口氣輕鬆一點。參考去年那篇的寫法。';
     expect(withAsked('## 買竹竿和苗\n\n挑直的。\n\n## 澆水\n\n早上澆。', ask, ask).trim()).toBe(
       '## 買竹竿和苗\n\n番茄苗和竹竿要一起買。\n\n挑直的。\n\n## 澆水\n\n早上澆。',
+    );
+  });
+});
+
+describe('what is the author’s own', () => {
+  const ask =
+    '我家貓叫豆包，三個月大，第一天一直躲在床底，第三天晚上才出來吃東西。寫上疫苗打了哪幾針、第一個月花了多少錢，還有醫生給的建議。';
+  const sources = `小貓到家第一週\n${ask}`;
+
+  it('is not told beside the gap that asks for it', () => {
+    const text = [
+      '## 頭幾天',
+      '',
+      '豆包第一天一直躲在床底。',
+      '',
+      '第一個月一共花了多少錢，各項開銷加起來是個不小的數字。',
+      '',
+      '## 聽醫生的',
+      '',
+      '醫生給的建議是要順其自然，不要過度關注。每天換上乾淨的水。獸醫也提醒別急著洗澡。',
+    ].join('\n');
+    const out = withAsked(text, ask, sources);
+    expect(out).not.toMatch(/順其自然|不小的數字|獸醫/u);
+    expect(out).toContain('每天換上乾淨的水。');
+    expect(out).toContain('【待補充：第一個月花了多少錢】');
+    expect(out).toContain('【待補充：醫生給的建議】');
+  });
+
+  it('is asked about in a text about something in general too', async () => {
+    const text =
+      '小貓怕生，會先躲起來。豆包第一天一直躲在床底。牠連放飯的時候也不肯露面。生怕牠在角落裡害怕生病發抖。';
+    const out = await grounded(text, '', sources, () =>
+      Promise.resolve(
+        JSON.stringify({
+          name: '',
+          items: [
+            { n: 1, about: 'subject', quote: '', extra: '會先躲起來', fix: '' },
+            { n: 2, about: 'author', quote: '第一天一直躲在床底', extra: '', fix: '' },
+            { n: 3, about: 'author', quote: '', extra: '連放飯的時候也不肯露面', fix: '' },
+            { n: 4, about: 'broken', quote: '', extra: '', fix: '' },
+          ],
+        }),
+      ),
+    );
+    expect(out).toBe('小貓怕生，會先躲起來。豆包第一天一直躲在床底。');
+  });
+
+  it.each(['醫生建議順其自然。', '獸醫還特意叮囑別洗澡。', '醫生給的建議是多觀察。'])(
+    'is nobody else’s to say: %s',
+    (sentence) => {
+      expect(claimIn(sentence, sources)).toBe('testimony');
+      expect(claimIn('不放心就去問醫生。', sources)).toBeNull();
+    },
+  );
+
+  it('has nothing told along with it that the author did not say, check or no check', async () => {
+    const text =
+      '小貓怕生，它會先躲起來。\n\n豆包三個月大，第一天一直躲在床底。它對什麼都充滿戒備，連放飯也不肯露面。直到第三天晚上，它才出來吃東西。';
+    expect(await grounded(text, '', sources, () => Promise.resolve(null))).toBe(
+      '小貓怕生，它會先躲起來。\n\n豆包三個月大，第一天一直躲在床底。直到第三天晚上，它才出來吃東西。',
+    );
+  });
+
+  it('has no heading that says how it went over a gap', () => {
+    const text =
+      '## 頭幾天\n\n豆包第一天一直躲在床底。\n\n【待補充：疫苗打了哪幾針】\n\n【待補充：第一個月花了多少錢】\n\n## 醫生給的建議讓人安心不少\n\n醫生說要多觀察。';
+    expect(withAsked(text, ask, sources)).toContain('## 醫生給的建議\n\n【待補充：醫生給的建議】');
+  });
+
+  it('comes first, and what is missing after it', () => {
+    const text =
+      '## 頭幾天\n\n豆包第一天一直躲在床底。\n\n【待補充：疫苗打了哪幾針】\n\n第三天晚上才出來吃東西。';
+    expect(withAsked(text, ask, sources)).toMatch(
+      /床底。\n\n第三天晚上才出來吃東西。\n\n【待補充/u,
+    );
+  });
+});
+
+describe('no half sentence is left', () => {
+  const ask = (text: string, items: unknown[]) =>
+    grounded(text, '', '番茄助手\n早上澆水。', () =>
+      Promise.resolve(JSON.stringify({ name: '番茄助手', items })),
+    );
+  const reader = (n: number) => ({ n, about: 'reader', quote: '', extra: '', fix: '' });
+
+  it('by a mend that took words from the middle of a clause', async () => {
+    const text = '很多人種不活。師傅們自然希望能有更快的方法。盆底要先看好。';
+    const fix = '師傅們自然希望能有的方法。';
+    const mend = { n: 2, about: 'subject', quote: '', extra: '更快', fix };
+    expect(await ask(text, [reader(1), mend, reader(3)])).toBe('很多人種不活。盆底要先看好。');
+    // Leaving a clause out whole is fine.
+    const whole = { n: 2, about: 'subject', quote: '', extra: '更快', fix: '先看葉子垂不垂。' };
+    expect(
+      await ask('很多人種不活。先看葉子垂不垂，這樣更快。盆底要先看好。', [
+        reader(1),
+        whole,
+        reader(3),
+      ]),
+    ).toBe('很多人種不活。先看葉子垂不垂。盆底要先看好。');
+  });
+
+  it('nor the author’s words twice, when another sentence has them', async () => {
+    const text = '早上澆水最好。早上澆水，番茄會長得飛快又特別甜。';
+    const made = {
+      n: 2,
+      about: 'subject',
+      quote: '早上澆水',
+      extra: '番茄會長得飛快又特別甜',
+      fix: '',
+    };
+    expect(await ask(text, [reader(1), made])).toBe('早上澆水最好。');
+  });
+
+  it('alone in a paragraph that lost the rest', async () => {
+    const drop = (n: number) => ({ n, about: 'subject', quote: '', extra: '它很快', fix: '' });
+    const text = '很多人種不活，多半是水的問題。\n\n它很快。它很穩。點的時候要小心。';
+    expect((await ask(text, [reader(1), drop(2), drop(3), reader(4)])).trim()).toBe(
+      '很多人種不活，多半是水的問題。',
     );
   });
 });

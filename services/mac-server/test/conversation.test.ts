@@ -739,6 +739,67 @@ describe('AI writing assistant conversation (QC-208)', () => {
     expect(view).toMatchObject({ exists: false, title_source: 'work' });
   });
 
+  it('writes nothing when what should be shorter is not', async () => {
+    const { s, fake, work } = await start('openai');
+    const target = { kind: 'variant', platform: 'wechat_channels', field: 'summary' } as const;
+    const summary = '京都的秋天很短，這篇寫下三天的路線。';
+    const before = await s.client.variants.patch(work.id, 'wechat_channels', {
+      base_revision: 0,
+      summary,
+    });
+    const ask = async (text: string, command: { name: 'shorten' } | undefined, answer: string) => {
+      fake.script(
+        'openai',
+        command === undefined
+          ? streamed('openai', { chunks: ['好了。'], tool: { text: answer } })
+          : streamed('openai', { chunks: [answer] }),
+      );
+      const now = await s.client.variants.get(work.id, 'wechat_channels');
+      const sent = await s.client.conversation.send(
+        work.id,
+        message(work.current_revision_id, {
+          text,
+          ...(command === undefined ? {} : { command }),
+          target,
+          variant_revision: now.revision,
+          provider: 'openai',
+        }),
+      );
+      await s.ai.drain();
+      return reply(s, work.id, sent.assistant.id);
+    };
+    const longer = '京都的秋天非常短，這一篇完整寫下了我們三天的路線。';
+    for (const [text, command] of [
+      ['', { name: 'shorten' as const }],
+      ['描述縮短一點', undefined],
+    ] as const) {
+      const done = await ask(text, command, longer);
+      expect(done).toMatchObject({ status: 'done', result: null, conflict: null });
+      expect(done.text).toContain('沒有找到比目前更短的寫法');
+      expect(await s.client.variants.get(work.id, 'wechat_channels')).toMatchObject({
+        summary,
+        revision: before.revision,
+      });
+    }
+    // The body too.
+    fake.script(
+      'openai',
+      streamed('openai', { chunks: ['好了。'], tool: { text: `${MARKDOWN}\n又多了一句話。` } }),
+    );
+    const body = await s.client.conversation.send(
+      work.id,
+      message(work.current_revision_id, { text: '全文縮短一點', provider: 'openai' }),
+    );
+    await s.ai.drain();
+    expect((await reply(s, work.id, body.assistant.id)).text).toContain('更短的寫法');
+    expect((await s.client.works.get(work.id)).markdown).toBe(MARKDOWN);
+
+    await ask('描述縮短一點', undefined, '京都秋天三日路線。');
+    expect(await s.client.variants.get(work.id, 'wechat_channels')).toMatchObject({
+      summary: '京都秋天三日路線。',
+    });
+  });
+
   it('does not claim a rewrite that left the text as it was', async () => {
     const { s, fake, work } = await start('openai');
     fake.script(

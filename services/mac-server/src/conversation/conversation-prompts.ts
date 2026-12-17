@@ -371,6 +371,18 @@ export function unchangedLine(label: string, language: AiConcreteLanguage): stri
   }
 }
 
+/** Asked to be shorter, and what came back is not: the text stays. */
+export function notShorterLine(label: string, language: AiConcreteLanguage): string {
+  switch (language) {
+    case 'zh-Hant':
+      return `${label}沒有改動：這次沒有找到比目前更短的寫法。`;
+    case 'zh-Hans':
+      return `${label}没有改动：这次没有找到比目前更短的写法。`;
+    case 'en':
+      return `No change to ${label}: nothing shorter than the current text came back.`;
+  }
+}
+
 /**
  * A reply in the script it was asked for, whatever the model wrote. Words
  * quoted from `sources`, code, addresses and paths stay as they are.

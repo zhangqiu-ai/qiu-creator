@@ -176,15 +176,16 @@ export type AiTaskExecutor = (ctx: {
  * Throw `ProviderError('invalid_output')` when the output cannot be used.
  */
 export type AiTaskFinalizer = (
-  output: { text: string; json: unknown },
+  /** `first` is what the model wrote before a reviser went over it. */
+  output: { text: string; json: unknown; first: string },
   task: AiTask,
   job: { id: string; work_id: string | null; source_revision: string | null },
 ) => { text: string; json?: unknown };
 
 /**
  * Looks at a task's whole answer before it is used: what to say when asking
- * once more, or null when it is fine. What the second answer is worth is the
- * finalizer's to say, but a `usable` first one does not give way to one that is not.
+ * once more, or null when it is fine. The first answer only gives way to a
+ * second one that is `better`: asking again may bring less, or something else.
  */
 export type AiTaskReviewer = (
   text: string,
@@ -210,8 +211,8 @@ export interface AiTaskReviser {
 
 export interface AiReview {
   say: string;
-  /** Not as good as it should be, but it may be used. */
-  usable: boolean;
+  /** Whether the second answer is the better one; without it the first stays. */
+  better: (second: string) => boolean;
 }
 
 /** The instructions and the schema of a check. */
@@ -1248,9 +1249,7 @@ export class AiService {
       // E.g. more room than the model allows: the first answer was paid for.
       return first;
     }
-    const worse =
-      wrong !== null &&
-      (second.finish === 'max_tokens' || (wrong.usable && review?.(second.text)?.usable === false));
+    const worse = wrong !== null && (second.finish === 'max_tokens' || !wrong.better(second.text));
     return {
       // Half of a better answer is no use; a whole one with a flaw can be shown.
       ...(worse ? first : second),
@@ -1568,6 +1567,7 @@ export class AiService {
                     }) ?? null),
             );
       if (this.isCancelled(row.id)) return;
+      const first = result.text;
       const reviser = task === null ? undefined : this.revisers.get(task.type);
       if (task !== null && reviser?.applies(task) === true && result.finish !== 'max_tokens') {
         const usage = { ...result.usage };
@@ -1625,7 +1625,7 @@ export class AiService {
           ? json === undefined
             ? { text: result.text }
             : { text: result.text, json }
-          : finalize({ text: result.text, json }, task, {
+          : finalize({ text: result.text, json, first }, task, {
               id: row.id,
               work_id: row.work_id,
               source_revision: row.source_revision,

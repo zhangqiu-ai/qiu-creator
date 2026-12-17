@@ -39,6 +39,9 @@ const DEGREE =
 /** A clause that tells, weighs or wonders, whatever verb it has. */
 const TELLS =
   /[是很难真太]|会(?!议)|了(?!$)|[掉完好]了$|时候?(?!间)|(?<!最)后(?!面)|之[前后]|以[前后]|终于|已经|明天|回头|如果|要是|好处|坏处|理由|原因|建议|意见|想法|有人|听说|没|还是|不(?:懂|好|同|会|能|想|行|敢|错)/u;
+/** 「翻譯成英文要多久」: what doing it takes, not to do it. */
+const TAKES =
+  /多[久长贵难远快慢]|几(?:天|分|小时|钟头|块|次|秒|遍)|(?:要|得|需要?)(?:花|等|付|收|钱|时间)|收费|免费|来得及|来不及|划算|费(?:时|事|钱|劲|力)|成本|效果|影响|难度/u;
 /** 「刪掉的那幾句」, 「改成清單體我試過」: speaks of it. */
 const DONE_TO = new RegExp(`^${DO}掉?的|[我你他她](?!们?的)`, 'u');
 /** What comes after says what would follow, not what to do: 「縮短一點，讀者就看不懂了」. */
@@ -114,6 +117,8 @@ const clausesOf = (sentence: string): string[] =>
 function chinese(sentence: string): boolean {
   const tagged = sentence.replace(TAG, '');
   if (tagged !== sentence && /[这那]样[写改]?|这么[写改]/u.test(tagged)) return false;
+  // 「翻譯成英文行不行」 may ask whether it would work.
+  if (/[^，,\s](?:好不好|行不行|可不可以)\s*[？?]?$/u.test(sentence)) return false;
   const question = tagged === sentence && ASKS.test(sentence);
   if (WHETHER.test(tagged.replace(/能不能|可不可以/gu, ''))) return false;
   const clauses = clausesOf(tagged.replace(/(?:吗|(?<![什怎这那])么)?[？?]*$/u, ''));
@@ -123,8 +128,13 @@ function chinese(sentence: string): boolean {
     // A request in the form of a question: 「能不能幫我縮短一點？」
     if (question && !POLITE.test(clause.slice(0, clause.length - c.length) + softIn(c)))
       return false;
-    if (WH.test(c) || TELLS.test(c) || DONE_TO.test(c)) return false;
-    if (clauses.slice(i + 1).some((later) => FOLLOWS.test(later) || WH.test(later))) return false;
+    if (WH.test(c) || TELLS.test(c) || TAKES.test(c) || DONE_TO.test(c)) return false;
+    if (
+      clauses
+        .slice(i + 1)
+        .some((later) => FOLLOWS.test(later) || WH.test(later) || TAKES.test(later))
+    )
+      return false;
     const said = c.replace(/^(.{0,8}?)(?:可以|能(?:不能)?|帮我)/u, '$1');
     return [ASKED_DO, ASKED_PART, USE, DEGREE].some((re) => re.test(said));
   });
