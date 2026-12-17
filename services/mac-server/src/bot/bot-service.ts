@@ -804,7 +804,8 @@ export class BotService {
         throw CONFLICT('This turn cannot be tried again as it is');
       const changed = this.targetChanged(r);
       if (changed !== null) {
-        if (!input.use_latest)
+        // A step done again starts from the latest text, and its card said that it changed.
+        if (!input.use_latest && input.change_id === undefined)
           throw CONFLICT('The work changed since', { current_revision: changed });
         forget(r);
         r.revision = changed;
@@ -2160,7 +2161,20 @@ export class BotService {
         const p = now.proposals.find((x) => x.card.id === confirmed.approved);
         const why = now.calls.flatMap((c) => c.why ?? []).join(t('；', '；', '; '));
         if (p && why !== '') {
+          const broken = now.broken;
           this.notDone(now, p, why, why, why);
+          // The answer stands: what was not done is a step of its own, tried again by itself.
+          const alone = now.calls.every(
+            (c) =>
+              c.why === undefined ||
+              now.changes.some(
+                (x) =>
+                  x.change.state === 'failed' &&
+                  x.again?.name === c.call.name &&
+                  x.work?.id === (c.call.input as { work_id?: string }).work_id,
+              ),
+          );
+          if (alone && broken !== true) delete now.broken;
         } else if (p) p.card.outcome = t('照你說的做了', '照你说的做了', 'Done');
         now.calls = [];
         now.phase = 'wait';
