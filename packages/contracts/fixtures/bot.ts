@@ -119,6 +119,7 @@ const remindTomorrow = (): Confirmation =>
     subject: '发布“冬天阳台还能种什么”',
     when: '明天 09:00，只提醒一次',
     next_run_at: at(13 * 60),
+    once: true,
     effects: ['通知会发到你的手机'],
     confirm_label: '设置提醒',
   });
@@ -281,7 +282,14 @@ export const botReplies = {
         kind: 'reminders',
         total: 1,
         items: [
-          { id: uuid(711), title: '写作', when: '每天 20:00', next_at: at(DAY), active: true },
+          {
+            id: uuid(711),
+            title: '写作',
+            when: '每天 20:00',
+            next_at: at(DAY),
+            once: false,
+            active: true,
+          },
         ],
       },
     ],

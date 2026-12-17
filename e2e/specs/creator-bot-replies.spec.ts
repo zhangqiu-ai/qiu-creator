@@ -4,6 +4,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { botReplies, botStream } from '../../packages/contracts/fixtures/bot.js';
 import type { BotTask, Work } from '../../packages/contracts/src/index.js';
 import { translate, type MessageKey } from '../../packages/i18n/src/index.js';
+import { botLibrary, PHOTOS_TEXT } from '../fixtures/bot-library.js';
 import { botServer, type BotCall } from '../fixtures/bot-server.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test, type Desktop } from '../fixtures/desktop.js';
@@ -416,6 +417,71 @@ test('長回答不把問題推出畫面；往上看時不拉回，可一鍵回�
   await expect(latest).toHaveCount(0);
 });
 
+/** Every picture inside is decoded, so none is the icon or a broken image. */
+async function pictures(where: Locator, count: number) {
+  await expect(where.locator('img')).toHaveCount(count);
+  await expect
+    .poll(() =>
+      where
+        .locator('img')
+        .evaluateAll((all: { naturalWidth: number }[]) => all.every((img) => img.naturalWidth > 0)),
+    )
+    .toBe(true);
+}
+
+test('素材、作品清單、改稿卡都有真的縮圖；視頻只有抖音和視頻號，貼圖帶自己的描述', async ({
+  desktop,
+}) => {
+  const { page, backend } = desktop;
+  const { real } = await botLibrary(backend.client);
+  const bot = await scripted(desktop, () => 404);
+  const [assets, works, todo, edit] = (['assets', 'works', 'manyWorks', 'edit'] as const).map(
+    (key, i) => real(now(botReplies[key], { seq: i + 1 })),
+  );
+  for (const task of [assets, works, todo, edit]) if (task) bot.put(task);
+  await page.setViewportSize({ width: 1180, height: 820 });
+  const dialog = await openBot(page);
+  const turns = dialog.getByRole('article');
+  await expect(turns).toHaveCount(4);
+  await pictures(turns.nth(0), 2);
+  await pictures(turns.nth(1), 2);
+  await pictures(turns.nth(2), 5);
+  await pictures(turns.nth(3), 1);
+
+  const video = turns.nth(1).getByRole('button', { name: /阳台番茄全记录/ });
+  await video.click();
+  await expect(turns.nth(1).getByRole('tab')).toHaveText([/^抖音/, /^視頻號/]);
+  await expect(turns.nth(1).getByText(/三月播种/)).toBeVisible();
+  await turns.nth(1).scrollIntoViewIfNeeded();
+  await shot(page, 'state-video');
+  // The answer stays as readable as the button it is on.
+  const all = turns.nth(1).getByRole('button', name('workV2.copyAll'));
+  const color = () =>
+    all.evaluate(
+      (el) =>
+        (
+          globalThis as unknown as { getComputedStyle: (of: unknown) => { color: string } }
+        ).getComputedStyle(el).color,
+    );
+  const before = await color();
+  await all.click();
+  await expect(all).toHaveText(translate('zh-Hant', 'common.copied'));
+  await settle(page);
+  // Read once: a retry would wait until the answer is gone.
+  expect(await color()).toBe(before);
+
+  await turns
+    .nth(2)
+    .getByRole('button', { name: /九张照片/ })
+    .click();
+  await turns
+    .nth(2)
+    .getByRole('tab', { name: /^小紅書/ })
+    .click();
+  await expect(turns.nth(2).getByText(PHOTOS_TEXT)).toBeVisible();
+  await shot(page, 'state-picture-post');
+});
+
 const SHOTS = [
   ...(['works', 'manyWorks', 'groups', 'dates', 'platforms', 'choices', 'noResult'] as const),
   ...(['stats', 'assets', 'sources', 'reminders', 'memories', 'edit', 'editLater'] as const),
@@ -444,10 +510,11 @@ function wide(dialog: Locator): Promise<string[]> {
 
 for (const lang of ['zh-Hans', 'en'] as const) {
   test(`每種卡片在寬窄、深淺都放得下 · ${lang}`, async ({ desktop }) => {
+    const { real } = await botLibrary(desktop.backend.client);
     const bot = await scripted(desktop, () => 404);
     const page = await setLanguage(desktop, lang);
     const keys = SHOTS;
-    for (const [i, key] of keys.entries()) bot.put(now(botReplies[key], { seq: i + 1 }));
+    for (const [i, key] of keys.entries()) bot.put(real(now(botReplies[key], { seq: i + 1 })));
     await page.setViewportSize({ width: 1180, height: 820 });
     const dialog = await openBot(page, lang);
     const turns = dialog.getByRole('article');

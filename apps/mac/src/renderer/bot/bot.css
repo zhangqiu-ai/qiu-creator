@@ -574,6 +574,11 @@
   color: var(--qc-surface);
 }
 
+/* On the filled button the answer keeps the button's own text colour. */
+:root[data-shell] .bx .bx-foot .copy-btn.ui-btn.ui-btn--secondary[data-result] {
+  color: var(--qc-surface);
+}
+
 /* asks first */
 .bx-ask {
   display: flex;
