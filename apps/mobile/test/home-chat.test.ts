@@ -85,6 +85,10 @@ void test('polls only this home session, resumes a lost response and matches the
     resolve: () => assert.fail('Home must never resolve Bot tools'),
     recall: () => assert.fail('Home must never recall Bot messages'),
     deleteReply: () => assert.fail('Home must never delete Bot replies'),
+    get: () => assert.fail('Unexpected get'),
+    retry: () => assert.fail('Unexpected retry'),
+    join: () => assert.fail('Unexpected join'),
+    undo: () => assert.fail('Unexpected undo'),
     send: () => {
       sends++;
       return Promise.resolve(task);
@@ -127,6 +131,10 @@ void test('a cancelled home task stops polling and unmounted screens do not resu
     resolve: () => assert.fail('Home must never resolve Bot tools'),
     recall: () => assert.fail('Home must never recall Bot messages'),
     deleteReply: () => assert.fail('Home must never delete Bot replies'),
+    get: () => assert.fail('Unexpected get'),
+    retry: () => assert.fail('Unexpected retry'),
+    join: () => assert.fail('Unexpected join'),
+    undo: () => assert.fail('Unexpected undo'),
     send: () => Promise.resolve(task),
     cancel: (target: string) => {
       assert.equal(target, id);

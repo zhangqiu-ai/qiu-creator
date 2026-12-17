@@ -65,6 +65,10 @@ function session(api: Partial<Api>) {
   return new SharedBotSession({
     list: () => Promise.reject(new Error('Unexpected list')),
     send: () => Promise.reject(new Error('Unexpected send')),
+    get: () => Promise.reject(new Error('Unexpected get')),
+    retry: () => Promise.reject(new Error('Unexpected retry')),
+    join: () => Promise.reject(new Error('Unexpected join')),
+    undo: () => Promise.reject(new Error('Unexpected undo')),
     cancel: () => Promise.reject(new Error('Unexpected cancel')),
     resolve: () => Promise.reject(new Error('Unexpected confirmation')),
     recall: () => Promise.reject(new Error('Unexpected recall')),
