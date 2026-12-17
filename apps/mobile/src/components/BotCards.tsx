@@ -1,7 +1,7 @@
 import type { BotCardOf, BotChange, BotWork } from '@qiu-creator/contracts';
 import { Image } from 'expo-image';
 import React, { useEffect, useState } from 'react';
-import { Linking, PixelRatio, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, PixelRatio, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { getLocale } from '../i18n';
 import { br } from '../i18n/botReply';
 import { visibleWorks, type DidAction, type DidState } from '../lib/botCards';
@@ -520,11 +520,52 @@ const ASK_ICON = {
 } as const;
 
 /** Everything that asks first: what it is about, what it does, what it costs. */
+/** The places a text changes, old above new; a long list scrolls inside the card. */
+function ChangeList(props: {
+  changes: readonly string[];
+  notes: readonly string[];
+}): React.JSX.Element {
+  const c = useCardColors();
+  return (
+    <View>
+      <ScrollView
+        nestedScrollEnabled
+        style={styles.changeScroll}
+        contentContainerStyle={styles.changeList}
+        showsVerticalScrollIndicator
+      >
+        {props.changes.map((line, i) => {
+          const [before = '', after = ''] = line.split('\n→');
+          return (
+            <View
+              key={String(i) + line}
+              accessible
+              style={[styles.changeItem, { backgroundColor: c.fill }]}
+            >
+              <Text style={[styles.changeOld, { color: c.ink2 }]}>{before}</Text>
+              <Text style={[styles.changeNew, { color: c.ink }]}>{'→' + after}</Text>
+            </View>
+          );
+        })}
+      </ScrollView>
+      {props.notes.map((note) => (
+        <Text key={note} style={[styles.changeNote, { color: c.ink2 }]}>
+          {note}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
 export function ConfirmCard(props: {
   action: keyof typeof ASK_ICON;
   head: string;
   what: string;
   rows: readonly { label: string; value: string }[];
+  /** Places a text changes, `「old」\n→「new」` each; may be long, so they scroll. */
+  changes?: readonly string[];
+  /** Plain lines after the places: 「另外還有 3 處沒有列出」. */
+  notes?: readonly string[];
   main: string;
   expired?: boolean;
   /** Already done: the head says so, the details stay, and only change / take back remain. */
@@ -566,6 +607,9 @@ export function ConfirmCard(props: {
             <Text style={[styles.askValue, { color: c.ink }]}>{row.value}</Text>
           </View>
         ))}
+      {!expired && props.changes !== undefined && props.changes.length > 0 && (
+        <ChangeList changes={props.changes} notes={props.notes ?? []} />
+      )}
       {!expired && (
         <View style={[styles.askFoot, stack && styles.askFootStack]}>
           {props.done !== true && (
@@ -908,6 +952,12 @@ const styles = StyleSheet.create({
   askHeadText: { fontSize: 15 },
   askWhat: { fontSize: 17, fontWeight: '600', lineHeight: 23 },
   askRow: { flexDirection: 'row', gap: 12 },
+  changeScroll: { maxHeight: 280, marginTop: 4 },
+  changeList: { gap: 8 },
+  changeItem: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, gap: 4 },
+  changeOld: { fontSize: 14, lineHeight: 20 },
+  changeNew: { fontSize: 15, lineHeight: 21, fontWeight: '500' },
+  changeNote: { fontSize: 13, lineHeight: 18, marginTop: 6 },
   askLabel: { minWidth: 36, fontSize: 15 },
   askValue: { flex: 1, fontSize: 15, lineHeight: 21 },
   askFoot: { flexDirection: 'row', alignItems: 'stretch', gap: 8, marginTop: 8 },

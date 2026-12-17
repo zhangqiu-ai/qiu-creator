@@ -32,3 +32,16 @@ void describe('Bot reply layout details', () => {
     assert.match(cards, /props\.onSkip !== undefined && \(/u);
   });
 });
+
+void describe('Reminder once flag', async () => {
+  const { withOnce } = await import('../src/i18n/botReply.ts');
+  void it('says 只提醒一次 only for an explicit true', () => {
+    assert.match(withOnce('明天 15:00', true), /明天 15:00 · /u);
+    assert.equal(withOnce('每天 20:00', false), '每天 20:00');
+    assert.equal(withOnce('每天 20:00', undefined), '每天 20:00');
+  });
+  void it('does not say it twice', () => {
+    const once = withOnce('明天', true);
+    assert.equal(withOnce(once, true), once);
+  });
+});

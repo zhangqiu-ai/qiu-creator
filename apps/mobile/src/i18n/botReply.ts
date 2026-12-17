@@ -83,6 +83,7 @@ const messages = {
   free: ['不花錢', '不花钱', 'Free'],
   notNow: ['取消本次', '取消本次', 'Not now'],
   edit: ['更改', '更改', 'Edit'],
+  onceOnly: ['只提醒一次', '只提醒一次', 'Once only'],
   cancelReminder: ['取消提醒', '取消提醒', 'Cancel reminder'],
   expired: [
     '這個確認過期了，什麼都沒做',
@@ -110,4 +111,9 @@ export function br<K extends Key>(
   const text = messages[key][index[getLocale()]];
   const values: Record<string, string | number> | undefined = args[0];
   return values === undefined ? text : fillTemplate(text, values);
+}
+
+/** Only an explicit `true` says 只提醒一次; absent (older replies) says nothing either way. */
+export function withOnce(when: string, once: boolean | undefined): string {
+  return once === true && !when.includes(br('onceOnly')) ? when + ' · ' + br('onceOnly') : when;
 }

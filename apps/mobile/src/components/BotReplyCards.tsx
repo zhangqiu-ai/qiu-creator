@@ -2,7 +2,7 @@ import type { BotCard, BotChange, BotTask, BotWork } from '@qiu-creator/contract
 import React, { useCallback, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { t } from '../i18n';
-import { br } from '../i18n/botReply';
+import { br, withOnce } from '../i18n/botReply';
 import { splitFrontMatter } from '../lib/markdown';
 import {
   cardsOf,
@@ -270,7 +270,11 @@ function CardView(props: {
       return (
         <ListCard
           icon="bell"
-          rows={card.items.map((r) => ({ key: r.id, title: r.title, sub: r.when }))}
+          rows={card.items.map((r) => ({
+            key: r.id,
+            title: r.title,
+            sub: withOnce(r.when, r.once),
+          }))}
         />
       );
     case 'memories':
@@ -352,6 +356,10 @@ function ConfirmationView(props: {
   const c = useCardColors();
   const phase = confirmationPhase(card, Date.now());
   if (phase === 'replaced') return null;
+  // 「old」→「new」 lines are the places a text changes; the rest are plain effects.
+  const changes = card.effects.filter((line) => line.includes('\n→'));
+  const plainEffects = changes.length > 0 ? [] : card.effects;
+  const notes = changes.length > 0 ? card.effects.filter((line) => !line.includes('\n→')) : [];
   const rows = [
     ...(card.works.length > 0
       ? [
@@ -367,9 +375,11 @@ function ConfirmationView(props: {
       : card.subject !== null
         ? [{ label: br('confirmObject'), value: card.subject }]
         : []),
-    ...(card.when !== null ? [{ label: br('confirmWhen'), value: card.when }] : []),
-    ...(card.effects.length > 0
-      ? [{ label: br('confirmEffect'), value: card.effects.join('\n') }]
+    ...(card.when !== null
+      ? [{ label: br('confirmWhen'), value: withOnce(card.when, card.once) }]
+      : []),
+    ...(plainEffects.length > 0
+      ? [{ label: br('confirmEffect'), value: plainEffects.join('\n') }]
       : []),
     {
       label: br('confirmCost'),
@@ -384,6 +394,8 @@ function ConfirmationView(props: {
         head={card.question}
         what={what}
         rows={rows.filter((row) => row.value !== what)}
+        changes={changes}
+        notes={notes}
         main={card.confirm_label}
         expired={phase === 'expired'}
         onMain={() => {
@@ -412,6 +424,8 @@ function ConfirmationView(props: {
         head={text}
         what={what}
         rows={rows.filter((row) => row.value !== what)}
+        changes={changes}
+        notes={notes}
         main={card.confirm_label}
         done
         skipLabel={card.action === 'reminder' ? br('cancelReminder') : br('undo')}
@@ -430,7 +444,9 @@ function ConfirmationView(props: {
   return (
     <View style={[styles.result, { borderColor: c.line, backgroundColor: c.surface }]}>
       <SymbolIcon
-        name={done ? 'checkmark.circle' : 'minus.circle'}
+        name={
+          done ? 'checkmark.circle' : phase === 'failed' ? 'exclamationmark.circle' : 'minus.circle'
+        }
         size={16}
         color={done ? c.good : c.ink2}
       />

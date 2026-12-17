@@ -1,6 +1,7 @@
 import { publishCopy } from '@qiu-creator/contracts';
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { getLocale } from '../i18n';
 import { br } from '../i18n/botReply';
 import { platformLabel } from '../lib/format';
 import { panelCopies, type PanelMissing, type PanelPlatform } from '../lib/botCards';
@@ -20,7 +21,9 @@ const MISSING = {
 
 /** What a platform still lacks, in words: 「還缺標題、封面」. */
 export function missingText(missing: readonly PanelMissing[]): string {
-  return br('missing', { x: missing.map((key) => br(MISSING[key])).join('、') });
+  return br('missing', {
+    x: missing.map((key) => br(MISSING[key])).join(getLocale() === 'en' ? ', ' : '、'),
+  });
 }
 
 /** Which platform is shown, and what each of its fields copies. */
