@@ -28,6 +28,8 @@ export interface DraftState {
   error: string | null;
   /** What the service put in the work, while `written`. */
   written: string | null;
+  /** Written, but well short of the length chosen: there was little to go by. */
+  short: boolean;
 }
 
 /** What the person asked for beside the title. */
@@ -36,7 +38,7 @@ export interface DraftAsk {
   targetChars?: number;
 }
 
-const IDLE: DraftState = { phase: 'idle', text: null, error: null, written: null };
+const IDLE: DraftState = { phase: 'idle', text: null, error: null, written: null, short: false };
 
 export class DraftSession {
   private state: DraftState = IDLE;
@@ -162,7 +164,7 @@ export class DraftSession {
       return;
     }
     if (draft.status === 'written') {
-      this.set({ phase: 'written', written: result.text });
+      this.set({ phase: 'written', written: result.text, short: result.short !== undefined });
       this.onWritten();
       return;
     }

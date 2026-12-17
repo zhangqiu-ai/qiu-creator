@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n';
 import { af, runErrorTextOf } from '../i18n/aiFill';
 import { joinFrontMatter } from './markdown';
-import { generatedNote, placeholderTotal } from './createNote';
+import { generatedNote, noteText, placeholderTotal } from './createNote';
 import { applyRoute, heldForReferences, referencesFromError } from './referenceChanges';
 import {
   buildDescriptionRequest,
@@ -78,6 +78,8 @@ export interface CreateAiInput {
 export interface DocNote {
   kind: 'draft' | 'continue' | 'rewrite';
   text: string;
+  /** What it says once it cannot be undone any more, when that differs. */
+  keptText?: string;
   /** The revision before the write. */
   before: string;
   /** The revision the write made. */
@@ -311,18 +313,21 @@ export function useCreateAi(input: CreateAiInput) {
       if (action === 'draft') {
         const draft = result.draft;
         if (draft?.status === 'written' && draft.revision_id !== null) {
+          const line = (short: string): string =>
+            generatedNote(
+              {
+                written: af('noteDraftedChars', { chars: writtenChars(result.text) }),
+                short,
+                checkFacts: af('noteCheckFacts'),
+                gaps: (count) => af('noteGaps', { count }),
+              },
+              placeholderTotal(result.full_markdown),
+            );
+          const short = result.short !== undefined;
           setNote({
             kind: 'draft',
-            text: typed
-              ? af('mineKept')
-              : generatedNote(
-                  {
-                    written: af('noteDraftedChars', { chars: writtenChars(result.text) }),
-                    checkFacts: af('noteCheckFacts'),
-                    gaps: (count) => af('noteGaps', { count }),
-                  },
-                  placeholderTotal(result.full_markdown),
-                ),
+            text: typed ? af('mineKept') : line(short ? t('create.draftShortRedo') : ''),
+            ...(short && !typed ? { keptText: line(t('create.draftShort')) } : {}),
             before: source,
             written: draft.revision_id,
             ...(typed ? { historyOnly: true } : {}),
@@ -841,7 +846,7 @@ export function useCreateAi(input: CreateAiInput) {
     aiFill,
     ready,
     phase,
-    note,
+    note: note === null ? null : { ...note, text: noteText(note, canUndo) },
     pendingApply,
     applyPending,
     retryPending,
