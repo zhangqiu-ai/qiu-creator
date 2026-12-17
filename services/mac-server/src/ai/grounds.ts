@@ -261,6 +261,17 @@ function standing(piece: string, end: string): string | null {
   return `${body}${mark === '' ? end : mark}`;
 }
 
+/**
+ * Words for how it sounds, which is what 「改得輕鬆一點」 asks for: 「順手」,
+ * 「妥妥的」. Not 「完全」 or 「馬上」: those change what is done.
+ */
+const onlyTone = (extra: string): boolean =>
+  bare(extra) !== '' &&
+  bare(plain(extra)).replace(
+    /顺手|随手|妥妥|稳稳|放心|(?:不用|别)(?:再)?担心|省心|轻轻松松|轻松|搞定|就行|就好|[就也这样的了啦呀吧嘛啊呢]/gu,
+    '',
+  ) === '';
+
 /** A mended sentence with gaps in it: around them only whole sentences stay. */
 function wholeAroundGaps(fix: string): string {
   const gaps = fix.match(PLACEHOLDER);
@@ -495,6 +506,12 @@ export function overlap(a: string, b: string): number {
   return pairs.filter((p) => known.has(p)).length / Math.max(1, pairs.length);
 }
 
+/** How many of the characters of `a` are in `b`: 「把爛根挑出來」 in 「順手挑掉爛根」. */
+const shares = (a: string, b: string): number => {
+  const chars = [...new Set(bare(a))];
+  return chars.filter((c) => bare(b).includes(c)).length / Math.max(1, chars.length);
+};
+
 /** Whether the quote is the author's, a slip of the copying aside. */
 function quoted(quote: string, sources: string): boolean {
   if (bare(quote).length < 4) return false;
@@ -578,6 +595,7 @@ function checked(
   back: (s: Sentence, fix: string, text: string) => string,
   own: (sentence: string) => boolean,
   draft: boolean,
+  rewrite: boolean,
 ): string | null {
   const parsed = AnswerSchema.safeParse(answer);
   if (!parsed.success) return null;
@@ -585,19 +603,32 @@ function checked(
   // A draft about something in general makes up nobody's product: common knowledge is the writer's to
   // tell. With a text of the author's there is more to contradict, so there the check stays.
   // What is the author's own (their cat, their bill, what a doctor told them) is not common knowledge.
-  const general = draft && parsed.data.name?.trim() === '' && !PRESENTS.test(plain(sources));
+  const general = draft && parsed.data.name?.trim() === '' && !presents(sources);
   const facts = factsIn(sources);
   const names = namesIn(facts);
   const theirs = (sentence: string): boolean =>
     /我(?!们)|我们?家/u.test(plain(sentence)) || names.some((n) => plain(sentence).includes(n));
   const items = askedItems(sources);
   const named = draft ? termsOf(parsed.data, facts, sentences) : [];
+  /** The author's sentence, when what a rewrite leaves of it misses one of its clauses. */
+  const cutShort = (s: Sentence, left: string): string | null => {
+    if (!rewrite) return null;
+    const was = back(s, '', text);
+    const clauses = clausesOf(was).filter((c) => bare(c).length >= 4);
+    // With fewer clauses than theirs, cutting may be what was asked for.
+    const whole = clausesOf(s.text).filter((c) => bare(c) !== '').length >= clauses.length;
+    return whole && clauses.some((c) => shares(c, left) < 0.5) ? was : null;
+  };
   const told: string[] = [];
   const restored: string[] = [];
   const fixes = sentences.flatMap((s, i) => {
     const item = said.get(i + 1);
     if (inHeading(text, s)) return [];
     if (item === undefined) return [];
+    if (rewrite && onlyTone(item.extra)) {
+      const was = cutShort(s, s.text);
+      return was === null ? [] : [{ ...s, fix: was }];
+    }
     // What the author says to do is done their way: their sentence, not a better one.
     if (item.about === 'changed') return [{ ...s, fix: back(s, '', text) }];
     if (item.about === 'again') return [];
@@ -630,6 +661,9 @@ function checked(
         items.some((i) => bare(fix).includes(bare(i)) && !bare(s.text).includes(bare(i))));
     // Without words of its own making, a mend with gaps is still its gaps.
     const left = useless ? (fix.match(PLACEHOLDER) ?? []).join('') : fix;
+    // Reworded and then cut: what the clause that went stood for is the author's, so theirs comes back.
+    const was = cutShort(s, left);
+    if (was !== null) return [{ ...s, fix: was }];
     // What the author did say is not lost with what was added to it: their own words, once.
     const quote = item.quote.trim();
     const lost =
@@ -786,7 +820,148 @@ export const tellsOwn = (title: string, instruction: string): boolean =>
   ownFacts(`${title.replaceAll('\n', ' ')}\n${instruction}`).length > 0;
 
 /** Whether a text is to present a product, a shop, a course or an event. */
-export const presents = (sources: string): boolean => PRESENTS.test(plain(sources));
+export const presents = (sources: string): boolean =>
+  PRESENTS.test(plain(sources)) || atPlace(sources);
+
+/** Somewhere to go to, or something to attend. */
+const PLACE =
+  /[\p{Script=Han}]馆(?![长员])|店(?![长员主])|铺子|小铺|[小地夜]摊|餐厅|饭堂|酒[楼家吧]|食府|民宿|客栈|农[场庄]|果园|[花公乐]园|景区|[集市]集|夜市|展览|[画特]展|展会|音乐会|演出|讲座|沙龙|工作坊|发布会|活动/u;
+/** One in particular, not 「怎麼開一家店」 or 「圖書館怎麼佔座」. */
+const THAT_ONE =
+  /(?:那|这|我们?|咱们?|新开的?)(?:一)?[家间场个]|介绍|推荐|[本小]店|开[业张幕展]|营业|[开关]门|店里|地址|门票|报名|举办|主办|[点日]开始/u;
+const TOOL = /手机端|电脑端|app|应用|软件|助手|系统|插件|小程序|网站|平台/iu;
+
+/** Whether a text presents a place or an event: the title says, or else what the author tells. */
+export function atPlace(sources: string): boolean {
+  const said = plain(sources);
+  if (!THAT_ONE.test(said)) return false;
+  const title = said.split('\n')[0] ?? '';
+  if (TOOL.test(title)) return false;
+  return PLACE.test(title) || (PLACE.test(said) && !TOOL.test(said));
+}
+
+/** What only who has been there can tell. */
+const THERE =
+  /座位|空位|位[子置](?:坐|上)|落座|找个?位|排(?:长|着|起|着长)?队|队伍|点[单餐]|点好|上菜|出餐|端上|[端送]来|等[位餐]|(?:不用|需要?|得|要)等|等(?:太久|多久|上|[几半十])|干等|门口|店[里内面]|[进到]店|进门|排[到上]|老板|店[员主]|服务员|现场|签到|入场|摊位|名额|停车/u;
+/** How to go there, and what to do there. */
+const GOING =
+  /怎么[去吃点挑选玩逛]|[几什][点么]时?候?去|挑[对选一]|点[单餐]|避开|错峰|高峰|排队|占座|攻略|打卡|[到进]店|门口|现场|吃得|小贴士/u;
+
+/**
+ * Of a place only what the author told, in one section, the last. Before it the
+ * reader's day without the place; what comes after would be how it is to be there.
+ */
+function onlyAsTold(text: string, sources: string): string {
+  const facts = factsIn(sources);
+  // 「介紹巷口的老周麵館」 asks, and names it.
+  const known = `${facts}\n${requestsIn(sources)
+    .filter((r) => subjectOf(r) !== null)
+    .join('')}`;
+  const pieces = clausesOf(facts).filter((f) => bare(f).length >= 4);
+  const backed = (c: string): boolean =>
+    overlap(c, known) >= 0.5 ||
+    bare(known).includes(bare(c)) ||
+    pieces.some((f) => overlap(f, c) >= 0.6 && bare(c).length <= bare(f).length * 3.5);
+  const prose = (p: string): Sentence[] =>
+    sentencesOf(p).filter((s) => !inHeading(p, s) && s.text.search(PLACEHOLDER) < 0);
+  const tells = (s: string): boolean =>
+    s
+      .split(/[，,、；;]/u)
+      .some(
+        (c) =>
+          bare(c).length >= 4 && (overlap(c, facts) >= 0.6 || (backed(c) && bare(c).length <= 14)),
+      );
+  const names = [...known.matchAll(/[\p{Script=Han}]{2,6}?(?:馆|店|铺|餐厅|民宿|园|展)/gu)].map(
+    (m) => bare(m[0]).slice(-4),
+  );
+  const ofIt = (s: string): boolean =>
+    THERE.test(plain(s)) ||
+    /[这那]家|[本小]店/u.test(plain(s)) ||
+    names.some((n) => bare(s).includes(n));
+  const sections = text.split(SECTION);
+  // Told there, not only touched on: 「到了中午十一點，辦公室裡……」 is the reader's day.
+  const held = sections.map((p) => {
+    const said = prose(p);
+    const told = said.filter((s) => tells(s.text)).length;
+    return (
+      (told > 0 &&
+        (told > said.length / 2 || names.some((n) => bare(p.split('\n')[0] ?? '').includes(n)))) ||
+      (said.length === 0 && p.search(PLACEHOLDER) >= 0 && sections.length > 1)
+    );
+  });
+  const last = held.lastIndexOf(true);
+  return sections
+    .flatMap((p, i) => {
+      const [head = ''] = p.split('\n');
+      const headed = depthOf(head.trimStart()) > 1;
+      if (headed && last >= 0 && i > last) return [];
+      if (headed && held[i] !== true && GOING.test(plain(head))) return [];
+      const fixes = prose(p).flatMap((s) => {
+        if (headed && held[i] === true) {
+          const end = /[。！？!?；;]+$/u.exec(s.text)?.[0] ?? '';
+          const said = s.text.slice(0, s.text.length - end.length).split(/[，,]/u);
+          const held = said.filter(backed);
+          // A time with nothing at it says nothing: 「清晨六點半。」
+          const kept = onlyWhen(held.join('')) ? [] : held;
+          if (kept.length === said.length) return [];
+          return [
+            {
+              ...s,
+              fix: tells(kept.join('，')) ? (standing(kept.join('，'), end || '。') ?? '') : '',
+            },
+          ];
+        }
+        return ofIt(s.text) && !tells(s.text) ? [{ ...s, fix: '' }] : [];
+      });
+      const out = withFixes(p, fixes);
+      // A gap in the reader's day goes with what the author told (`withAsked`).
+      if (headed && held[i] !== true && last >= 0) return [withoutNewGaps(out, '')];
+      if (!headed || held[i] !== true) return [out];
+      // Its heading praises no more than its sentences do.
+      const mark = /^\s*#+\s+/u.exec(head)?.[0] ?? '';
+      const title = head.slice(mark.length);
+      const parts = title.split(/[，,：:|｜]/u).filter((c) => overlap(c, known) >= 0.6);
+      const plainer = parts.length > 0 ? parts.join('，').trim() : (names[0] ?? title);
+      return [out.replace(head, () => `${mark}${plainer}`)];
+    })
+    .join('\n');
+}
+
+const onlyWhen = (text: string): boolean =>
+  bare(plain(text)).replace(
+    /[早晚清凌上中下午晨周星期每这天日月号点半分时到至从在一二两三四五六七八九十百\d]/gu,
+    '',
+  ).length < 2;
+
+/** 「介紹巷口的老周麵館」: what the text is about is no question for the author. */
+function subjectOf(request: string): string | null {
+  const said =
+    /^(?:请|麻烦|帮我|想|要)*(?:写|介绍|推荐|宣传|讲讲?|说说?)(?:一下|一?篇|个)?(?![上出明到给])([^，。,]{2,16})/u.exec(
+      plain(request),
+    )?.[1];
+  return said !== undefined &&
+    (PLACE.test(said.slice(-3)) || TOOL.test(said.slice(-4)) || /课程?$|产品$/u.test(said))
+    ? said
+    : null;
+}
+
+/**
+ * Whether a text tells what its author did: what came next only they know.
+ * 「去年我種了三盆」 in a text on how to is not that.
+ */
+export function tellsDeeds(source: string): boolean {
+  const all = sentencesOf(source).filter((s) => !inHeading(source, s));
+  const text = plain(source);
+  const did = all.filter(
+    (s) =>
+      /[\p{Script=Han}]了(?![解吧吗])|[做弄收装洗]完/u.test(plain(s.text)) &&
+      !SUPPOSED.test(plain(s.text)),
+  );
+  const theirs =
+    /我(?!们)|我们|[上这]周|周末|昨[天晚]|今[天早]|前[天几]|那天|去年|上个?月|刚刚?/u.test(text) &&
+    !/你|大家|新手|建议/u.test(text);
+  return theirs && did.length > 1 && did.length >= all.length / 5;
+}
 
 /**
  * What the author told of their own has one section, with what they said and no
@@ -899,8 +1074,17 @@ export async function grounded(
   language?: AiConcreteLanguage,
   kind: GroundedKind = 'new',
 ): Promise<string> {
+  if (kind === 'continue') {
+    // What anyone knows is not asked of the author.
+    const items = askedItems(sources);
+    const left = withoutNewGaps(text, source, (gap) =>
+      items.some((i) => overlap(i, gap) >= 0.5),
+    ).trim();
+    if (left !== '') text = left;
+  }
   const sentences = newSentences(text, source);
-  if (sentences.length === 0) return text;
+  // Nothing but the author's own sentences: going on, that is nothing.
+  if (sentences.length === 0) return kind === 'continue' && onlyRepeats(text, source) ? '' : text;
   const said = await ask({
     system: checkSystem(kind),
     prompt: checkPrompt(sentences, sources),
@@ -929,10 +1113,17 @@ export async function grounded(
     return was?.text ?? fix;
   };
   const hans = (language ?? detectLanguage(text)) === 'zh-Hans';
-  const mended = checked(text, sentences, answer, sources, back, theirs, all === '') ?? text;
+  const mended =
+    checked(text, sentences, answer, sources, back, theirs, all === '', kind === 'rewrite') ?? text;
   const told =
     all === '' ? inOneSection(withoutTales(mended, sources, theirs), sources, theirs) : mended;
-  const ruled = withGaps(told, sources, back, theirs, hans ? GAPS_HANS : GAPS);
+  const kept =
+    kind === 'continue' && tellsDeeds(source)
+      ? onlyBacked(told, sources)
+      : all === '' && atPlace(sources)
+        ? onlyAsTold(told, sources)
+        : told;
+  const ruled = withGaps(kept, sources, back, theirs, hans ? GAPS_HANS : GAPS);
   // A text of the author's own is theirs to keep, scraps and all.
   const out = withoutStubs(
     all === '' ? withoutScraps(ruled, text, sources, theirs) : ruled,
@@ -950,10 +1141,19 @@ export async function grounded(
   return hans ? out.replace(PLACEHOLDER, (g) => (source.includes(g) ? g : mainland(g))) : out;
 }
 
-/**
- * Whether what goes on after the author's text only tells it again. Finishing a
- * step with what was said of it before is no repeat as long as some of it is new.
- */
+/** Of what the author did, only what they said: a tool, a step or an outcome of its own takes the sentence. */
+const onlyBacked = (text: string, sources: string): string =>
+  withFixes(
+    text,
+    sentencesOf(text)
+      .filter((s) => s.text.search(PLACEHOLDER) < 0)
+      .filter((s) =>
+        clausesOf(s.text).some((c) => bare(c).length >= 2 && overlap(c, factsIn(sources)) < 0.6),
+      )
+      .map((s) => ({ ...s, fix: '' })),
+  );
+
+/** Whether what goes on after the author's text only tells it again. */
 function saysAgain(sentences: readonly Sentence[], answer: unknown, source: string): boolean {
   const parsed = AnswerSchema.safeParse(answer);
   const items = parsed.success ? parsed.data.items : [];
@@ -981,11 +1181,15 @@ export const saysMore = (text: string, source: string, sources: string): boolean
   );
 
 /** Without the gaps `source` did not have: in a text that is written they are only holes. */
-export const withoutNewGaps = (text: string, source: string): string =>
+export const withoutNewGaps = (
+  text: string,
+  source: string,
+  stays: (gap: string) => boolean = () => false,
+): string =>
   text
     .split('\n')
     .flatMap((line) => {
-      const left = line.replace(PLACEHOLDER, (g) => (source.includes(g) ? g : ''));
+      const left = line.replace(PLACEHOLDER, (g) => (source.includes(g) || stays(g) ? g : ''));
       return left !== line && bare(left) === '' ? [] : [left];
     })
     .join('\n')
@@ -1012,7 +1216,7 @@ const SPLITS =
 /** 「寫上版本、下載方式和價格，還有一個客戶的效果」, item by item. */
 export function askedItems(instruction: string): string[] {
   return requestsIn(instruction)
-    .filter((r) => !/^(?:写|寫)(?:给|給)/u.test(r))
+    .filter((r) => !/^(?:写|寫)(?:给|給)/u.test(r) && subjectOf(r) === null)
     .flatMap((r) =>
       r
         .replace(/[。！？!?；;]+$/u, '')
@@ -1050,6 +1254,7 @@ export function withAsked(text: string, instruction: string, sources: string): s
       .replace(/\n{3,}/gu, '\n\n')
       .replace(/^\n+/u, '');
   const items = askedItems(instruction);
+  const subjects = requestsIn(instruction).flatMap((r) => subjectOf(r) ?? []);
   // A heading is one, gap or not.
   let out = apart(
     text.replace(
@@ -1080,11 +1285,15 @@ export function withAsked(text: string, instruction: string, sources: string): s
       const said = theirs.map((f) => standing(f, '。') ?? '').join('');
       if (said !== '' && !theirs.every((f) => saidIn(f, out))) out = out.replace(gap, () => said);
     }
-    if (again || told || !raised || manner.some((m) => overlap(words, m) >= 0.6))
+    const about = subjects.some((t) => overlap(words, t) >= 0.8 && overlap(t, words) >= 0.6);
+    if (again || told || about || !raised || manner.some((m) => overlap(words, m) >= 0.6))
       out = without(out, gap);
   }
   // First, as a gap that fits nowhere goes with them.
-  out = withFacts(out, instruction, ownFacts(sources));
+  // Of a place every one of them counts, short as it is: 「免費擺攤」.
+  out = atPlace(sources)
+    ? withFacts(out, instruction, factsIn(instruction).split(/[。！？!?；;\n]+/u), 4, facts)
+    : withFacts(out, instruction, ownFacts(sources));
   for (const item of items) {
     if (overlap(item, facts) >= 0.6) continue;
     const gaps = gapsIn(out);
@@ -1298,7 +1507,13 @@ const saidIn = (clause: string, text: string): boolean =>
   );
 
 /** With the author's facts the text leaves out, in their own words, where they belong. */
-function withFacts(text: string, instruction: string, mine: readonly string[]): string {
+function withFacts(
+  text: string,
+  instruction: string,
+  mine: readonly string[],
+  least = 6,
+  facts = '',
+): string {
   let out = text;
   for (const sentence of factsIn(instruction).split(/[。！？!?；;\n]+/u)) {
     // Of their own every clause counts: a heading with the same words does not say it.
@@ -1306,7 +1521,7 @@ function withFacts(text: string, instruction: string, mine: readonly string[]): 
     const clauses = sentence.split(/[，,]/u);
     const lost = clauses.filter(
       (c) =>
-        bare(c).length >= 6 &&
+        bare(c).length >= least &&
         !MANNER.test(plain(c)) &&
         !DIRECTS.test(plain(c)) &&
         (overlap(c, out) < 0.4 || (ofTheirs && !saidIn(c, out))) &&
@@ -1317,11 +1532,11 @@ function withFacts(text: string, instruction: string, mine: readonly string[]): 
       ofTheirs &&
       lost.length > 0 &&
       bare(c).length >= 2 &&
-      bare(c).length < 6 &&
+      bare(c).length < least &&
       !bare(out).includes(bare(c));
     const left = clauses.filter((c) => lost.includes(c) || small(c));
     const fact = standing(left.join('，'), '。');
-    if (fact !== null) out = placed(out, fact, fact, true);
+    if (fact !== null) out = placed(out, fact, fact, facts === '', facts);
   }
   return out;
 }

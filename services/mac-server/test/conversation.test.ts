@@ -924,6 +924,31 @@ describe('AI writing assistant conversation (QC-208)', () => {
     expect((await s.client.works.get(work.id)).current_revision_id).toBe(work.current_revision_id);
   });
 
+  it('asks once more with the paragraph named when it comes back as it was', async () => {
+    const { s, fake } = await start('openai');
+    const parts = ['收拾陽台分兩步。', '第一步，清舊花盆。', '第二步，換土。把爛根挑出來。'];
+    const work = await s.client.works.create({ title: '陽台', markdown: parts.join('\n\n') });
+    const easier = [parts[0], '第一步，清清舊花盆。', parts[2]].join('\n\n');
+    fake.script(
+      'openai',
+      streamed('openai', { chunks: ['好了。'], tool: { text: parts.join('\n\n') } }),
+      streamed('openai', { chunks: ['好了。'], tool: { text: easier } }),
+    );
+    const sent = await s.client.conversation.send(
+      work.id,
+      message(work.current_revision_id, { text: '第二段改得輕鬆一點', provider: 'openai' }),
+    );
+    await s.ai.drain();
+    expect((await reply(s, work.id, sent.assistant.id)).result).not.toBeNull();
+    expect((await s.client.works.get(work.id)).markdown.trim()).toBe(easier);
+    const asked = fake.for('openai').map((r) => JSON.stringify(r.body));
+    expect(asked).toHaveLength(2);
+    // The second paragraph, not the one that calls itself the second step.
+    for (const body of asked)
+      expect(body).toContain('<要改的段落>\\n第一步，清舊花盆。\\n</要改的段落>');
+    expect(asked[1]).toContain('一字不差');
+  });
+
   it('answers in the script of the work, quotes and paths as they are written', async () => {
     const { s, fake } = await start('openai');
     const work = await s.client.works.create({

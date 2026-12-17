@@ -87,7 +87,7 @@ import type { VariantService } from '../variants/variant-service.js';
 import { isTypedWork } from '../works/typed-media.js';
 import { convertMarkdown } from '../works/text-script.js';
 import type { WorkService } from '../works/work-service.js';
-import { aimedTarget, aimOf, asksToTranslate, strayOf, type Stray } from './aim.js';
+import { aimedTarget, aimedText, aimOf, asksToTranslate, strayOf, type Stray } from './aim.js';
 import {
   type Around,
   intentOf,
@@ -124,6 +124,7 @@ import {
   strayLine,
   strayRedoLine,
   unchangedLine,
+  unchangedRedoLine,
   UNDONE_LINE,
   unmetLine,
   unmetRedoLine,
@@ -814,6 +815,7 @@ export class ConversationService {
     const judged = intent === 'unclear' ? await this.judge(ctx, author.text, around) : null;
     const writes = intent === 'change' || judged?.change === true;
     const aim = writes && target.kind === 'body' ? aimOf(author.text, base, target) : null;
+    const passage = aim === null ? null : aimedText(aim, base);
     // The names are in 简体, as the words were read.
     const named =
       language === 'zh-Hant' ? convertMarkdown(aim?.name ?? '', language) : (aim?.name ?? '');
@@ -854,7 +856,7 @@ export class ConversationService {
             ),
             ...(aim === null
               ? []
-              : aimLine(aim, target.kind === 'body' && target.scope === 'full')),
+              : aimLine(aim, target.kind === 'body' && target.scope === 'full', passage)),
           ].join('\n\n'),
         },
       ],
@@ -938,6 +940,14 @@ export class ConversationService {
           ? null
           : strayOf(author.text, base, this.splice(base, target, text).markdown, target, text);
       };
+      const leftAsIs = (r: AiChatResult): boolean => {
+        const text = this.bodyText(base, target, rewritten(r, command !== null));
+        return (
+          text !== null &&
+          text !== '' &&
+          this.splice(base, target, text).markdown.trim() === base.trim()
+        );
+      };
       const unusable = (r: AiChatResult): boolean => changesOf(r) !== null || strayIn(r) !== null;
       /** How far from what was asked; 0 is done. */
       const short = (u: Unmet | null): number =>
@@ -949,13 +959,19 @@ export class ConversationService {
       unmet = unmetOf(result);
       stray = strayIn(result);
       const parts = partsOf(result);
-      if ((lost !== null || stray !== null || unmet !== null || parts.length > 0) && !first.again) {
+      // The part was named, and came back word for word.
+      const asIs = passage !== null && leftAsIs(result);
+      if (
+        (lost !== null || stray !== null || unmet !== null || parts.length > 0 || asIs) &&
+        !first.again
+      ) {
         const before = this.live.get(reply.id) ?? '';
         const wrong = [
           ...(lost === null ? [] : [redoLine(lost)]),
-          ...(stray === null ? [] : [strayRedoLine(stray)]),
+          ...(stray === null ? [] : [strayRedoLine(stray, passage)]),
           ...(parts.length === 0 ? [] : [partsLine(parts)]),
           ...(unmet === null ? [] : [unmetRedoLine(unmet)]),
+          ...(asIs && stray === null ? [unchangedRedoLine(passage)] : []),
         ].join('\n\n');
         const redone = await this.redo(ctx, request, command !== null, reply, events, wrong);
         if (stopped()) return result;
@@ -969,7 +985,8 @@ export class ConversationService {
           else if (
             lost === null &&
             stray === null &&
-            (unusable(redone) || (parts.length === 0 && short(unmetOf(redone)) >= short(unmet)))
+            (unusable(redone) ||
+              (parts.length === 0 && !asIs && short(unmetOf(redone)) >= short(unmet)))
           ) {
             // The first one may be written and this one may not, or it is no nearer.
             this.live.set(reply.id, before);
