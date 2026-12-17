@@ -527,9 +527,12 @@ export function ConfirmCard(props: {
   rows: readonly { label: string; value: string }[];
   main: string;
   expired?: boolean;
+  /** Already done: the head says so, the details stay, and only change / take back remain. */
+  done?: boolean;
+  skipLabel?: string;
   onMain: () => void;
   onEdit: () => void;
-  onSkip: () => void;
+  onSkip?: () => void;
 }): React.JSX.Element {
   const c = useCardColors();
   const expired = props.expired === true;
@@ -541,7 +544,13 @@ export function ConfirmCard(props: {
     >
       <View style={styles.askHead}>
         <SymbolIcon
-          name={expired ? 'exclamationmark.circle' : ASK_ICON[props.action]}
+          name={
+            expired
+              ? 'exclamationmark.circle'
+              : props.done === true
+                ? 'checkmark.circle'
+                : ASK_ICON[props.action]
+          }
           size={16}
           color={c.ink2}
         />
@@ -559,18 +568,20 @@ export function ConfirmCard(props: {
         ))}
       {!expired && (
         <View style={[styles.askFoot, stack && styles.askFootStack]}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={props.onMain}
-            style={[
-              styles.askBtn,
-              styles.askMain,
-              stack && styles.askBtnStack,
-              { backgroundColor: c.ink },
-            ]}
-          >
-            <Text style={[styles.askBtnText, { color: c.surface }]}>{props.main}</Text>
-          </Pressable>
+          {props.done !== true && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={props.onMain}
+              style={[
+                styles.askBtn,
+                styles.askMain,
+                stack && styles.askBtnStack,
+                { backgroundColor: c.ink },
+              ]}
+            >
+              <Text style={[styles.askBtnText, { color: c.surface }]}>{props.main}</Text>
+            </Pressable>
+          )}
           <Pressable
             accessibilityRole="button"
             onPress={props.onEdit}
@@ -578,13 +589,17 @@ export function ConfirmCard(props: {
           >
             <Text style={[styles.askBtnText, { color: c.ink }]}>{br('edit')}</Text>
           </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={props.onSkip}
-            style={[styles.askBtn, stack && styles.askBtnStack, { backgroundColor: c.fill }]}
-          >
-            <Text style={[styles.askBtnText, { color: c.ink }]}>{br('notNow')}</Text>
-          </Pressable>
+          {props.onSkip !== undefined && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={props.onSkip}
+              style={[styles.askBtn, stack && styles.askBtnStack, { backgroundColor: c.fill }]}
+            >
+              <Text style={[styles.askBtnText, { color: c.ink }]}>
+                {props.skipLabel ?? br('notNow')}
+              </Text>
+            </Pressable>
+          )}
         </View>
       )}
     </View>

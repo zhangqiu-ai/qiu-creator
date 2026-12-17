@@ -16,12 +16,14 @@ export function BotReplyLine(props: {
   actionDisabled?: boolean;
   /** The accessibility name of the action, naming the message it acts on. */
   actionA11y?: string;
+  /** Sits under the reply text: keeps a gap above. */
+  below?: boolean;
 }): React.JSX.Element {
   const { theme } = useTheme();
   const { colors } = theme;
   const label = props.actionLabel ?? (props.kind === 'failed' ? br('retry') : br('askAgain'));
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, props.below === true && styles.below]}>
       <View style={styles.line}>
         <Text
           accessibilityRole={props.kind === 'failed' ? 'alert' : 'text'}
@@ -51,6 +53,7 @@ export function BotReplyLine(props: {
 
 const styles = StyleSheet.create({
   wrap: { gap: 4 },
+  below: { marginTop: 10 },
   line: { flexDirection: 'row', alignItems: 'center', gap: 14, flexWrap: 'wrap' },
   text: { fontSize: 16, lineHeight: 22 },
   action: { fontSize: 16, lineHeight: 22, fontWeight: '600' },
