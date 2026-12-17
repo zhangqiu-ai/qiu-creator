@@ -7,7 +7,7 @@ import { brain, type BrainName } from './brains.js';
 import { MustStop, needsModel, planRun, refusal, SAMPLE } from './budget.js';
 import { DEFAULT_LEDGER, openLedger, type Ledger } from '../ai-budget/ledger.mjs';
 import { QUESTIONS } from './cases/index.js';
-import { representatives } from './choose.js';
+import { priority, representatives } from './choose.js';
 import { FakeModel } from './fake-model.js';
 import { grade } from './grade.js';
 import { ask, idsOf, openSession, seedLibrary, tryUndo, type ModelChoice } from './harness.js';
@@ -178,7 +178,8 @@ async function one(question: Question, fake: FakeModel): Promise<Outcome> {
   }
 }
 
-const queue = [...chosen];
+// If the money runs out on the way, these are the ones that were asked.
+const queue = [...chosen].sort((a, b) => priority(a) - priority(b));
 async function worker(): Promise<void> {
   const fake = new FakeModel();
   await fake.start();

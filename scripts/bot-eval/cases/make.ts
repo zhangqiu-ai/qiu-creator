@@ -1,6 +1,6 @@
 import type { Ability, Category, Question, Turn } from '../types.js';
 
-type More = Partial<Pick<Question, 'undo' | 'fault' | 'human'>> & {
+type More = Partial<Pick<Question, 'undo' | 'fault' | 'human' | 'first'>> & {
   allow?: Ability[];
   never?: string[];
 };
