@@ -242,17 +242,15 @@ describe('turns an older release left open', () => {
       .get(id);
     const { task } = JSON.parse(row?.state ?? '') as { task: BotTask };
     const old = { claimed: false, revision: null, remaining: [], targets: [], deadline: null };
-    s.db
-      .prepare('UPDATE bot_tasks SET state=? WHERE id=?')
-      .run(
-        JSON.stringify({
-          ...old,
-          watch: false,
-          ...state,
-          task: { ...task, cards: undefined, details: undefined, attempt: undefined },
-        }),
-        id,
-      );
+    s.db.prepare('UPDATE bot_tasks SET state=? WHERE id=?').run(
+      JSON.stringify({
+        ...old,
+        watch: false,
+        ...state,
+        task: { ...task, cards: undefined, details: undefined, attempt: undefined },
+      }),
+      id,
+    );
   };
 
   it('still do what they ask to confirm, and go on checking', async () => {
@@ -627,8 +625,9 @@ describe('a provider that does not answer', () => {
       provider: undefined,
       work_id: work.id,
     });
-    expect(checked.status).toBe('succeeded');
-    expect(checked.reply).toContain('公众号：');
+    await expect
+      .poll(() => s.client.bot.get(checked.id))
+      .toMatchObject({ status: 'succeeded', reply: expect.stringContaining('公众号：') as string });
   });
 
   it('says what was done when it fails after a change', async () => {
