@@ -190,7 +190,7 @@ export function claimsDone(text: string): boolean {
     'u',
   );
   // 「已发布」, 「刚发布」 are also states: 「这篇今天刚发布」 says nothing was done just now.
-  return t.some((s) => done.test(s.replace(/(?:已|刚刚?)发布(?!了|到|成功)/gu, '')));
+  return t.some((s) => done.test(s.replace(/(?:已|刚刚?)发(?:布|出)(?!了|到|成功)/gu, '')));
 }
 
 const SURNAME = '[周王李张陈刘杨赵黄吴徐孙马朱胡郭何林罗高]';
