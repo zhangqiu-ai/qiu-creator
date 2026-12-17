@@ -295,10 +295,7 @@
               "file": "Main.dc.html",
               "title": "Mac · 作品庫",
               "tweak": "狀態 = 外部檔案遺失",
-              "states": [
-                "外部作品封面變灰",
-                "「檔案遺失」標籤（網格與列表）"
-              ]
+              "states": ["外部作品封面變灰", "「檔案遺失」標籤（網格與列表）"]
             },
             {
               "file": "MacEditor.dc.html",
@@ -345,9 +342,7 @@
               "file": "MacEditor.dc.html",
               "title": "Mac · 編輯與 AI 改寫",
               "tweak": "狀態 = 外部掛載",
-              "states": [
-                "標頭標籤「外部掛載 · ~/Documents/寫作」（hover 顯示完整檔案路徑）"
-              ]
+              "states": ["標頭標籤「外部掛載 · ~/Documents/寫作」（hover 顯示完整檔案路徑）"]
             }
           ]
         },
@@ -431,9 +426,7 @@
               "file": "MacEditor.dc.html",
               "title": "Mac · 編輯與 AI 改寫",
               "tweak": "供應商 Tweak = Claude／Gemini／GPT",
-              "states": [
-                "標籤「{名稱} · 雲端」，hover 說明依 Claude → Gemini → GPT 取第一個可用"
-              ]
+              "states": ["標籤「{名稱} · 雲端」，hover 說明依 Claude → Gemini → GPT 取第一個可用"]
             }
           ]
         },
@@ -475,9 +468,7 @@
               "file": "MacEditor.dc.html",
               "title": "Mac · 編輯與 AI 改寫",
               "tweak": "標題分頁按寫入平台版本",
-              "states": [
-                "結果訊息「已寫入 4 個版本（新建：小紅書、公眾號、抖音、視頻號）」"
-              ]
+              "states": ["結果訊息「已寫入 4 個版本（新建：小紅書、公眾號、抖音、視頻號）」"]
             }
           ]
         },
@@ -488,9 +479,7 @@
               "file": "MacEditor.dc.html",
               "title": "Mac · 編輯與 AI 改寫",
               "tweak": "採用後按復原",
-              "states": [
-                "回到無候選，提示「原稿已變更，請重新生成」，不再顯示舊候選與復原列"
-              ]
+              "states": ["回到無候選，提示「原稿已變更，請重新生成」，不再顯示舊候選與復原列"]
             }
           ]
         },
@@ -516,9 +505,7 @@
               "file": "MacEditor.dc.html",
               "title": "Mac · 編輯與 AI 改寫",
               "tweak": "狀態 = 無選取",
-              "states": [
-                "標籤「選取：全文 · N 字」，按鈕「改寫全文」；有選取時為「第 N 段」"
-              ]
+              "states": ["標籤「選取：全文 · N 字」，按鈕「改寫全文」；有選取時為「第 N 段」"]
             }
           ]
         }
@@ -540,12 +527,7 @@
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
       "userRequest": "UI、UX 設計要符合優秀作品的，而不是隨便寫寫（2026-11-19）",
-      "tasks": [
-        "QC-037",
-        "QC-038",
-        "QC-039",
-        "QC-041"
-      ],
+      "tasks": ["QC-037", "QC-038", "QC-039", "QC-041"],
       "approvedBy": "qiu-creator 開發總監（使用者授權，見 docs/decisions.md 2026-11-19「UI 改進批次」）",
       "approvedAt": "2026-11-19",
       "canvas": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1",
@@ -578,21 +560,8 @@
           "file": "AssetsV2.dc.html",
           "title": "v2 · 素材庫：刪除與編輯",
           "tweaks": {
-            "state": [
-              "正常",
-              "刪除未引用",
-              "刪除已引用",
-              "刪除外部",
-              "多選",
-              "最近刪除"
-            ],
-            "side": [
-              "展開",
-              "收起",
-              "最小寬度",
-              "最大寬度",
-              "服務異常"
-            ]
+            "state": ["正常", "刪除未引用", "刪除已引用", "刪除外部", "多選", "最近刪除"],
+            "side": ["展開", "收起", "最小寬度", "最大寬度", "服務異常"]
           },
           "states": [
             "範圍：全部／未引用／最近刪除",
@@ -632,11 +601,7 @@
           "file": "SettingsV2.dc.html",
           "title": "v2 · 設定",
           "tweaks": {
-            "state": [
-              "正常",
-              "服務停止",
-              "還原確認"
-            ]
+            "state": ["正常", "服務停止", "還原確認"]
           },
           "states": [
             "左側分類：外觀、本機服務、備份與還原、AI 服務、資料夾、關於",
@@ -649,23 +614,17 @@
         {
           "file": "SettingsV2Dark.dc.html",
           "title": "v2 · 設定（深色）",
-          "states": [
-            "dc-import SettingsV2，dark"
-          ]
+          "states": ["dc-import SettingsV2，dark"]
         },
         {
           "file": "AssetsV2Dark.dc.html",
           "title": "v2 · 素材庫（深色）",
-          "states": [
-            "dc-import AssetsV2，dark，多選"
-          ]
+          "states": ["dc-import AssetsV2，dark，多選"]
         },
         {
           "file": "EditorInsertDark.dc.html",
           "title": "v2 · 插入素材（深色）",
-          "states": [
-            "dc-import EditorInsert，dark，從抽屜拖入"
-          ]
+          "states": ["dc-import EditorInsert，dark，從抽屜拖入"]
         }
       ],
       "decisions": [
@@ -769,9 +728,7 @@
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
       "userRequest": "目前作品庫只能創建文章，我需要的是公眾號貼圖和視頻創作也要補齊……視頻創作就需要你自己去發散構思了。還有作品編輯界面目前只支持單個編輯，可以改成並行通過頂部標籤的方式來方便多個之間切換。（2026-11-21，見 docs/decisions.md）",
-      "tasks": [
-        "QC-044"
-      ],
+      "tasks": ["QC-044"],
       "approvedBy": "開發總監（使用者授權，docs/decisions.md 2026-11-21「補齊貼圖、視頻創作，作品編輯改成多分頁」）",
       "approvedAt": "2026-11-21",
       "canvas": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1",
@@ -786,18 +743,8 @@
           "file": "NewType.dc.html",
           "title": "v3 · 新建：選類型與作品庫縮圖",
           "tweaks": {
-            "state": [
-              "正常",
-              "新建選單",
-              "篩選貼圖",
-              "篩選視頻",
-              "視頻為空"
-            ],
-            "lang": [
-              "繁中",
-              "简中",
-              "English"
-            ]
+            "state": ["正常", "新建選單", "篩選貼圖", "篩選視頻", "視頻為空"],
+            "lang": ["繁中", "简中", "English"]
           },
           "states": [
             "新建按鈕選單：文章／貼圖／視頻，↑↓ 選擇、1–3 直接選、↩ 建立、esc 關閉，⌘N 開啟",
@@ -820,11 +767,7 @@
               "拖曳排序",
               "封面設置"
             ],
-            "lang": [
-              "繁中",
-              "简中",
-              "English"
-            ]
+            "lang": ["繁中", "简中", "English"]
           },
           "states": [
             "圖片格 3:4，右下編號、封面標記，懸停：設為封面／移除",
@@ -866,14 +809,7 @@
           "file": "EditorTabs.dc.html",
           "title": "v3 · 多分頁編輯",
           "tweaks": {
-            "state": [
-              "正常",
-              "分頁很多",
-              "關閉未存",
-              "重複開啟",
-              "重開恢復",
-              "拖曳排序"
-            ]
+            "state": ["正常", "分頁很多", "關閉未存", "重複開啟", "重開恢復", "拖曳排序"]
           },
           "states": [
             "分頁列在側欄右側、作品標頭上方；AI 面板屬於分頁",
@@ -890,9 +826,7 @@
         {
           "file": "I18nNotes.dc.html",
           "title": "v3 · 三語版面",
-          "states": [
-            "分頁、選類型、描述計數與平台上限在繁中／简中／English 的寬度與換行"
-          ]
+          "states": ["分頁、選類型、描述計數與平台上限在繁中／简中／English 的寬度與換行"]
         },
         {
           "file": "NewTypeDark.dc.html",
@@ -1024,74 +958,49 @@
       "openQuestions": [
         {
           "q": "貼圖與視頻作品怎麼存？",
-          "options": [
-            "Markdown＋front matter（source.md）",
-            "JSON manifest＋另存描述"
-          ],
+          "options": ["Markdown＋front matter（source.md）", "JSON manifest＋另存描述"],
           "recommend": "Markdown＋front matter：Finder 可讀，沿用現有 revision、409 與外部掛載。",
           "resolved": true
         },
         {
           "q": "視頻封面幀從哪裡來？",
-          "options": [
-            "App 從播放器截圖後上傳成素材",
-            "服務端用 ffmpeg 擷取"
-          ],
+          "options": ["App 從播放器截圖後上傳成素材", "服務端用 ffmpeg 擷取"],
           "recommend": "App 截圖：不必把 ffmpeg 打包進服務，也避開授權問題。",
           "resolved": true
         },
         {
           "q": "公眾號貼圖張數上限？",
-          "options": [
-            "暫用 20，只提示",
-            "不設上限"
-          ],
+          "options": ["暫用 20，只提示", "不設上限"],
           "recommend": "暫用 20 只提示，確認後寫進 PLATFORM_LIMITS。",
           "resolved": true
         },
         {
           "q": "視頻平台文案怎麼分？",
-          "options": [
-            "共用文案＋各平台可覆寫",
-            "各平台完全獨立"
-          ],
+          "options": ["共用文案＋各平台可覆寫", "各平台完全獨立"],
           "recommend": "共用＋覆寫：多數時候只寫一次，視頻號標題 16 字再單獨改短。",
           "resolved": true
         },
         {
           "q": "長視頻（超過 1 小時）預設怎麼分析？",
-          "options": [
-            "低解析度分析全片",
-            "只分析前 60 分鐘"
-          ],
+          "options": ["低解析度分析全片", "只分析前 60 分鐘"],
           "recommend": "低解析度全片：較便宜，且不漏掉後段。",
           "resolved": true
         },
         {
           "q": "分頁數量要不要設上限？",
-          "options": [
-            "不設上限，溢出時捲動加全部分頁選單",
-            "上限 10，自動關閉最舊"
-          ],
+          "options": ["不設上限，溢出時捲動加全部分頁選單", "上限 10，自動關閉最舊"],
           "recommend": "不設上限：自動關閉可能關掉還在用的作品。",
           "resolved": true
         },
         {
           "q": "關閉未存分頁的選項？",
-          "options": [
-            "重試儲存／不儲存並關閉／取消",
-            "儲存／不儲存／取消"
-          ],
+          "options": ["重試儲存／不儲存並關閉／取消", "儲存／不儲存／取消"],
           "recommend": "重試儲存：內容本來會自動儲存，未存只會出現在寫入失敗時。",
           "resolved": true
         },
         {
           "q": "重開 App 時恢復分頁的方式？",
-          "options": [
-            "全部恢復，只載入作用中的分頁",
-            "全部恢復並立即載入",
-            "不恢復"
-          ],
+          "options": ["全部恢復，只載入作用中的分頁", "全部恢復並立即載入", "不恢復"],
           "recommend": "全部恢復、延後載入：開得快，分頁也都在。",
           "resolved": true
         },
@@ -1106,10 +1015,7 @@
         },
         {
           "q": "既有的混合類型作品怎麼顯示？",
-          "options": [
-            "保留「混合」標籤，只出現在「全部」",
-            "歸入文章"
-          ],
+          "options": ["保留「混合」標籤，只出現在「全部」", "歸入文章"],
           "recommend": "保留標籤：不改使用者資料，也不新增入口。",
           "resolved": true
         }
@@ -1138,10 +1044,7 @@
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
       "userRequest": "不要所有設置都堆在一個頁面中來滾動，左側的設置選項各自一個頁面，並且佈局和排版要重新設計得更合理、美觀和優雅。AI服務的設置頁面裡的佈局和分類也要重新設計，目前非常不合理，理解起來很困難，還有模型測試聯通等等功能也缺少，要再優化！（2026-11-21，見 .tasks QC-057）",
-      "tasks": [
-        "QC-057",
-        "QC-054"
-      ],
+      "tasks": ["QC-057", "QC-054"],
       "approvedBy": "開發總監（使用者 2026-11-21 授權「你代核准」）",
       "approvedAt": "2026-11-21",
       "canvas": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1",
@@ -1159,31 +1062,10 @@
           "tweaks": {
             "dark": "boolean",
             "narrow": "boolean",
-            "lang": [
-              "繁中",
-              "简中",
-              "English"
-            ],
-            "cat": [
-              "外觀",
-              "本機服務",
-              "備份與還原",
-              "AI 服務",
-              "資料夾",
-              "關於"
-            ],
-            "aiTab": [
-              "供應商",
-              "用途",
-              "用量",
-              "隱私"
-            ],
-            "provider": [
-              "Gemini",
-              "Claude",
-              "GPT",
-              "New API"
-            ],
+            "lang": ["繁中", "简中", "English"],
+            "cat": ["外觀", "本機服務", "備份與還原", "AI 服務", "資料夾", "關於"],
+            "aiTab": ["供應商", "用途", "用量", "隱私"],
+            "provider": ["Gemini", "Claude", "GPT", "New API"],
             "state": [
               "正常",
               "空狀態",
@@ -1290,11 +1172,7 @@
           "title": "v4 · AI 連線狀態全覽",
           "tweaks": {
             "dark": "boolean",
-            "lang": [
-              "繁中",
-              "简中",
-              "English"
-            ]
+            "lang": ["繁中", "简中", "English"]
           },
           "states": [
             "供應商列 8 種狀態",
@@ -1306,11 +1184,7 @@
           "title": "v4 · New API 模型下拉狀態",
           "tweaks": {
             "dark": "boolean",
-            "lang": [
-              "繁中",
-              "简中",
-              "English"
-            ]
+            "lang": ["繁中", "简中", "English"]
           },
           "states": [
             "對話模型（預設）",
@@ -1487,9 +1361,7 @@
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
       "userRequest": "作品庫目前是全部內容堆積到一個頁面中，我希望能增加項目分類，這樣能根據項目來管理各種內容！（2026-11-21，見 docs/decisions.md「作品庫加「項目」分類（QC-062）」）",
-      "tasks": [
-        "QC-062"
-      ],
+      "tasks": ["QC-062"],
       "approvedBy": "開發總監（使用者 2026-11-21 授權「你代核准」）",
       "approvedAt": "2026-11-21",
       "approvalNote": "使用者授權總監代為核准（docs/decisions.md 2026-11-21 QC-062）",
@@ -1508,11 +1380,7 @@
           "tweaks": {
             "dark": "boolean",
             "narrow": "boolean",
-            "lang": [
-              "繁中",
-              "简中",
-              "English"
-            ],
+            "lang": ["繁中", "简中", "English"],
             "state": [
               "全部作品",
               "項目頁",
@@ -1633,18 +1501,8 @@
           "title": "v5 · 編輯頁：所屬項目",
           "tweaks": {
             "dark": "boolean",
-            "lang": [
-              "繁中",
-              "简中",
-              "English"
-            ],
-            "state": [
-              "正常",
-              "選單開啟",
-              "搜尋新建",
-              "沒有項目",
-              "新作品預設"
-            ]
+            "lang": ["繁中", "简中", "English"],
+            "state": ["正常", "選單開啟", "搜尋新建", "沒有項目", "新作品預設"]
           },
           "states": [
             "編輯頁頭下方一列項目標籤（可 × 移出）＋「項目」按鈕",
@@ -1805,10 +1663,7 @@
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
       "userRequest": "項目界面是不是有冗餘設計了，這麼多文字和選項，看的人眼花繚亂。側邊欄的分類組合和順序也不是很合理，看起來讓人無從下手。搜索要實時關鍵字高亮，這是基本設計。（2026-11-22，見 .tasks QC-069、QC-068）",
-      "tasks": [
-        "QC-069",
-        "QC-068"
-      ],
+      "tasks": ["QC-069", "QC-068"],
       "approvedBy": "開發總監（使用者 2026-11-22 授權代核准）",
       "approvedAt": "2026-11-22",
       "approvalNote": "總監代為核准（QC-069 卡片）",
@@ -1826,11 +1681,7 @@
           "title": "v6 · 項目頁：精簡頁首",
           "tweaks": {
             "dark": "boolean",
-            "lang": [
-              "繁中",
-              "简中",
-              "English"
-            ],
+            "lang": ["繁中", "简中", "English"],
             "state": [
               "項目頁",
               "全部作品",
@@ -1926,11 +1777,7 @@
           "title": "v6 · 高亮規格（淺／深）",
           "tweaks": {
             "dark": "boolean",
-            "lang": [
-              "繁中",
-              "简中",
-              "English"
-            ]
+            "lang": ["繁中", "简中", "English"]
           },
           "states": [
             "淺色與深色並排：命中標題、只命中內文（有封面）、只命中內文（文字卡）",
@@ -1943,11 +1790,7 @@
           "title": "v6 · 側欄：目前 vs 提案",
           "tweaks": {
             "dark": "boolean",
-            "lang": [
-              "繁中",
-              "简中",
-              "English"
-            ]
+            "lang": ["繁中", "简中", "English"]
           },
           "states": [
             "目前與提案並排",
@@ -1986,11 +1829,7 @@
           "size": "1600×900",
           "tweaks": {
             "dark": "boolean",
-            "lang": [
-              "繁中",
-              "简中",
-              "English"
-            ]
+            "lang": ["繁中", "简中", "English"]
           },
           "addedFor": "approvalDecisions 追加 1、2（使用者 2026-11-22「作品庫中的作品卡片上應該能看到隸屬於哪個項目」）",
           "states": [
@@ -2016,9 +1855,7 @@
           "Faceted counts for the current scope + query: GET /api/v1/works/facets?project_id=&q=&type=&status= → {types:{…}, statuses:{…}, total, scope_total}; or compute client-side when the page holds every result (QC-067 pagination makes server-side the safer choice).",
           "Traditional/Simplified matching on the server side too (same mapping table as the client) so paginated search agrees with highlighting."
         ],
-        "storage": [
-          "No change. Sidebar order and the 已封存 collapse are client preferences."
-        ]
+        "storage": ["No change. Sidebar order and the 已封存 collapse are client preferences."]
       },
       "references": [
         {
@@ -2100,9 +1937,7 @@
         "追加（使用者 2026-11-22：「作品庫中的作品卡片上應該能看到隸屬於哪個項目」）：取代 QC-062「卡片只放色點」的決定。卡片在類型／時間那一行顯示所屬項目的名稱標籤（色點＋名稱，最多 1 個名稱，其餘「+N」，名稱過長截斷並懸停顯示全部）；在某個項目頁內時，不重複顯示目前這個項目。列表檢視加「項目」欄。",
         "追加：新建項目時預設顏色在 8 色中輪替，避免多個項目同色而無法分辨；既有同色項目不自動改色。"
       ],
-      "boardsAddedAfterApproval": [
-        "ProjLabels.dc.html"
-      ]
+      "boardsAddedAfterApproval": ["ProjLabels.dc.html"]
     },
     {
       "id": "PT-20261122-002",
@@ -2113,9 +1948,7 @@
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
       "userRequest": "文章編輯右側需要增加AI圖片生成和封面生成功能，New Api 支持生成圖片的。選中段落自動彈出各種功能圖標，AI擴寫、圖片生成等等，並且圖片要自動插入，文字替換和圖片生成和插入的時候都要有過渡動畫和等待動畫！（2026-11-22；使用者選擇「原位候選，一鍵保留」，見 docs/decisions.md QC-070）",
-      "tasks": [
-        "QC-070"
-      ],
+      "tasks": ["QC-070"],
       "approvedBy": "開發總監（使用者 2026-11-22 授權代核准）",
       "approvedAt": "2026-11-22",
       "approvalNote": "總監代為核准（docs/decisions.md 2026-11-22 QC-070）",
@@ -2134,11 +1967,7 @@
           "tweaks": {
             "dark": "boolean",
             "reduced": "boolean",
-            "lang": [
-              "繁中",
-              "简中",
-              "English"
-            ],
+            "lang": ["繁中", "简中", "English"],
             "state": [
               "選取工具列",
               "更多指令",
@@ -2291,11 +2120,7 @@
           "title": "v7 · 動效分格與錯誤",
           "tweaks": {
             "dark": "boolean",
-            "lang": [
-              "繁中",
-              "简中",
-              "English"
-            ]
+            "lang": ["繁中", "简中", "English"]
           },
           "states": [
             "文字流程六格、圖片流程五格、減少動態效果四格，每格標 token 與曲線",
@@ -2459,9 +2284,7 @@
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
       "userRequest": "2. AI生成文字時加一個語言選項，並且設置要持久化，先支持簡體、繁體、和英語。4. 左側再增加\"prompt\"，prompt頁面支持自定義指令，指令也要支持AI建議和編輯。5. AI 編輯、擴寫等要支持快速切換模型，並且AI工具條要支持快速插入 prompt（2026-11-22，見 docs/decisions.md QC-074／QC-075）",
-      "tasks": [
-        "QC-075"
-      ],
+      "tasks": ["QC-075"],
       "approvedBy": "開發總監（使用者 2026-11-22 授權代核准）",
       "approvedAt": "2026-11-22",
       "approvalNote": "總監代為核准（docs/decisions.md 2026-11-22 QC-074、QC-075）",
@@ -2480,11 +2303,7 @@
           "tweaks": {
             "dark": "boolean",
             "reduced": "boolean",
-            "lang": [
-              "繁中",
-              "简中",
-              "English"
-            ],
+            "lang": ["繁中", "简中", "English"],
             "state": [
               "內建指令",
               "自訂指令",
@@ -2561,11 +2380,7 @@
           "tweaks": {
             "dark": "boolean",
             "reduced": "boolean",
-            "lang": [
-              "繁中",
-              "简中",
-              "English"
-            ],
+            "lang": ["繁中", "简中", "English"],
             "state": [
               "工具列",
               "語言選單",
@@ -2775,9 +2590,7 @@
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
       "userRequest": "我之前好像搞錯了，在作品編輯區應該只有改寫和圖片，標題和封面應該是在平台預覽才對。平台預覽其實不應該單獨起子頁面，而是在作品編輯頁面快速預覽、切換。（2026-11-22，見 docs/decisions.md QC-076）",
-      "tasks": [
-        "QC-076"
-      ],
+      "tasks": ["QC-076"],
       "consistentWith": "PT-20261122-003",
       "approvedBy": "開發總監（使用者 2026-11-22 授權代核准）",
       "approvedAt": "2026-11-22",
@@ -2802,11 +2615,7 @@
             "dark": "boolean",
             "reduced": "boolean",
             "narrow": "boolean",
-            "lang": [
-              "繁中",
-              "简中",
-              "English"
-            ],
+            "lang": ["繁中", "简中", "English"],
             "state": [
               "小紅書",
               "公眾號",
@@ -2910,11 +2719,7 @@
           "title": "v9 · 入口盤點",
           "tweaks": {
             "dark": "boolean",
-            "lang": [
-              "繁中",
-              "简中",
-              "English"
-            ]
+            "lang": ["繁中", "简中", "English"]
           },
           "states": [
             "側欄、AI 面板、頂部「預覽」的之前／之後",
@@ -3061,9 +2866,7 @@
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
       "userRequest": "1. 左邊內容編輯區要即時反映到右側預覽。2. 預覽中的正文輸入框多餘，正文已由左邊編輯區即時反映。3. 預覽區的版面與設計極其混亂和難看，要重新優化。4. 預覽區的捲動設計很差；手機畫面要支援縮放。5. 「重新從原稿生成」按鈕多餘，因為是即時的。（2026-11-23，QC-084，附截圖）",
-      "tasks": [
-        "QC-084"
-      ],
+      "tasks": ["QC-084"],
       "approvedBy": "user",
       "approvedAt": "2026-11-23",
       "approvalNote": "使用者本人核准 v2：「核准，照推薦做」（2026-11-23）。openQuestions 全部採用推薦。",
@@ -3277,9 +3080,7 @@
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
       "userRequest": "預覽區的高度空間不是很夠，可以將編輯區和預覽區統一高度，編輯區的操作往左移動。或者可以像Codex 一樣從右邊拉一起右側邊欄起來呈現預覽區。右側邊欄後續還可以承載其它內容。（2026-11-23，QC-085，附現況截圖與 Codex 參考圖）",
-      "tasks": [
-        "QC-085"
-      ],
+      "tasks": ["QC-085"],
       "dependsOn": [
         "PT-20261123-001 (QC-084 three-screen preview, reused unchanged inside the sidebar)"
       ],
@@ -3339,9 +3140,7 @@
         },
         "B": {
           "name": "只把操作移到左欄，不做側邊欄",
-          "pros": [
-            "改動最小"
-          ],
+          "pros": ["改動最小"],
           "cons": [
             "預覽只多出約 80px（仍在作品分頁列下方）",
             "預覽／AI／歷史仍是互斥的按鈕，之後的新內容沒有容器"
@@ -3431,14 +3230,8 @@
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
       "userRequest": "供其它Agent調用的MCP結構……還能根據項目來自動識別哪些內容屬於哪個項目等等。幾乎可以說其它Agent能操作整個軟件內的功能。（2026-11-24，見 docs/decisions.md 與 docs/mcp-plan.md 第 5、7、9 節；QC-090）",
-      "tasks": [
-        "QC-090"
-      ],
-      "relatedTasks": [
-        "QC-089",
-        "QC-091",
-        "QC-092"
-      ],
+      "tasks": ["QC-090"],
+      "relatedTasks": ["QC-089", "QC-091", "QC-092"],
       "approvedBy": "user",
       "approvedAt": "2026-11-24",
       "approvalNote": "總監轉給使用者核准；核准前不進入實作（QC-091）。",
@@ -3593,13 +3386,8 @@
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
       "userRequest": "這是 Agent 通過 MCP 在工作，我想看到一個實時的動態動效表明是 Agent 在工作，並且能看到具體是哪個 Agent，這樣就能清楚的知道任務狀態。這樣的設計能讓用戶感到這個作品是在認真做事。（2026-11-25，QC-095）",
-      "tasks": [
-        "QC-095"
-      ],
-      "relatedTasks": [
-        "QC-096",
-        "QC-097"
-      ],
+      "tasks": ["QC-095"],
+      "relatedTasks": ["QC-096", "QC-097"],
       "approvedBy": "user",
       "approvedAt": "2026-11-25",
       "approvalNote": "使用者「核准，照推薦做」，七個問題全部採用推薦。",
@@ -3740,13 +3528,8 @@
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
       "userRequest": "單擊素材的時候不要用側邊欄來顯示信息，應該優先突出內容，信息是次要的要淡化。（2026-11-26，QC-105）",
-      "tasks": [
-        "QC-105"
-      ],
-      "relatedTasks": [
-        "QC-077",
-        "QC-104"
-      ],
+      "tasks": ["QC-105"],
+      "relatedTasks": ["QC-077", "QC-104"],
       "canvas": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1",
       "canvasVersion": "NOT_PUBLISHED: this session cannot reach the canvas. Standalone prototype: /Users/feature/Library/Application Support/Claude/side-session-notes/local_2cc861c6-129e-4a37-abb5-5c6b43cd2ede/pt-20261126-001/viewer.html (?v=now|a|b|c|keys, &k=image|video|md|audio, &info=1, &grid=1, &multi=1, &dark=1).",
       "screenshots": {
@@ -3871,15 +3654,8 @@
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
       "userRequest": "項目裡面的作品還要支持進行分組、系列，而不是一股腦全放在一起。（2026-11-26，QC-106）",
-      "tasks": [
-        "QC-106"
-      ],
-      "relatedTasks": [
-        "QC-062",
-        "QC-069",
-        "QC-091",
-        "QC-092"
-      ],
+      "tasks": ["QC-106"],
+      "relatedTasks": ["QC-062", "QC-069", "QC-091", "QC-092"],
       "canvas": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1",
       "canvasVersion": "NOT_PUBLISHED: this session cannot reach the canvas. Standalone prototype: /Users/feature/Library/Application Support/Claude/side-session-notes/local_2cc861c6-129e-4a37-abb5-5c6b43cd2ede/pt-20261126-002/groups.html (?v=now|a|b|c|all, &drag=1, &menu=1, &move=1, &list=1, &dark=1).",
       "screenshots": {
@@ -4018,9 +3794,7 @@
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
       "userRequest": "使用者 2026-11-29 看了 isjiamu/gzh-design-skill 的拆解後要求「開任務出原型」：公眾號預覽要等於貼進後台的實際結果，有排版主題，能一鍵複製到公眾號後台。",
-      "tasks": [
-        "QC-136"
-      ],
+      "tasks": ["QC-136"],
       "relatedTasks": [
         "QC-086（併入）",
         "QC-123（AI 直接寫入正文；本條 AI 加工不改原稿）",
@@ -4185,13 +3959,7 @@
       ],
       "libraryCheck": {
         "commit": "c8e0f02",
-        "tags": [
-          "content-editing",
-          "data-display",
-          "feedback",
-          "ai-chat",
-          "visual"
-        ],
+        "tags": ["content-editing", "data-display", "feedback", "ai-chat", "visual"],
         "keywords": [
           "排版",
           "公眾號",
@@ -4232,18 +4000,12 @@
         },
         {
           "q": "AI 加工第一版要不要做？",
-          "options": [
-            "第二批再做",
-            "第一版一起做"
-          ],
+          "options": ["第二批再做", "第一版一起做"],
           "recommendation": "第二批。理由：主題、複製與圖片流程要先經使用者在真實後台驗證；AI 加工需要新的「排版加工」資料、雲端告知與費用流程，會拖慢核心功能；關鍵詞下劃線容易過度裝飾，等使用者用過主題再決定要不要。"
         },
         {
           "q": "起步主題要哪幾套、預設哪套？",
-          "options": [
-            "素箋（預設）、清單、留白、墨線",
-            "少於 4 套"
-          ],
+          "options": ["素箋（預設）、清單、留白、墨線", "少於 4 套"],
           "recommendation": "4 套，預設素箋。"
         },
         {
@@ -4257,19 +4019,12 @@
         },
         {
           "q": "要不要讓使用者自訂主題顏色？",
-          "options": [
-            "第一版不開放",
-            "只開放主色",
-            "完整自訂"
-          ],
+          "options": ["第一版不開放", "只開放主色", "完整自訂"],
           "recommendation": "第一版不開放，避免出現對比不足的組合。"
         },
         {
           "q": "程式碼區塊的深色底在讀者開啟手機暗色模式時是否要另外處理？",
-          "options": [
-            "不處理",
-            "改淺底"
-          ],
+          "options": ["不處理", "改淺底"],
           "recommendation": "先照四套主題各自的設定，請使用者親測後再定。"
         }
       ],
@@ -4289,9 +4044,7 @@
       "approvedBy": "user",
       "approvedAt": "2026-11-29",
       "approval": "使用者「核准」（照推薦）：路線 Mac → 使用者 Cloudflare 上本專案自己的轉送 Worker → 微信；再傳預設更新原草稿、確認單可改並註明會覆蓋後台手改；第一版一個帳號、資料模型照多帳號；連接 Cloudflare 只用 API Token；同名 Worker 預設改名不覆蓋，不動 PopText；不做 Mac 直連；Agent／MCP 不能觸發傳送或部署；圖片超限自動壓縮、原檔不動。",
-      "tasks": [
-        "QC-137"
-      ],
+      "tasks": ["QC-137"],
       "relatedTasks": [
         "QC-136（排版轉換器與主題沿用；PT-20261129-001 已核准）",
         "M4（PublicationTask／PlatformAdapter 介面）",
@@ -4495,11 +4248,7 @@
       ],
       "libraryCheck": {
         "commit": "c8e0f02",
-        "tags": [
-          "feedback",
-          "data-display",
-          "navigation"
-        ],
+        "tags": ["feedback", "data-display", "navigation"],
         "keywords": [
           "發布",
           "发布",
@@ -4537,60 +4286,37 @@
       "openQuestions": [
         {
           "q": "同一件作品再傳時，預設更新還是另建？",
-          "options": [
-            "預設更新原草稿",
-            "預設另建一份",
-            "每次都不預選"
-          ],
+          "options": ["預設更新原草稿", "預設另建一份", "每次都不預選"],
           "recommendation": "預設更新原草稿，確認單上每次都看得到並可改；選項下寫明會覆蓋後台手改。"
         },
         {
           "q": "多帳號什麼時候做？",
-          "options": [
-            "第一版只一個公眾號",
-            "第一版就支援多個"
-          ],
+          "options": ["第一版只一個公眾號", "第一版就支援多個"],
           "recommendation": "第一版一個；資料模型照多帳號設計，多個公眾號共用同一個轉送服務、各自一組 secret。"
         },
         {
           "q": "連接 Cloudflare 用哪種方式？",
-          "options": [
-            "使用者自建 API Token（Workers 編輯）",
-            "瀏覽器授權",
-            "兩者都做"
-          ],
+          "options": ["使用者自建 API Token（Workers 編輯）", "瀏覽器授權", "兩者都做"],
           "recommendation": "第一版只做 API Token：可撤銷、範圍小、不依賴 Cloudflare 對第三方開放授權（未確認）。"
         },
         {
           "q": "帳號裡已有同名 Worker、但不是本 App 部署的（例如 PopText 的或另一台 Mac 的），怎麼處理？",
-          "options": [
-            "改用新名稱部署",
-            "確認後覆蓋"
-          ],
+          "options": ["改用新名稱部署", "確認後覆蓋"],
           "recommendation": "預設改用新名稱，不覆蓋；使用者明確確認是自己的才覆蓋。使用者現有的 PopText Worker 不動。"
         },
         {
           "q": "Mac 直連微信是否完全不做？",
-          "options": [
-            "完全不做",
-            "保留為日後選項"
-          ],
+          "options": ["完全不做", "保留為日後選項"],
           "recommendation": "第一版完全不做，畫面上不出現；資料模型的連線欄位保留擴充空間。"
         },
         {
           "q": "要不要讓外部 Agent 透過 MCP 觸發傳送或部署？",
-          "options": [
-            "不開放",
-            "開放但每次要使用者在 App 確認"
-          ],
+          "options": ["不開放", "開放但每次要使用者在 App 確認"],
           "recommendation": "不開放；兩者都是對外動作，只由使用者在 App 內按。"
         },
         {
           "q": "圖片超過上限時自動壓縮，還是先問？",
-          "options": [
-            "自動壓縮，畫質太差才停下來問",
-            "每次都先問"
-          ],
+          "options": ["自動壓縮，畫質太差才停下來問", "每次都先問"],
           "recommendation": "自動壓縮，原檔不動；壓到上限內畫質過差才停下來給選項。"
         }
       ]
@@ -4607,9 +4333,7 @@
       "approvedBy": "user",
       "approvedAt": "2026-11-29",
       "approval": "使用者「照推薦核准」：AI 提取的封面只從正文挑圖裁好，正文無圖才提示 AI 生成並先估價；摘要／描述不跟隨原稿；超過上限算已填、平台切換用紅點提醒；只產生目前平台；後端先補摘要欄位與「從正文提取」任務，再補裁切框與 1:1 存放。",
-      "tasks": [
-        "QC-138"
-      ],
+      "tasks": ["QC-138"],
       "relatedTasks": [
         "QC-045／046／084（平台版本欄位跟隨作品或覆寫）",
         "QC-070／076（AI 封面生成）",
@@ -4784,12 +4508,7 @@
       ],
       "libraryCheck": {
         "commit": "c8e0f02",
-        "tags": [
-          "content-editing",
-          "ai-chat",
-          "data-display",
-          "feedback"
-        ],
+        "tags": ["content-editing", "ai-chat", "data-display", "feedback"],
         "keywords": [
           "標題",
           "摘要",
@@ -4819,42 +4538,27 @@
       "openQuestions": [
         {
           "q": "「AI 從正文提取」的封面要不要直接呼叫 AI 生成圖片？",
-          "options": [
-            "只從正文圖片挑一張並裁好，AI 生成另按",
-            "提取時一併生成"
-          ],
+          "options": ["只從正文圖片挑一張並裁好，AI 生成另按", "提取時一併生成"],
           "recommendation": "只挑正文圖片：快、免費、不會產生沒用過的圖；正文沒有圖片時才在封面卡提示「AI 生成…」並先估價。"
         },
         {
           "q": "摘要／描述要不要像標題一樣有「跟隨原稿」？",
-          "options": [
-            "不跟隨：沒填就是空，靠 AI 提取",
-            "跟隨正文開頭若干字"
-          ],
+          "options": ["不跟隨：沒填就是空，靠 AI 提取", "跟隨正文開頭若干字"],
           "recommendation": "不跟隨。正文開頭通常不是好摘要；公眾號留空時平台本身會擷取。"
         },
         {
           "q": "完成度要不要把「超過上限」算成未完成？",
-          "options": [
-            "算已填，只在欄位標紅",
-            "算未完成"
-          ],
+          "options": ["算已填，只在欄位標紅", "算未完成"],
           "recommendation": "算已填，避免使用者以為沒填；平台切換上的點改為紅點提醒超限。"
         },
         {
           "q": "AI 提取要不要同時產生其他平台、只在背景放著？",
-          "options": [
-            "只產生目前平台（已定案）",
-            "一次產生四平台"
-          ],
+          "options": ["只產生目前平台（已定案）", "一次產生四平台"],
           "recommendation": "維持只產生目前平台（使用者已同意）；跨平台用「套用到其他平台」。"
         },
         {
           "q": "後端缺口的處理順序？",
-          "options": [
-            "先做 summary 存放與提取任務，裁切框第二步",
-            "一次全做"
-          ],
+          "options": ["先做 summary 存放與提取任務，裁切框第二步", "一次全做"],
           "recommendation": "先補 summary 欄位與「從正文提取」任務（面板主功能），再補裁切框與 1:1 存放；兩者都要同步 MCP。"
         }
       ]
@@ -4871,9 +4575,7 @@
       "approvedBy": "user",
       "approvedAt": "2026-11-29",
       "approval": "使用者「照推薦核准」：移除作品頁標題左邊的 ‹ 返回；拿掉側欄頂部品牌列，服務狀態移到側欄底部、異常變色；重開 App 不保留前進／後退歷史（仍恢復上次分頁）；篩選、排序、搜尋字不記進歷史；第一版不做觸控板兩指滑動。",
-      "tasks": [
-        "QC-141"
-      ],
+      "tasks": ["QC-141"],
       "relatedTasks": [
         "QC-047（作品分頁、⌘W、⌘⇧[ ]）",
         "QC-057（設定分類）",
@@ -4918,10 +4620,7 @@
           "file": "HdrDark.dc.html",
           "title": "v19 · 頂欄融合：深色",
           "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-HdrDark",
-          "states": [
-            "深色下頂列跟主題換色",
-            "失去焦點時紅綠燈變灰（文字說明）"
-          ]
+          "states": ["深色下頂列跟主題換色", "失去焦點時紅綠燈變灰（文字說明）"]
         },
         {
           "file": "HdrLibrary.dc.html",
@@ -5010,10 +4709,7 @@
       ],
       "libraryCheck": {
         "commit": "c8e0f02",
-        "tags": [
-          "navigation",
-          "visual"
-        ],
+        "tags": ["navigation", "visual"],
         "keywords": [
           "標題列",
           "titlebar",
@@ -5044,42 +4740,27 @@
       "openQuestions": [
         {
           "q": "作品頁標題左邊的 ‹ 返回要移除嗎？",
-          "options": [
-            "移除，只留頂列 ‹ ›",
-            "保留，改成「作品庫」文字連結"
-          ],
+          "options": ["移除，只留頂列 ‹ ›", "保留，改成「作品庫」文字連結"],
           "recommendation": "移除。兩個箭頭語義不同容易混淆；回作品庫用 ⌘[ 或點側欄。"
         },
         {
           "q": "側欄頂部的「qiu-creator」品牌列要拿掉嗎？服務狀態點放哪？",
-          "options": [
-            "拿掉品牌列，服務狀態移到側欄底部",
-            "保留品牌列在按鈕群下方"
-          ],
+          "options": ["拿掉品牌列，服務狀態移到側欄底部", "保留品牌列在按鈕群下方"],
           "recommendation": "拿掉品牌列；服務狀態放側欄底部、設定上方，異常時變色。"
         },
         {
           "q": "重開 App 後要保留前進／後退歷史嗎？",
-          "options": [
-            "不保留，重開即清空",
-            "保留最近一次的歷史"
-          ],
+          "options": ["不保留，重開即清空", "保留最近一次的歷史"],
           "recommendation": "不保留，跟瀏覽器新視窗一樣；重開時已會恢復上次打開的分頁。"
         },
         {
           "q": "篩選、排序、搜尋字要不要記進歷史？",
-          "options": [
-            "第一版不記",
-            "記錄"
-          ],
+          "options": ["第一版不記", "記錄"],
           "recommendation": "第一版不記，避免歷史被細碎操作塞滿；使用後若覺得需要再加。"
         },
         {
           "q": "觸控板兩指左右滑要做嗎？",
-          "options": [
-            "第一版不做",
-            "做，但在可水平捲動與預覽區停用"
-          ],
+          "options": ["第一版不做", "做，但在可水平捲動與預覽區停用"],
           "recommendation": "第一版不做；衝突區域多，先用 ⌘[ ⌘] 與滑鼠側鍵。"
         }
       ]
@@ -5096,10 +4777,7 @@
       "approvedBy": "user",
       "approvedAt": "2026-11-29",
       "approval": "使用者「照推薦核准」：「符合」與「語意相近」分兩組、符合在上；第一次搜尋時在語意組位置邀請下載模型（可關閉，設定也可下載）；第一版不做欄位語法；用電池時建索引降速不停；搜尋不含回收站，無結果時提供「在回收站找」。另：QC-145 的「複製圖片」一併加進搜尋結果與資訊欄。",
-      "tasks": [
-        "QC-142",
-        "QC-143"
-      ],
+      "tasks": ["QC-142", "QC-143"],
       "relatedTasks": [
         "QC-139（AI 生成圖的來源資訊）",
         "QC-122（類型篩選留在頁首）",
@@ -5265,21 +4943,8 @@
       ],
       "libraryCheck": {
         "commit": "c8e0f02",
-        "tags": [
-          "search",
-          "data-display",
-          "feedback"
-        ],
-        "keywords": [
-          "搜尋",
-          "search",
-          "相似",
-          "語意",
-          "篩選",
-          "標籤",
-          "索引",
-          "下載"
-        ],
+        "tags": ["search", "data-display", "feedback"],
+        "keywords": ["搜尋", "search", "相似", "語意", "篩選", "標籤", "索引", "下載"],
         "note": "關鍵詞與標籤交集 79 張；總監指定的 4 張都已評估並列入 references，另採用 3 張。"
       },
       "verified": [
@@ -5297,43 +4962,27 @@
       "openQuestions": [
         {
           "q": "「符合」與「語意相近」兩組的主次？",
-          "options": [
-            "符合在上為主，語意一排在下",
-            "混成一個列表依分數排序"
-          ],
+          "options": ["符合在上為主，語意一排在下", "混成一個列表依分數排序"],
           "recommendation": "分兩組、符合在上：文字命中可解釋，語意結果較模糊；分組讓使用者知道為什麼出現。"
         },
         {
           "q": "語意模型何時邀請下載？",
-          "options": [
-            "第一次搜尋時在語意組位置邀請",
-            "首次打開素材庫就問",
-            "只在設定裡"
-          ],
+          "options": ["第一次搜尋時在語意組位置邀請", "首次打開素材庫就問", "只在設定裡"],
           "recommendation": "第一次搜尋時在語意組的位置邀請，可關閉；設定裡也可下載。"
         },
         {
           "q": "要不要支援欄位語法（tag:、prompt:）？",
-          "options": [
-            "第一版不做",
-            "做，並在搜尋框提示"
-          ],
+          "options": ["第一版不做", "做，並在搜尋框提示"],
           "recommendation": "第一版不做；命中原因已說明是哪個欄位，用篩選膠囊縮小範圍即可。"
         },
         {
           "q": "用電池時建索引的速度？",
-          "options": [
-            "降速",
-            "完全暫停，接電源才繼續"
-          ],
+          "options": ["降速", "完全暫停，接電源才繼續"],
           "recommendation": "降速（OCR 與向量一次只處理少量），讓新匯入的素材也能逐步找到。"
         },
         {
           "q": "搜尋時要不要也搜回收站？",
-          "options": [
-            "不搜，沒結果時提供「在回收站找」",
-            "一起搜並標示"
-          ],
+          "options": ["不搜，沒結果時提供「在回收站找」", "一起搜並標示"],
           "recommendation": "不搜；沒有結果時提供「在回收站找」。"
         }
       ]
@@ -5350,9 +4999,7 @@
       "approvedBy": "使用者",
       "approvedAt": "2026-11-30",
       "approval": "使用者 2026-11-30：「核准 B」— 採用 B 編輯稿紙；A 不實作。",
-      "tasks": [
-        "QC-156"
-      ],
+      "tasks": ["QC-156"],
       "relatedTasks": [
         "QC-138（現行版本，依 PT-20261129-003 實作）",
         "QC-139（AI 生成圖自動進素材庫）",
@@ -5388,9 +5035,7 @@
           "file": "PubV2App.dc.html",
           "title": "v21 · B 編輯稿紙：在 App 裡（淺色）",
           "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-PubV2App",
-          "states": [
-            "完整 App 外框，右側邊欄 420 寬"
-          ]
+          "states": ["完整 App 外框，右側邊欄 420 寬"]
         },
         {
           "file": "PubV2Fields.dc.html",
@@ -5454,11 +5099,7 @@
           "file": "PubV2AStates.dc.html",
           "title": "v21 · A 卡片精修：狀態與深色（對照用）",
           "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-PubV2AStates",
-          "states": [
-            "A 提取中",
-            "A 視頻號短標題超出",
-            "A 深色"
-          ]
+          "states": ["A 提取中", "A 視頻號短標題超出", "A 深色"]
         }
       ],
       "decisions": [
@@ -5536,13 +5177,7 @@
       ],
       "libraryCheck": {
         "commit": "5fcdcda",
-        "tags": [
-          "content-editing",
-          "ai-chat",
-          "data-display",
-          "feedback",
-          "visual"
-        ],
+        "tags": ["content-editing", "ai-chat", "data-display", "feedback", "visual"],
         "keywords": [
           "表單",
           "form",
@@ -5576,34 +5211,22 @@
       "openQuestions": [
         {
           "q": "選哪個方向？",
-          "options": [
-            "B 編輯稿紙（推薦）",
-            "A 卡片精修"
-          ],
+          "options": ["B 編輯稿紙（推薦）", "A 卡片精修"],
           "recommendation": "B：框線最少、用一欄圖示取代重複文字，最符合「優雅、不要全是文字」；實作量與 A 相近（同樣四個欄位元件，只換外框與狀態位置）。"
         },
         {
           "q": "欄位標題 17px／600 與欄位圖示欄規則要不要寫進 DESIGN.md？",
-          "options": [
-            "核准後寫進 DESIGN.md",
-            "只用在這個面板"
-          ],
+          "options": ["核准後寫進 DESIGN.md", "只用在這個面板"],
           "recommendation": "核准後寫進 DESIGN.md 的「通用規則」，之後其他側欄表單也照用。"
         },
         {
           "q": "欄位動作圖示平常就顯示，還是滑過才顯示？",
-          "options": [
-            "平常顯示（淡色）",
-            "滑過或聚焦才顯示"
-          ],
+          "options": ["平常顯示（淡色）", "滑過或聚焦才顯示"],
           "recommendation": "平常顯示淡色：可發現性比較好，三個 26px 圖示不會太吵；若使用者仍覺得多，再改滑過顯示。"
         },
         {
           "q": "「刷到時」小預覽要保留嗎？",
-          "options": [
-            "保留在底部",
-            "拿掉，只留分頁"
-          ],
+          "options": ["保留在底部", "拿掉，只留分頁"],
           "recommendation": "保留：只看標題與封面搭配，成本低；「完整模擬 ›」直達分頁。"
         }
       ],
@@ -5621,9 +5244,7 @@
       "approvedBy": null,
       "approvedAt": null,
       "approval": null,
-      "tasks": [
-        "QC-161"
-      ],
+      "tasks": ["QC-161"],
       "relatedTasks": [
         "PT-20261116-001（將被取代的視覺基線）",
         "PT-20261130-001（已核准的編輯稿紙，B 方向直接沿用）",
@@ -5921,26 +5542,17 @@
         },
         {
           "q": "導航改成兩層（圖示導覽列＋情境欄）可以接受嗎？",
-          "options": [
-            "可以",
-            "維持單一側欄"
-          ],
+          "options": ["可以", "維持單一側欄"],
           "recommendation": "可以；情境欄可收起，收起後就是一條 56px 圖示列，比現在的側欄更省空間。"
         },
         {
           "q": "格式工具列改成選取時浮出，固定工具列要保留嗎？",
-          "options": [
-            "只留浮出（推薦）",
-            "兩者都留，固定列可在設定開啟"
-          ],
+          "options": ["只留浮出（推薦）", "兩者都留，固定列可在設定開啟"],
           "recommendation": "只留浮出，空間給正文；插入類動作留在頂列圖示與 / 指令。"
         },
         {
           "q": "「作品色」要做嗎？",
-          "options": [
-            "做",
-            "不做，維持單一強調色"
-          ],
+          "options": ["做", "不做，維持單一強調色"],
           "recommendation": "做，但只點在作品頁頂列色點、選取與進度，不改大面積底色。"
         }
       ],
@@ -5958,12 +5570,8 @@
       "approvedBy": "使用者",
       "approvedAt": "2026-11-30",
       "approval": "使用者 2026-11-30：「核准」— QC-161 M1 全頁面原型（畫布第 57 版）。",
-      "supersedes": [
-        "PT-20261116-001（暖白克制視覺基線）"
-      ],
-      "tasks": [
-        "QC-161"
-      ],
+      "supersedes": ["PT-20261116-001（暖白克制視覺基線）"],
+      "tasks": ["QC-161"],
       "relatedTasks": [
         "PT-20261130-002（已被取代；借用「圖示先行」「收合順序」的做法）",
         "PT-20261130-001（編輯稿紙；本次適配欄位組改為方案 10 節的輕量欄位組）",
@@ -6310,27 +5918,17 @@
       "openQuestions": [
         {
           "q": "Token 的四個對比度調整（text-muted、success、warning、border-control）可以接受嗎？",
-          "options": [
-            "接受調整後的值",
-            "維持方案原值"
-          ],
+          "options": ["接受調整後的值", "維持方案原值"],
           "recommendation": "接受；原值在選取底色上達不到 4.5:1，輸入框邊界達不到 3:1。"
         },
         {
           "q": "每件作品要記住上次的模式嗎？",
-          "options": [
-            "記住",
-            "每次打開都是創作"
-          ],
+          "options": ["記住", "每次打開都是創作"],
           "recommendation": "記住（方案 5.2 留給實際需求決定）；切換作品時恢復。"
         },
         {
           "q": "模式切換的快捷鍵？",
-          "options": [
-            "⌘1／⌘2／⌘3",
-            "⌥⌘1／2／3",
-            "不設"
-          ],
+          "options": ["⌘1／⌘2／⌘3", "⌥⌘1／2／3", "不設"],
           "recommendation": "⌥⌘1–3，避開分頁切換常用的 ⌘1–9；衝突檢查後定案。"
         },
         {
@@ -6343,26 +5941,17 @@
         },
         {
           "q": "⌘K 的衝突：方案要全域搜尋 ⌘K，現在選取工具列的 Prompt 快選也是 ⌘K。",
-          "options": [
-            "全域搜尋用 ⌘K，Prompt 快選改 ⇧⌘K",
-            "維持 Prompt ⌘K，全域搜尋改 ⌘P"
-          ],
+          "options": ["全域搜尋用 ⌘K，Prompt 快選改 ⇧⌘K", "維持 Prompt ⌘K，全域搜尋改 ⌘P"],
           "recommendation": "全域搜尋 ⌘K（方案與多數 Mac 工具一致），Prompt 快選改 ⇧⌘K；⌘N 擴大到全域都能新建。"
         },
         {
           "q": "標籤、封面要不要加「改回跟隨原稿」的入口？（現在一改就自訂、改不回）",
-          "options": [
-            "加在欄位的跟隨下拉",
-            "不加，維持現狀"
-          ],
+          "options": ["加在欄位的跟隨下拉", "不加，維持現狀"],
           "recommendation": "加：和標題用同一個「跟隨原稿／自訂」下拉；屬於小幅增強，M4 實作。"
         },
         {
           "q": "「更多工具」放什麼？",
-          "options": [
-            "Prompt 與匯入任務的直達入口",
-            "拿掉，只從 AI 工作台、素材庫進入"
-          ],
+          "options": ["Prompt 與匯入任務的直達入口", "拿掉，只從 AI 工作台、素材庫進入"],
           "recommendation": "M0 盤點沒有其他工具，建議拿掉「更多工具」，Prompt 與匯入任務只從 AI 工作台、素材庫進入；若使用者常用 Prompt，允許固定到側欄（方案 6.1）。"
         }
       ],
@@ -6383,9 +5972,7 @@
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
       "userRequest": "使用者 2026-12-03：模式切換在麵包屑行右側，三個階段工具數不同，切換後位置跑掉；改為視窗頂部分頁列正中間常駐小標籤，只顯示目前階段，hover 順滑展開成三段，移開縮回；固定在視窗中央，不影響分頁列。 追加（2026-12-03）：麵包屑行工具列與右側面板頂部是同一組五個入口，重複了；使用者核准「好，就照這個建議做」：只留面板頂部的分頁，工具列換成一顆面板開關（回到上次分頁），每個分頁配快捷鍵。",
-      "tasks": [
-        "QC-191"
-      ],
+      "tasks": ["QC-191"],
       "relatedTasks": [
         "QC-161（v2 外框、ModeSwitch）",
         "QC-180（側欄與頂列合一）",
@@ -6457,9 +6044,7 @@
       "requestedBy": "使用者 via 開發總監",
       "userRequest": "使用者 2026-12-04（正式版 b3e0cfc5）：「創作、發佈、適配」放在頂部真不是很合適，會影響很多東西。改放到正文的左下角，做成半透明扇形，滑鼠移上去時用動效展開、移開時收起；要優雅美觀、眼前一亮，UI 和 UX 都要極致亮眼又舒適。頂部的作品分頁不能一直顯示，只有編輯的時候才顯示。",
       "supersedes": "PT-20261203-001 的頂列正中小標籤（側邊欄入口整併與快捷鍵保留）",
-      "tasks": [
-        "QC-197"
-      ],
+      "tasks": ["QC-197"],
       "relatedTasks": [
         "QC-191（頂列小標籤、快捷鍵）",
         "QC-194（圖示列豎線不穿過頂列）",
@@ -6542,9 +6127,7 @@
       "session": "qc-prototype",
       "requestedBy": "開發總監（docs/design/prototype/qc207/brief.md）",
       "userRequest": "依 brief：右欄改為跟著作品走的 AI 助手「頁間」，跨創作、適配、發布共用一段對話；問就回評論，說改、/ 指令、快捷動作才直接寫入正文並可復原；畫出 v2 AI 檢查器每項能力的新位置；正文改寫動效 A（靜態範圍＋完成差異）與 B（草擬筆尖＋局部擦寫＋逐字揭示）並列可切換；名稱頁間對照同席。",
-      "tasks": [
-        "QC-207"
-      ],
+      "tasks": ["QC-207"],
       "relatedTasks": [
         "QC-161（v2 AI 檢查器 AiRewriteV2）",
         "QC-151（全文 prompt 結果另列）",
@@ -6724,9 +6307,7 @@
       "session": "qc-prototype",
       "requestedBy": "開發總監（QC-212 派工）",
       "userRequest": "原型改成 repo 內的本地 HTML（docs/design/prototype/html/，file:// 可開、不連網、合成資料、可做宣傳素材），以正式 v2 現況為準逐項對齊；第一段先把頁間搬進來，保留第二輪定案的 B 動效、三個階段、所有示範與狀況切換。",
-      "tasks": [
-        "QC-212"
-      ],
+      "tasks": ["QC-212"],
       "relatedTasks": [
         "QC-207（PT-20261205-001 頁間，已核准）",
         "QC-203（狀態列不放平台摘要）",
@@ -6873,9 +6454,7 @@
       "session": "qc-prototype",
       "requestedBy": "開發總監（QC-212 第二段派工）",
       "userRequest": "第二段照派工做：作品庫、編輯三階段、素材庫、AI 工作台與 Prompt 庫、設定、⌘K、空狀態，附左原型、右 App 的並排圖和差異清單；側邊欄照 QC-214 的目標不蓋住適配與發布的欄位，發布狀態列三個階段都不放平台標記。",
-      "tasks": [
-        "QC-212"
-      ],
+      "tasks": ["QC-212"],
       "relatedTasks": [
         "QC-214（適配／發布側邊欄改成工作區縮窄；狀態列拿掉平台標記）",
         "PT-20261205-002（第一段，頁間）"
@@ -7051,9 +6630,7 @@
         ],
         "gap": "沒有掃碼登記或路線切換的卡片，這兩處是自訂。"
       },
-      "verified": [
-        "點擊流程 18 條與 iPhone 320 種狀態組合（file://）：0 個錯誤、0 個網路請求"
-      ],
+      "verified": ["點擊流程 18 條與 iPhone 320 種狀態組合（file://）：0 個錯誤、0 個網路請求"],
       "notVerified": [
         "NOT_VERIFIED 實機玻璃效果、VoiceOver、動態字級、Safari",
         "NOT_VERIFIED iPad 版面",
@@ -7089,9 +6666,7 @@
       "session": "qc-prototype",
       "requestedBy": "user via 開發總監",
       "userRequest": "创作、适配、发布的AI功能似乎都不齐全……比如描述框旁边要加入AI填充的按钮，AI填充还要准守平台规则，比如字数限制。",
-      "tasks": [
-        "QC-268"
-      ],
+      "tasks": ["QC-268"],
       "pages": [
         "docs/design/prototype/html/ai/index.html",
         "docs/design/prototype/html/ai/mac.html",
@@ -7134,9 +6709,7 @@
       "model": "claude-opus-5-5",
       "session": "qc-prototype",
       "requestedBy": "開發總監",
-      "tasks": [
-        "QC-277"
-      ],
+      "tasks": ["QC-277"],
       "pages": [
         "docs/design/prototype/html/memory/index.html",
         "docs/design/prototype/html/memory/mac.html",
@@ -7177,17 +6750,13 @@
       "model": "claude-opus-5-5",
       "session": "qc-prototype",
       "requestedBy": "開發總監",
-      "tasks": [
-        "QC-286"
-      ],
+      "tasks": ["QC-286"],
       "pages": [
         "docs/design/prototype/html/bot/index.html",
         "docs/design/prototype/html/bot/phone.html",
         "docs/design/prototype/html/bot/mac.html"
       ],
-      "generated": [
-        "docs/design/prototype/html/bot/shots/*（tools/bot-shots.mjs）"
-      ],
+      "generated": ["docs/design/prototype/html/bot/shots/*（tools/bot-shots.mjs）"],
       "scope": "只動原型與工具，不改產品程式。全部是合成資料。",
       "openQuestions": [
         "等待動畫用「Bot 自己」還是「一道光」；推薦「Bot 自己」",
