@@ -515,6 +515,129 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
         : '都改好了。周五你要写周报，还有采访修表师傅。',
     ),
   ),
+  // Below, the parts there are tools for; the questions also want tags, a status or a picture.
+  M30: {
+    turns: [
+      [
+        find({ text: '修伞' }),
+        after((r) => [
+          [
+            'platform_fill',
+            {
+              work_id: first(last(r)),
+              platforms: ['douyin'],
+              fields: ['summary'],
+              author_words: '抖音描述也补上',
+            },
+          ],
+          [
+            'reminder_create',
+            {
+              title: '回评论',
+              repeat: 'once',
+              time: '2026-12-16T20:00:00+08:00',
+              author_words: '晚上八点提醒我回评论',
+            },
+          ],
+        ]),
+        say(() => '抖音描述补好了，提醒确认一下就好。状态我现在还不能改。'),
+      ],
+    ],
+    fill: { douyin: { summary: '开春以后，她就不修伞了。' } },
+  },
+  M32: one(
+    ...edited('老周面馆续集：涨价之后', '第二段不要了', (text) => ({
+      title: '十四块一碗',
+      markdown: paragraphs(text)[0],
+      author_words: '涨价那篇：标题改成「十四块一碗」，第二段不要了',
+    })),
+  ),
+  M34: one(
+    find(published('last_week')),
+    after((r) => [
+      [
+        'article_create',
+        {
+          title: '包子铺的四点钟：复盘',
+          markdown:
+            '这条视频拍的是包子铺的早上：四点和面，五点上笼，六点十分第一笼卖完。\n\n时间线清楚，三个时刻就把一个早上讲完了，这一点下次可以照做。\n\n【待补充：你自己觉得哪里拍得不够，观众说了什么】',
+          author_words: '再给那条视频写篇复盘存草稿',
+        },
+      ],
+      ['work_read', { work_id: called(last(r), '包子铺的四点钟') }],
+    ]),
+    say(
+      (r) => `上周发的是${names(r[0] ?? {})}。复盘写好了，标签我现在还不能加。`,
+      [card(1, { kind: 'works' })],
+    ),
+  ),
+  M35: one(
+    find({ text: '番茄失败记' }),
+    after((r) => [['work_read', { work_id: first(last(r)) }]]),
+    after((r) => [
+      [
+        'article_edit',
+        {
+          work_id: last(r).id,
+          title: `${r[0]?.items?.[0]?.title ?? ''}（附图）`,
+          author_words: '标题后面加上「（附图）」',
+        },
+      ],
+    ]),
+    say(() => '标题改好了。图片和标签我现在还不能动。'),
+  ),
+  M37: {
+    turns: [
+      [
+        find({ text: '煎饼', type: 'video' }),
+        after((r) => [
+          [
+            'platform_fill',
+            {
+              work_id: first(last(r)),
+              platforms: ['douyin', 'wechat_channels'],
+              fields: ['summary'],
+              author_words: '抖音和视频号描述都写上',
+            },
+          ],
+          [
+            'platform_fill',
+            {
+              work_id: first(last(r)),
+              platforms: ['wechat_channels'],
+              fields: ['title'],
+              author_words: '视频号标题单独弄个短的',
+            },
+          ],
+        ]),
+        say(() => '描述和视频号标题都写好了。状态我现在还不能改。'),
+      ],
+    ],
+    fill: {
+      douyin: { summary: '煎饼加几个蛋才够？' },
+      wechat_channels: { title: '加几个蛋', summary: '一张煎饼，加几个蛋。' },
+    },
+  },
+  M38: one(
+    ...made(['早市摆摊第一天'], '早市摆摊第一天复制一份', ([markdown = '']) => [
+      { title: '摆摊第一百天', markdown, project: '老街小店' },
+    ]).slice(0, -1),
+    say((r) =>
+      last(r).error === undefined
+        ? '复制好了，放进老街小店。永久删除我不能做，原来那篇还在，需要你自己操作。'
+        : '没有写成。',
+    ),
+  ),
+  W28: one(
+    ...made(['防水'], '防水那篇拆成两集', () => [
+      { title: '防水（一）怎么刷', markdown: '第一遍横着刷，第二遍竖着刷。', project: '装修日记' },
+      {
+        title: '防水（二）闭水',
+        markdown: '闭水四十八小时，楼下没有水印才算过。',
+        project: '装修日记',
+      },
+    ]),
+  ),
   W01: one(
     ...edited('阳台种菜日记', '第三段写得轻松一点', () => ({
       edits: [
