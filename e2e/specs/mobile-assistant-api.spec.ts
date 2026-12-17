@@ -213,6 +213,8 @@ test('AI 依過期版本改寫時保留衝突內容，不覆寫 Mac 新稿', asy
   const candidate = '清晨的河岸。';
   upstream.script(
     'anthropic',
+    // The words alone do not settle it: the model is asked first.
+    ok('anthropic', '{"change_now":"yes"}'),
     streamed('anthropic', { chunks: ['好。'], tool: { text: candidate } }),
   );
   const sent = await client.conversation.send(work.id, {
