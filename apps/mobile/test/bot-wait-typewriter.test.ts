@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { nextWaitChangeMs, waitLine, WAIT_LONG_MS, WAIT_STILL_MS } from '../src/lib/botWait.ts';
+import {
+  nextWordCount,
+  revealed,
+  typewriterDelayMs,
+  typewriterWords,
+} from '../src/lib/typewriter.ts';
+
+void test('the first eight seconds say nothing, then one line at 8 s and another at 20 s', () => {
+  const at = (elapsedMs: number) => waitLine({ elapsedMs, reducedMotion: false });
+  assert.equal(at(0), null);
+  assert.equal(at(WAIT_STILL_MS - 1), null);
+  assert.equal(at(WAIT_STILL_MS), 'still');
+  assert.equal(at(WAIT_LONG_MS - 1), 'still');
+  assert.equal(at(WAIT_LONG_MS), 'long');
+});
+
+void test('with Reduce Motion the face holds still and says it is thinking', () => {
+  assert.equal(waitLine({ elapsedMs: 0, reducedMotion: true }), 'thinking');
+  assert.equal(waitLine({ elapsedMs: 9000, reducedMotion: true }), 'still');
+});
+
+void test('several things at once keep to the one line for being busy', () => {
+  assert.equal(waitLine({ elapsedMs: 9000, reducedMotion: false, many: true }), 'many');
+  assert.equal(waitLine({ elapsedMs: 21000, reducedMotion: false, many: true }), 'many');
+  assert.equal(waitLine({ elapsedMs: 1000, reducedMotion: false, many: true }), null);
+});
+
+void test('the line changes at 8 s and 20 s and then stays', () => {
+  assert.equal(nextWaitChangeMs(0), WAIT_STILL_MS);
+  assert.equal(nextWaitChangeMs(3000), WAIT_STILL_MS - 3000);
+  assert.equal(nextWaitChangeMs(WAIT_STILL_MS), WAIT_LONG_MS - WAIT_STILL_MS);
+  assert.equal(nextWaitChangeMs(WAIT_LONG_MS), null);
+});
+
+void test('words keep figures and Latin words whole and split Chinese by character', () => {
+  assert.deepEqual(typewriterWords('有 12 篇 Notion 的稿'), [
+    '有',
+    ' ',
+    '12',
+    ' ',
+    '篇',
+    ' ',
+    'Notion',
+    ' ',
+    '的',
+    '稿',
+  ]);
+  assert.equal(typewriterWords('').length, 0);
+  assert.equal(typewriterWords('ab, cd').join(''), 'ab, cd');
+});
+
+void test('what has appeared is always a prefix of what will', () => {
+  const text = '先講結論。再說細節';
+  const words = typewriterWords(text);
+  for (let n = 0; n <= words.length; n += 1) {
+    assert.ok(text.startsWith(revealed(words, n)));
+  }
+  assert.equal(revealed(words, 0), '');
+  assert.equal(revealed(words, 999), text);
+});
+
+void test('a full stop takes a breath', () => {
+  assert.equal(typewriterDelayMs('字'), 46);
+  assert.equal(typewriterDelayMs('。'), 46 * 4);
+  assert.equal(typewriterDelayMs('\n'), 46 * 4);
+});
+
+void test('a word is added one at a time, never taken back, and Reduce Motion shows all', () => {
+  assert.equal(nextWordCount({ shown: 3, total: 10, reducedMotion: false }), 4);
+  assert.equal(nextWordCount({ shown: 10, total: 10, reducedMotion: false }), 10);
+  assert.equal(nextWordCount({ shown: 3, total: 10, reducedMotion: true }), 10);
+});

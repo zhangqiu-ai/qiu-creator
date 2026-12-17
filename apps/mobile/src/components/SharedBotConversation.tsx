@@ -30,7 +30,12 @@ import {
 } from '../lib/sharedBot';
 import { useReducedMotion } from '../lib/useReducedMotion';
 import { useTheme } from '../theme/theme';
+import { br } from '../i18n/botReply';
+import { previousVisibleIndex, turnHasContent } from '../lib/botThread';
+import { BotReplyLine } from './BotReplyLine';
 import { BotToolCards } from './BotToolCards';
+import { BotWaitBubble } from './BotWaitBubble';
+import { TypewriterText } from './TypewriterText';
 import { Sources } from './ChatMemoryControls';
 import { CHAT_METRICS, chatPalette } from '../theme/chatPalette';
 import type { CleanupPart } from '../lib/botCleanupStore';
@@ -295,6 +300,7 @@ function TaskReply({
   } = useTheme();
   const pending = activeTask(task);
   const failed = task.status === 'failed';
+  const stopped = task.status === 'cancelled';
   const workId = task.work_id;
   const title = task.work_title || t('mobile.untitledWork');
   const status = t(`bot.${task.status}`);
@@ -314,6 +320,13 @@ function TaskReply({
   const aiBubbleBg = chat.assistantBubble;
   const timeSeparatorColor = chat.timestamp;
   const replyDeleted = Boolean(task.reply_deleted_at);
+  const waitSince = Number.isNaN(Date.parse(task.created_at)) ? null : Date.parse(task.created_at);
+  // Nothing to read yet: the Bot's own face waits where the answer will appear.
+  const waiting =
+    pending && !confirming && task.reply === '' && ['running', 'queued'].includes(task.status);
+  // Only a reply that was waited for appears word by word; history is simply there.
+  const sawWaiting = useRef(false);
+  if (waiting) sawWaiting.current = true;
   const hasAiBubble =
     showStatus ||
     failedSteps.length > 0 ||
@@ -532,7 +545,10 @@ function TaskReply({
       {/* A deleted reply takes its whole side of the turn with it (cards, sources, work link). */}
       {!replyDeleted && (
         <View style={styles.aiGroup}>
-          {hasAiBubble && (
+          {hasAiBubble && waiting && (
+            <BotWaitBubble {...(waitSince === null ? {} : { since: waitSince })} />
+          )}
+          {hasAiBubble && !waiting && (
             <CleanupBubble
               api={cleanup}
               taskId={task.id}
@@ -566,66 +582,47 @@ function TaskReply({
                     hiddenWhileMenu('reply'),
                   ]}
                 >
-                  {showStatus && (
+                  {showStatus && !failed && !stopped && (
                     <View style={styles.progress}>
                       {task.status === 'running' || task.status === 'queued' ? (
                         <ActivityIndicator color={colors.ink2} size="small" />
                       ) : (
-                        <SymbolIcon
-                          name={statusIcon[task.status]}
-                          color={failed ? colors.bad : colors.ink2}
-                          size={16}
-                        />
+                        <SymbolIcon name={statusIcon[task.status]} color={colors.ink2} size={16} />
                       )}
-                      <Text
-                        accessibilityLiveRegion="polite"
-                        style={[styles.status, failed ? danger : muted]}
-                      >
+                      <Text accessibilityLiveRegion="polite" style={[styles.status, muted]}>
                         {current ? current.label + ' · ' + status : status}
                       </Text>
-                      {pending && (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={t('ai.stop') + ' · ' + task.text}
-                          accessibilityState={{ disabled: !online || state.cancelling !== null }}
-                          disabled={!online || state.cancelling !== null}
-                          onPress={() => void bot.cancel(task)}
-                          style={({ pressed }) => [
-                            styles.stopPill,
-                            {
-                              backgroundColor: colors.badSoft,
-                              opacity:
-                                !online || state.cancelling !== null ? 0.45 : pressed ? 0.72 : 1,
-                            },
-                          ]}
-                        >
-                          <Text style={[styles.stopPillText, { color: colors.bad }]}>
-                            {t('ai.stop')}
-                          </Text>
-                        </Pressable>
-                      )}
                     </View>
                   )}
-                  {failedSteps.map((step, index) => (
-                    <Text
-                      key={step.label + String(index)}
-                      accessibilityRole="alert"
-                      style={[styles.warning, danger]}
-                    >
-                      {step.label +
-                        ' · ' +
-                        t('bot.failed') +
-                        (step.detail ? ' · ' + step.detail : '')}
-                    </Text>
-                  ))}
+                  {(failed || stopped) && (
+                    <BotReplyLine
+                      kind={failed ? 'failed' : 'stopped'}
+                      actionDisabled={failed ? !canRetry : !online || state.sending}
+                      actionA11y={
+                        (failed ? t('bot.retryTitle') : br('askAgain')) + ' · ' + task.text
+                      }
+                      onAction={() => {
+                        if (failed) onRetry(task);
+                        else onPrompt(task.text);
+                      }}
+                      details={failedSteps.map(
+                        (step) =>
+                          step.label +
+                          ' · ' +
+                          t('bot.failed') +
+                          (step.detail ? ' · ' + step.detail : ''),
+                      )}
+                    />
+                  )}
                   {task.reply !== '' && (
                     <View
                       style={showStatus || failedSteps.length > 0 ? styles.replyGap : undefined}
                     >
-                      <ChatMarkdownText
+                      <TypewriterText
                         text={task.reply}
                         color={chat.assistantText}
                         size={CHAT_METRICS.bodySize}
+                        settled={!sawWaiting.current}
                       />
                     </View>
                   )}
@@ -651,31 +648,6 @@ function TaskReply({
             />
           )}
           <Sources uses={task.memory_used} />
-
-          {failed && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('bot.retryTitle') + ' · ' + task.text}
-              accessibilityState={{ disabled: !canRetry }}
-              disabled={!canRetry}
-              onPress={() => {
-                onRetry(task);
-              }}
-              style={({ pressed }) => [
-                styles.retryPill,
-                {
-                  backgroundColor: aiBubbleBg,
-                  borderColor: colors.border,
-                  opacity: !canRetry ? 0.48 : pressed ? 0.72 : 1,
-                },
-              ]}
-            >
-              <SymbolIcon name="arrow.clockwise" size={14} color={colors.ink} />
-              <Text style={[styles.retryPillText, { color: colors.ink }]}>
-                {t('bot.retryTitle')}
-              </Text>
-            </Pressable>
-          )}
 
           {workId && !task.results?.some((work) => work.id === workId) && (
             <Pressable
@@ -1018,13 +990,13 @@ export function SharedBotConversation({
           )
         }
         renderItem={({ item, index }) => {
-          const previousTask = index > 0 ? state.tasks[index - 1] : undefined;
-          const timeSeparator = shouldShowTimeSeparator(
-            item.created_at,
-            previousTask ? previousTask.created_at : null,
-          )
-            ? formatTimeSeparatorLabel(item.created_at)
-            : null;
+          const previousIndex = previousVisibleIndex(state.tasks, index);
+          const previousTask = previousIndex >= 0 ? state.tasks[previousIndex] : undefined;
+          const timeSeparator =
+            turnHasContent(item) &&
+            shouldShowTimeSeparator(item.created_at, previousTask ? previousTask.created_at : null)
+              ? formatTimeSeparatorLabel(item.created_at)
+              : null;
           return (
             <TaskReply
               task={item}
