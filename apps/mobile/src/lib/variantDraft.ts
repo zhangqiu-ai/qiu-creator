@@ -81,3 +81,12 @@ export function variantPatchOf(
   }
   return out;
 }
+
+/**
+ * The fields whose shown text is not what the author last typed there: it was replaced from
+ * outside (an AI write, a refresh, another platform), so only those inputs are rebuilt. A field
+ * the author is typing in always equals its typed text and is never in the list.
+ */
+export function replacedFields(typed: VariantText, shown: VariantText): (keyof VariantText)[] {
+  return FIELDS.filter((field) => typed[field] !== shown[field]);
+}

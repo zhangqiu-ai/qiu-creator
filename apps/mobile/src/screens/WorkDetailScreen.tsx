@@ -2163,7 +2163,7 @@ export function WorkDetailScreen({
                 >
                   <TextInput
                     value={variantTitle}
-                    key={inputEpoch}
+                    key={inputEpoch.title}
                     onChangeText={typeVariantTitle}
                     placeholder={t('mobile.adaptTitlePlaceholder')}
                     placeholderTextColor={colors.ink3}
@@ -2210,7 +2210,7 @@ export function WorkDetailScreen({
                   >
                     <TextInput
                       value={variantSummary}
-                      key={inputEpoch}
+                      key={inputEpoch.summary}
                       onChangeText={typeVariantSummary}
                       placeholder={t('mobile.adaptSummaryPlaceholder')}
                       placeholderTextColor={colors.ink3}
@@ -2245,7 +2245,7 @@ export function WorkDetailScreen({
                   ) : (
                     <TextInput
                       value={variantTagsText}
-                      key={inputEpoch}
+                      key={inputEpoch.tags}
                       onChangeText={typeVariantTagsText}
                       onBlur={() => {
                         setTagsEditing(false);

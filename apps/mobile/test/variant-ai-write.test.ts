@@ -91,3 +91,22 @@ void test('unsaved typing on any platform counts, a saved or untouched one does 
   assert.ok(typed !== undefined);
   assert.equal(anyDirty([settleSaved(typed, typed.draft, text('改了', 's', 'a'))]), false);
 });
+
+void test('replacedFields: typing never rebuilds, only an outside replacement does', async () => {
+  const { replacedFields } = await import('../src/lib/variantDraft.ts');
+  const typed = { title: 'a', summary: 'b', tags: 'c' };
+  assert.deepEqual(replacedFields(typed, { title: 'a', summary: 'b', tags: 'c' }), []);
+  // the author types in the title: the typed text is updated first, so nothing is replaced
+  assert.deepEqual(
+    replacedFields({ ...typed, title: 'ab' }, { title: 'ab', summary: 'b', tags: 'c' }),
+    [],
+  );
+  // the AI writes the tags while the author is in the title: only the tags are rebuilt
+  assert.deepEqual(replacedFields(typed, { title: 'a', summary: 'b', tags: 'x y' }), ['tags']);
+  // switching platform: only the fields that differ are rebuilt
+  assert.deepEqual(replacedFields(typed, { title: 'other', summary: 'b', tags: 'c' }), ['title']);
+  assert.deepEqual(replacedFields(typed, { title: 'p', summary: 'q', tags: 'c' }), [
+    'title',
+    'summary',
+  ]);
+});

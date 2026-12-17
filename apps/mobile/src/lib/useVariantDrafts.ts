@@ -11,6 +11,7 @@ import {
   variantPatchOf,
   withLive,
   type DraftState,
+  replacedFields,
   type VariantText,
 } from './variantDraft';
 
@@ -43,16 +44,20 @@ export function useVariantDrafts(input: {
   // write, a refresh, another platform), and the inputs are rebuilt so iOS re-measures them
   // (a non-scrolling multiline input keeps its old height otherwise). Typing never rebuilds.
   const typed = useRef<VariantText>({ title: '', summary: '', tags: '' });
-  const [inputEpoch, setInputEpoch] = useState(0);
+  const [inputEpoch, setInputEpoch] = useState<Record<keyof VariantText, number>>({
+    title: 0,
+    summary: 0,
+    tags: 0,
+  });
   useEffect(() => {
-    if (
-      typed.current.title !== title ||
-      typed.current.summary !== summary ||
-      typed.current.tags !== tags
-    ) {
-      typed.current = { title, summary, tags };
-      setInputEpoch((e) => e + 1);
-    }
+    const replaced = replacedFields(typed.current, { title, summary, tags });
+    if (replaced.length === 0) return;
+    typed.current = { title, summary, tags };
+    setInputEpoch((prev) => {
+      const next = { ...prev };
+      for (const field of replaced) next[field] += 1;
+      return next;
+    });
   }, [title, summary, tags]);
   const typeTitle = useCallback((text: string) => {
     typed.current = { ...typed.current, title: text };
