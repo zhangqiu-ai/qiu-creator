@@ -1,3 +1,9 @@
+## QC-277: 記憶 v3 介面原型（Mac 與手機）
+
+**Priority:** P1 | **Tags:** prototype, frontend, mobile
+
+**Done:** 2026-12-17。原型在 `docs/design/prototype/html/memory/`，帳本 PT-20261217-001，使用者已核准。iPhone 為手繪，未對照模擬器；真機、VoiceOver、iPad 未驗。
+
 ## QC-274: 手機版創作、適配、發布的 AI 介面
 
 **Priority:** P0 | **Tags:** frontend, mobile

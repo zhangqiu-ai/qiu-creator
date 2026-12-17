@@ -1,11 +1,5 @@
 # Next
 
-## QC-278: 記憶 v3 · S1 撤回範圍與歷史
-
-**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend
-
-一條記憶的變更只影響用過它的對話。含 migration，整套級驗證。依方案第 6 節與 S1。
-
 ## QC-279: 記憶 v3 · S2 Bot 與作品對話
 
 **Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend
