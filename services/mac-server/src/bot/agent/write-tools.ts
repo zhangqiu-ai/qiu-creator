@@ -207,11 +207,13 @@ const edit = tool({
         seen === undefined
           ? '還沒讀過這篇的全文，沒有改。先用 work_read。'
           : '作者剛剛改過這篇，沒有覆蓋。重新用 work_read 讀最新的，再照最新的內容改。',
-        t(
-          '原稿剛剛有更新，沒有覆蓋',
-          '原稿刚刚有更新，没有覆盖',
-          'The work was just changed, so nothing was overwritten',
-        ),
+        seen === undefined
+          ? undefined
+          : t(
+              '原稿剛剛有更新，沒有覆蓋',
+              '原稿刚刚有更新，没有覆盖',
+              'The work was just changed, so nothing was overwritten',
+            ),
       );
     if (same) throw new ToolError('和現在的內容一模一樣，沒有東西要改。');
     checkReferences(before, after, ctx, ctx.words);

@@ -1702,37 +1702,41 @@ export class BotService {
       ...(undo === undefined ? {} : { undo }),
       ...(again === undefined ? {} : { again }),
     };
-    this.put(r, record);
+    this.put(r, record, c.call.name);
   }
   private changeFailed(r: Run, c: CallRecord, label: string, why: string) {
     const input = c.call.input as { work_id?: string };
     const work = input.work_id === undefined ? null : rowOf(input.work_id, this.deps);
-    this.put(r, {
-      change: {
-        id: randomUUID(),
-        what: WHAT[c.call.name] ?? 'other',
-        label,
-        note: why,
-        platform: null,
-        state: 'failed',
-        can_undo: false,
-        can_retry: false,
-        from_revision: null,
-        to_revision: null,
+    this.put(
+      r,
+      {
+        change: {
+          id: randomUUID(),
+          what: WHAT[c.call.name] ?? 'other',
+          label,
+          note: why,
+          platform: null,
+          state: 'failed',
+          can_undo: false,
+          can_retry: false,
+          from_revision: null,
+          to_revision: null,
+        },
+        work,
+        again: { name: c.call.name, input: c.call.input },
       },
-      work,
-      again: { name: c.call.name, input: c.call.input },
-    });
+      c.call.name,
+    );
     this.compose(r);
   }
   /** In place of the failed try of the same thing, which keeps its place and id. */
-  private put(r: Run, record: ChangeRecord) {
+  private put(r: Run, record: ChangeRecord, tool: string) {
     const at = r.changes.findIndex(
       (x) =>
         x.change.state === 'failed' &&
         (x.change.id === r.only ||
-          (x.change.what === record.change.what &&
-            x.change.platform === record.change.platform &&
+          (x.again?.name === tool &&
+            (x.change.platform === null || x.change.platform === record.change.platform) &&
             x.work?.id === record.work?.id)),
     );
     const old = r.changes[at];

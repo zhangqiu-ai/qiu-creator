@@ -29,6 +29,9 @@ const LOOK_ONLY =
 /** 「帮我看看…」 asks to look, and 「改过」 tells of what was done. */
 const NO_ORDER =
   /(?:帮我|帮忙|直接)(?=\s*(?:再|也|先)?\s*(?:看|读|数|找|查|算|想|分析|总结|评))|(?:改|写|换|删|加|补|填|动|做|设|记|建|存)过/gu;
+/** 「总结这封信」: what is asked for is an answer. */
+const LOOK =
+  /^\s*(?:请|先|再|也)?\s*(?:看|读|总结|摘要|概括|归纳|分析|评|找|查|搜|列|数|算|说说|讲讲|聊|解释|介绍|比较|\b(?:summari[sz]e|read|find|look|list|count|explain|compare)\b)/u;
 const IF = /^\s*(?:要是|如果|假如|假设|若是|倘若|\bif\b)/u;
 const QUESTION = /[?？吗呢]\s*[?？。!！]?\s*$/u;
 /** 「不要修改原稿」 with nothing else asked of it. */
@@ -48,6 +51,10 @@ const at = (pattern: RegExp, text: string): number => {
 const isRequest = (clause: string, stops: boolean): boolean => {
   const c = clause.replace(DONT_MISS, '').replace(NO_ORDER, '');
   const act = at(DO, c);
+  if (act === Infinity && LOOK.test(c)) return false;
+  // 「会更好吗？」 asks; 「能不能再短一点？」 is how some ask for it.
+  if (act === Infinity && QUESTION.test(c) && !/能|可以|\b(?:can|could|please)\b/u.test(c))
+    return false;
   return act <= at(ASKING, c) && (stops || act <= at(NOT, c));
 };
 
