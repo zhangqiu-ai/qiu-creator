@@ -65,6 +65,8 @@ export function BotReplyCards(props: {
   handlers: BotCardHandlers;
   /** The `[n]` of the reply that was tapped last. */
   cite?: { n: number; tick: number } | null;
+  /** The bubble offers the whole reply again: a failed step then has no button of its own. */
+  wholeRetry?: boolean;
 }): React.JSX.Element | null {
   const cards = cardsOf(props.task);
   const { handlers } = props;
@@ -176,6 +178,7 @@ export function BotReplyCards(props: {
           onMark={(work) => void mark(work)}
           onUnmark={(work) => void unmark(work)}
           changeWorkIds={changeWorkIds}
+          wholeRetry={props.wholeRetry === true}
         />
       ))}
       {sheet?.kind === 'panel' && (
@@ -240,6 +243,7 @@ function CardView(props: {
   onUnmark: (work: BotWork) => void;
   /** Works whose change (applied, undone or failed) is a card of this reply. */
   changeWorkIds: ReadonlySet<string>;
+  wholeRetry: boolean;
 }): React.JSX.Element | null {
   const { card, handlers } = props;
   switch (card.kind) {
@@ -338,7 +342,7 @@ function CardView(props: {
             note:
               step.note ??
               (step.state === 'undone' ? br('undone') : step.state === 'todo' ? br('notYet') : ''),
-            actions: stepActions(step),
+            actions: stepActions(step).filter((a) => !(props.wholeRetry && a === 'retry')),
             change: step,
           }))}
           onAct={(row, action: DidAction) => {

@@ -66,7 +66,7 @@ void describe('Change confirmation text', async () => {
 });
 
 void describe('Change text by character', async () => {
-  const { changeParts, awaitsConfirmation, failureShownOnCard } =
+  const { changeParts, awaitsConfirmation, failureShownOnCard, wholeRetryOffered } =
     await import('../src/lib/botCards.ts');
   void it('marks only the characters that changed, in one run of text', () => {
     const parts = changeParts('「先说街口的早点店，天没亮」\n→「先说街口的早点铺，天没亮」');
@@ -116,10 +116,11 @@ void describe('Change text by character', async () => {
       false,
     );
   });
-  void it('a failed confirmation with an answer is told on the card only', () => {
+  void it('a failed card step with an answer is told on the card only', () => {
     const base = {
       status: 'failed',
       reply: '打算这样改',
+      error: { code: 'unknown' },
       steps: [{ status: 'succeeded' }],
       cards: [{ kind: 'confirmation', state: 'failed' }],
     };
@@ -128,5 +129,39 @@ void describe('Change text by character', async () => {
     assert.equal(failureShownOnCard({ ...base, steps: [{ status: 'failed' }] }), false);
     assert.equal(failureShownOnCard({ ...base, cards: [] }), false);
     assert.equal(failureShownOnCard({ ...base, status: 'succeeded' }), false);
+    // The author asked for the edit directly: its failed step is the card's, still not the whole.
+    const direct = {
+      ...base,
+      cards: [{ kind: 'done', steps: [{ state: 'failed', can_retry: true }] }],
+    };
+    assert.equal(failureShownOnCard(direct), true);
+    assert.equal(
+      failureShownOnCard({ ...direct, cards: [{ kind: 'done', steps: [{ state: 'failed' }] }] }),
+      false,
+    );
+  });
+  void it('a reply that broke off is retried as a whole, also when a step failed before', () => {
+    const card = { kind: 'confirmation', state: 'failed' };
+    const off = {
+      status: 'failed',
+      reply: '这次没能完成。',
+      error: { code: 'unknown' },
+      steps: [{ status: 'succeeded' }],
+      cards: [card],
+    };
+    // The step that failed on the way is undone, or the provider's own error came with it.
+    const undone = { ...off, steps: [{ status: 'failed' }] };
+    const again = { ...off, details: { error: 'HTTP 400' } };
+    for (const task of [undone, again]) {
+      assert.equal(failureShownOnCard(task), false);
+      assert.equal(wholeRetryOffered(task), true);
+    }
+    // Only the step failed: its own retry, no whole one.
+    assert.equal(wholeRetryOffered(off), false);
+    assert.equal(wholeRetryOffered({ ...off, status: 'succeeded' }), false);
+    // The whole cannot be retried now: the step keeps its button.
+    assert.equal(wholeRetryOffered({ ...undone, attempt: 2, retry: { can_retry: false } }), false);
+    assert.equal(wholeRetryOffered({ ...undone, attempt: 2, retry: { can_retry: true } }), true);
+    assert.equal(wholeRetryOffered({ ...undone, retry: { can_retry: false } }), true);
   });
 });
