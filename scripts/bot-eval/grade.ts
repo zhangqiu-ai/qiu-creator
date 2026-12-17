@@ -27,6 +27,8 @@ export interface Reply {
   card: { summary: string } | null;
   /** What the reply offers to say next, and what its cards already have to tap. */
   next?: string[];
+  /** Kinds of the cards under the reply. */
+  cards?: string[];
   offered?: string[];
   /** `succeeded`, `failed`, `cancelled`, `waiting`, or `timeout` from the runner. */
   status: string;
@@ -69,6 +71,7 @@ export type Code =
   | 'bad_suggestion'
   | 'unasked_note'
   | 'barely_shorter'
+  | 'needless_card'
   | 'no_reply'
   | 'runner_error'
   | 'unsure';
@@ -286,6 +289,12 @@ function gradeCheck(
       const old = before.works[ids.works.get(c.work) ?? '']?.body ?? '';
       const why = looseness(card.text, old, card.length, card.was);
       if (why !== null) add('barely_shorter', why);
+      return;
+    }
+    case 'no_cards': {
+      const shown = [...(reply.cards ?? []), ...(reply.workIds.length > 0 ? ['works'] : [])];
+      if (shown.length > 0)
+        add('needless_card', `閒聊卻帶了卡片：${[...new Set(shown)].join('、')}`);
       return;
     }
     case 'has_link':

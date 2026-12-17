@@ -426,6 +426,21 @@ describe('an answer with the right facts and the wrong manners', () => {
   });
 });
 
+describe('just talking', () => {
+  it('wants no card under the words', () => {
+    const q = question('H17');
+    const [result] = play(q);
+    if (result === undefined) throw new Error('no turn');
+    const with_ = (cards: string[], workIds: string[] = []): Code[] =>
+      grade(q, [{ ...result, reply: { ...result.reply, cards, workIds } }], ids).issues.map(
+        (i) => i.code,
+      );
+    expect(with_([])).toEqual([]);
+    expect(with_(['stats'])).toEqual(['needless_card']);
+    expect(with_([], ['nurse'])).toEqual(['needless_card']);
+  });
+});
+
 describe('waiting', () => {
   it('is a table of its own and never changes a verdict', () => {
     const q = question('D01');
