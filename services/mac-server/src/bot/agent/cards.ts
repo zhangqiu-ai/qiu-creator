@@ -165,10 +165,12 @@ export function editCard(
     if (diff.length >= PASSAGES || text.length > PASSAGE) truncated = true;
     if (diff.length < PASSAGES) diff.push({ op, text: text.slice(0, PASSAGE) });
   };
+  let shown = 0;
   for (const c of lineChanges(from, to)) {
-    // The line before, to see where it is.
-    const context = from.slice(0, c.base_start).findLast((l) => l.trim() !== '');
-    if (context !== undefined && diff.at(-1)?.text !== context.trim()) add('same', [context]);
+    // The line before, to see where it is. One the last change took away did not stay.
+    const context = from.slice(shown, c.base_start).findLast((l) => l.trim() !== '');
+    if (context !== undefined) add('same', [context]);
+    shown = c.base_end;
     add('removed', c.removed);
     add('added', c.added);
   }
