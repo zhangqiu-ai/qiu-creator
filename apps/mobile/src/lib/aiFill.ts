@@ -310,6 +310,7 @@ export type OutcomeKey =
   | 'written'
   | 'written_over_target'
   | 'written_credits_left_out'
+  | 'written_mine_kept'
   | 'unchanged_same'
   | 'unchanged_no_image'
   | 'skipped_user_edited'
