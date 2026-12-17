@@ -4,6 +4,12 @@
 
 一條記憶的變更只影響用過它的對話。含 migration，整套級驗證。依方案第 6 節與 S1。
 
+## QC-283: 標題、描述、標籤一鍵複製（Mac 與手機）
+
+**Priority:** P1 | **Assignee:** qc-frontend、qc-bugfix | **Tags:** frontend, mobile
+
+使用者 2026-12-17 要求，方便手動發布到短視頻平台：標題、描述、標籤各自一鍵複製，標籤帶 # 號，另有一鍵複製全部三項。
+
 ## QC-033: Mac 生產可用實機驗收
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3
