@@ -341,20 +341,6 @@ export class SharedBotSession {
     }
   }
 
-  /** One more wish while it is working, answered in the same reply. */
-  async join(task: BotTask, text: string) {
-    this.update({ actionError: null });
-    try {
-      const result = await this.api.join(task.id, {
-        text,
-        idempotency_key: createIdempotencyKey('mobj'),
-      });
-      this.update({ tasks: mergeTasks(this.state.tasks, [result]) });
-    } catch (actionError) {
-      this.update({ actionError });
-    }
-  }
-
   snapshot = () => this.state;
 
   subscribe = (notify: () => void) => {
@@ -612,33 +598,56 @@ export class SharedBotSession {
     }
   }
 
+  /** The key a resent wish keeps, so a lost answer does not make it count twice. */
+  private joinKeys = new Map<string, string>();
+
   /**
-   * One more wish while the reply is being worked on: it joins the same reply. Once the reply is
-   * being written (409) the words are sent as a message of their own; nothing typed is lost.
+   * One more wish while the reply is being worked on. Before it has started to speak the wish
+   * joins the same reply. Once it speaks, the reply is stopped first (what it said stays, marked
+   * 已停止) and the wish goes out as a message of its own. If the stop fails nothing is sent and
+   * the words stay in the box.
    */
   async joinOrSend(task: BotTask, request: Delivery) {
     const text = request.input.text.trim();
     if (this.state.sending || text === '') return;
+    const current = this.state.tasks.find((item) => item.id === task.id) ?? task;
+    if (current.reply === '') {
+      this.update({ sending: true, actionError: null });
+      const mark = task.id + '\u0000' + text;
+      const key = this.joinKeys.get(mark) ?? createIdempotencyKey('mobj');
+      this.joinKeys.set(mark, key);
+      try {
+        const result = await this.api.join(task.id, { text, idempotency_key: key });
+        this.joinKeys.delete(mark);
+        this.update({
+          tasks: mergeTasks(this.state.tasks, [result]),
+          draft: this.state.draft.trim() === text ? '' : this.state.draft,
+          sending: false,
+        });
+        return;
+      } catch (actionError) {
+        this.update({ sending: false });
+        // It began to speak in the meantime: fall through to stop it and send.
+        if (statusCode(actionError) !== 409 && statusCode(actionError) !== 404) {
+          this.update({ actionError });
+          return;
+        }
+        this.joinKeys.delete(mark);
+      }
+    }
     this.update({ sending: true, actionError: null });
     try {
-      const result = await this.api.join(task.id, {
-        text,
-        idempotency_key: createIdempotencyKey('mobj'),
-      });
-      this.update({
-        tasks: mergeTasks(this.state.tasks, [result]),
-        draft: this.state.draft.trim() === text ? '' : this.state.draft,
-      });
-      this.update({ sending: false });
+      const stopped = await this.api.cancel(task.id);
+      this.update({ tasks: mergeTasks(this.state.tasks, [stopped]) });
     } catch (actionError) {
-      this.update({ sending: false });
-      // The answer is already on its way: say it as a new message.
-      if (statusCode(actionError) === 409 || statusCode(actionError) === 404) {
-        await this.send(request);
+      // Already finished is fine; any other failure keeps the words where they are.
+      if (statusCode(actionError) !== 409 && statusCode(actionError) !== 404) {
+        this.update({ sending: false, actionError });
         return;
       }
-      this.update({ actionError });
     }
+    this.update({ sending: false });
+    await this.send(request);
   }
 
   async send(request: Delivery) {

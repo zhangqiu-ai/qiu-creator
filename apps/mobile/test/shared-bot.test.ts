@@ -464,4 +464,122 @@ void describe('Mobile Bot tools', () => {
     assert.equal(bot.consumeReminderCompletion(), 'mutated');
     assert.equal(bot.consumeReminderCompletion(), null);
   });
+
+  void describe('a wish sent while a reply is being worked on', () => {
+    const speaking = { ...task(1, 'running'), reply: 'Already saying' };
+    const silent = task(1, 'running');
+    async function started(running: BotTask, api: Partial<Api>) {
+      const bot = session({ list: () => Promise.resolve(page([running])), ...api });
+      await bot.refresh();
+      return bot;
+    }
+
+    void it('keeps the same key when the same wish is sent again after a lost answer', async () => {
+      const keys: string[] = [];
+      let first = true;
+      const bot = await started(silent, {
+        join: (_id, input) => {
+          keys.push(input.idempotency_key);
+          if (first) {
+            first = false;
+            return Promise.reject(new Error('Network timeout'));
+          }
+          return Promise.resolve(silent);
+        },
+      });
+      await bot.joinOrSend(silent, delivery('Add tomato', null, null, 'follow', false));
+      await bot.joinOrSend(silent, delivery('Add tomato', null, null, 'follow', false));
+      await bot.joinOrSend(silent, delivery('Add tomato', null, null, 'follow', false));
+      await bot.joinOrSend(silent, delivery('Something else', null, null, 'follow', false));
+      assert.equal(keys[0], keys[1]);
+      assert.notEqual(keys[1], keys[2]);
+      assert.notEqual(keys[2], keys[3]);
+    });
+
+    void it('joins the same reply while it has not started to speak', async () => {
+      const calls: string[] = [];
+      const bot = await started(silent, {
+        join: () => {
+          calls.push('join');
+          return Promise.resolve(silent);
+        },
+        cancel: () => {
+          calls.push('cancel');
+          return Promise.resolve(silent);
+        },
+      });
+      await bot.joinOrSend(silent, delivery('More', null, null, 'follow', false));
+      assert.deepEqual(calls, ['join']);
+    });
+
+    void it('stops a reply that is speaking, then sends the wish; what was said stays', async () => {
+      const calls: string[] = [];
+      const stopped: BotTask = { ...speaking, status: 'cancelled' };
+      const bot = await started(speaking, {
+        cancel: () => {
+          calls.push('cancel');
+          return Promise.resolve(stopped);
+        },
+        send: () => {
+          calls.push('send');
+          return Promise.resolve(task(2, 'queued'));
+        },
+      });
+      bot.setDraft('Next');
+      await bot.joinOrSend(speaking, delivery('Next', null, null, 'follow', true));
+      assert.deepEqual(calls, ['cancel', 'send']);
+      assert.equal(bot.snapshot().draft, '');
+      assert.equal(
+        bot.snapshot().tasks.find((item) => item.id === 'task-1')?.reply,
+        'Already saying',
+      );
+      assert.equal(bot.snapshot().tasks.find((item) => item.id === 'task-1')?.status, 'cancelled');
+    });
+
+    void it('stops and sends when the join is refused because it began to speak meanwhile', async () => {
+      const calls: string[] = [];
+      const bot = await started(silent, {
+        join: () => Promise.reject(httpError(409)),
+        cancel: () => {
+          calls.push('cancel');
+          return Promise.resolve({ ...silent, status: 'cancelled' as const });
+        },
+        send: () => {
+          calls.push('send');
+          return Promise.resolve(task(2, 'queued'));
+        },
+      });
+      await bot.joinOrSend(silent, delivery('Next', null, null, 'follow', false));
+      assert.deepEqual(calls, ['cancel', 'send']);
+    });
+
+    void it('sends nothing and keeps the words when stopping fails', async () => {
+      let sends = 0;
+      const bot = await started(speaking, {
+        cancel: () => Promise.reject(httpError(500)),
+        send: () => {
+          sends += 1;
+          return Promise.resolve(task(2, 'queued'));
+        },
+      });
+      bot.setDraft('Next');
+      await bot.joinOrSend(speaking, delivery('Next', null, null, 'follow', true));
+      assert.equal(sends, 0);
+      assert.equal(bot.snapshot().draft, 'Next');
+      assert.ok(bot.snapshot().actionError);
+    });
+
+    void it('sends anyway when the reply had already finished', async () => {
+      let sends = 0;
+      const bot = await started(speaking, {
+        cancel: () => Promise.reject(httpError(409)),
+        send: () => {
+          sends += 1;
+          return Promise.resolve(task(2, 'queued'));
+        },
+      });
+      await bot.joinOrSend(speaking, delivery('Next', null, null, 'follow', false));
+      assert.equal(sends, 1);
+    });
+  });
 });

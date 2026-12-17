@@ -357,6 +357,8 @@ function TaskReply({
     }
     void bot.retry(task, { mode });
   };
+  // What was said stays; the stop notice and the way to go on sit where the reading ends.
+  const stoppedBelow = stopped && task.reply !== '';
   const cutShort = stopped && typeof task.cut_at === 'number' && task.reply !== '';
   const muted = { color: colors.ink2 };
   const danger = { color: colors.bad };
@@ -657,7 +659,7 @@ function TaskReply({
                       </Text>
                     </View>
                   )}
-                  {(failed || stopped) && (
+                  {(failed || (stopped && !stoppedBelow)) && (
                     <BotReplyLine
                       kind={failed ? 'failed' : 'stopped'}
                       actionLabel={cutShort ? br('resume') : undefined}
@@ -687,6 +689,23 @@ function TaskReply({
                         />
                       </CiteContext.Provider>
                     </View>
+                  )}
+                  {stopped && stoppedBelow && (
+                    <BotReplyLine
+                      kind="stopped"
+                      below
+                      actionLabel={cutShort ? br('resume') : undefined}
+                      actionDisabled={failed ? !canRetry : !online || state.sending}
+                      actionA11y={
+                        (failed ? t('bot.retryTitle') : br('askAgain')) + ' · ' + task.text
+                      }
+                      onAction={() => {
+                        if (failed) retryNow();
+                        else if (cutShort) retryNow('continue');
+                        else if (inPlace) retryNow();
+                        else onPrompt(task.text);
+                      }}
+                    />
                   )}
                   {pending && task.next_run_at && (
                     <Text style={[styles.next, styles.meta, muted]}>
