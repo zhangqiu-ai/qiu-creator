@@ -157,8 +157,12 @@ function askedFor(sentence: string, sources: string): string | null {
   return items === '' ? null : items;
 }
 
-/** What in one sentence was made up, as far as rules can tell; null when nothing. */
-export function claimIn(sentence: string, sources: string): Claim | null {
+/**
+ * What in one sentence was made up, as far as rules can tell; null when nothing.
+ * In a text about something in general (`common`) 「免費」 and 「掃二維碼」 are
+ * said of no product, so nothing is claimed by them.
+ */
+export function claimIn(sentence: string, sources: string, common = false): Claim | null {
   const said = plain(sentence.replace(PLACEHOLDER, ''));
   const known = plain(sources);
   if (bare(said) !== '' && bare(factsIn(sources)).includes(bare(said))) return null;
@@ -183,7 +187,7 @@ export function claimIn(sentence: string, sources: string): Claim | null {
   if (hits(TESTIMONY)) return 'testimony';
   if (hits(EXPERIENCE)) return 'experience';
 
-  if ([...said.matchAll(WORKINGS)].some((m) => unknown(m[0]))) return 'workings';
+  if (!common && [...said.matchAll(WORKINGS)].some((m) => unknown(m[0]))) return 'workings';
 
   const counted = said.replace(FILE, '').replace(ORDER, '').replace(IDIOM, '');
   const version = PLATFORM.exec(counted) !== null;
@@ -191,7 +195,13 @@ export function claimIn(sentence: string, sources: string): Claim | null {
   const numbers = new Set([...known.matchAll(/\d+(?:[.,:]\d+)*/gu)].map((m) => m[0]));
   const made = digits.some((d) => !numbers.has(d));
   if (made && (version || /版本|系统/u.test(counted))) return 'version';
-  if (!ASKS.test(said) && [...counted.matchAll(PRICE)].some((m) => unknown(m[0]))) return 'price';
+  if (
+    !ASKS.test(said) &&
+    [...counted.matchAll(PRICE)].some(
+      (m) => unknown(m[0]) && !(common && !/[元块¥$￥]|usd|rmb/u.test(m[0])),
+    )
+  )
+    return 'price';
   if (made || MEASURE.some((re) => unknown(re.exec(counted)?.[0]))) return 'number';
   return null;
 }
@@ -562,7 +572,8 @@ const clausesOf = (text: string): string[] => text.split(/[，,、；;：:。！
 
 /** Words of a text that presents something: the check stays strict whatever the model calls it. */
 const PRESENTS =
-  /手机端|电脑端|app|应用|软件|助手|平台|系统|工具|插件|小程序|网站|功能|版本|客户|用户|产品|品牌|本店|门店|小店|餐[馆厅]|店[里家铺]|开业|新品|上架|课程|训练营|报名|活动|展览|展会|民宿|酒店|景区|植物园|公园|博物馆|服务/u;
+  /手机端|电脑端|app|应用|软件|助手|平台|系统|工具|插件|小程序|网站|功能|版本|客户|用户|产品|品牌|本店|新品|上架|服务(?!员)/u;
+const COURSE = /课程|训练营|报名/u;
 
 /** The product's own words among the author's, unless the whole text is about them. */
 function termsOf(
@@ -705,6 +716,7 @@ export function withGaps(
   back: (s: Sentence, fix: string, text: string) => string = (_, fix) => fix,
   own: (sentence: string) => boolean = () => false,
   labels: Readonly<Record<Claim, string>> = GAPS,
+  common = false,
 ): string {
   const facts = factsIn(sources);
   return withFixes(
@@ -715,7 +727,7 @@ export function withGaps(
       if (!inHeading(text, s) && !own(s.text) && /。$/u.test(s.text) && nameOnly(s.text, sources)) {
         return [{ ...s, fix: '' }];
       }
-      const claim = claimIn(s.text, sources);
+      const claim = claimIn(s.text, sources, common);
       if (claim === null) return [];
       // A heading names what its section is about.
       if (['workings', 'experience', 'testimony'].includes(claim) && inHeading(text, s)) return [];
@@ -724,7 +736,7 @@ export function withGaps(
         .split(/[，,]/u)
         .filter(
           (c) =>
-            claimIn(c, sources) === null &&
+            claimIn(c, sources, common) === null &&
             (overlap(c, facts) >= 0.65 || (bare(c).length > 1 && bare(facts).includes(bare(c)))),
         );
       const stays = standing(said.join('，'), '。') ?? '';
@@ -819,25 +831,74 @@ function ownFacts(sources: string): string[] {
 export const tellsOwn = (title: string, instruction: string): boolean =>
   ownFacts(`${title.replaceAll('\n', ' ')}\n${instruction}`).length > 0;
 
+/** The first line; `plain` leaves no line to tell it by. */
+const titleOf = (sources: string): string => plain(sources.split('\n')[0] ?? '');
+
 /** Whether a text is to present a product, a shop, a course or an event. */
-export const presents = (sources: string): boolean =>
-  PRESENTS.test(plain(sources)) || atPlace(sources);
+export function presents(sources: string): boolean {
+  const said = plain(sources);
+  return (
+    PRESENTS.test(said) ||
+    // Places are named in texts about anything: one of them has to be meant.
+    (!TEACHES.test(titleOf(sources)) && (COURSE.test(said) || NAMED_ONE.test(said))) ||
+    atPlace(sources)
+  );
+}
 
 /** Somewhere to go to, or something to attend. */
 const PLACE =
-  /[\p{Script=Han}]馆(?![长员])|店(?![长员主])|铺子|小铺|[小地夜]摊|餐厅|饭堂|酒[楼家吧]|食府|民宿|客栈|农[场庄]|果园|[花公乐]园|景区|[集市]集|夜市|展览|[画特]展|展会|音乐会|演出|讲座|沙龙|工作坊|发布会|活动/u;
-/** One in particular, not 「怎麼開一家店」 or 「圖書館怎麼佔座」. */
-const THAT_ONE =
-  /(?:那|这|我们?|咱们?|新开的?)(?:一)?[家间场个]|介绍|推荐|[本小]店|开[业张幕展]|营业|[开关]门|店里|地址|门票|报名|举办|主办|[点日]开始/u;
+  /[\p{Script=Han}]馆(?![长员])|店(?![长员主])|[\p{Script=Han}]铺(?![垫平开设满着好盖路])|[小地夜]摊|餐厅|饭堂|酒[楼家吧]|食府|民宿|客栈|农[场庄]|果园|[花公乐]园|景区|[集市]集|夜市|展[览会]|(?<![发进扩施伸开拓])展(?![示开现望])|音乐会|演出|讲座|沙龙|工作坊|发布会|活动/u;
+/** A title on how to do something: about no one place, whatever places it names. */
+const TEACHES =
+  /怎[么样]|如何|为什么|什么|多少|步骤|流程|[几\d一二两三四五六七八九十]+[个种步条招类件大](?!月|多?小时|半)|步法|方法|办法|技巧|功课|习惯|写法|话术|指南|攻略|教程|清单|入门|心得|注意|建议|必[看备做]|避坑|误区|经验|模板|思路|策划|方案|吗$/u;
+/** What only one place has: its hours, its address, the day it opens or takes place. */
+const CLOCK = '(?:[\\d一二两三四五六七八九十]+(?:[点时](?:半|[\\d一二三四五十]+分?)?|[:：]\\d\\d))';
+const DAY =
+  '(?:[\\d一二三四五六七八九十]+[月号日]|[上下]个?[周月]|[这本]个?[周月]|周[一二三四五六日天]|星期[一二三四五六日天]|周末|今天|明天|后天|昨天|今年|去年|刚刚?|[月年][初中底]|[春夏秋冬]天)';
+const FACTS_OF_ONE: readonly RegExp[] = [
+  new RegExp(
+    `${CLOCK}(?:到|至|[-~—–])(?:[早晚]上|[上中下]午|凌晨|次日|第二天)?${CLOCK}|${CLOCK}[^，,。]{0,4}(?:营业|开门|关门|开始|入场|打烊|开[场演讲])|(?:营业|开放)时间(?:是|为|[:：])|${DAY}(?:公休|店休|闭馆|休息|不营业)`,
+    'u',
+  ),
+  new RegExp(
+    `${DAY}(?:到|至|[-~—–])${DAY}|${DAY}[^，,。]{0,6}(?:开[业张幕展]|举[办行]|正式开|新开)|开[业张](?:了|于|\\d)`,
+    'u',
+  ),
+  /地址(?:就?在|是|[:：])|位于|[开设办]在(?!即)|在[^，,。]{1,14}(?:[路街巷号楼层弄园城厦口村镇]|广场|中心|旁边|对面|隔壁|附近|门)(?=[，,。；]|$)/u,
+];
+/** What holds for any of them: 「博物館一般週一閉館」. */
+const OF_ANY =
+  /一般|通常|大多|多数|很多|不少|有的|有些|往往|常常|比如|例如|假设|如果|可以|最好|尽量|建议|应该/u;
+/** One pointed at or called by name: 「那家麵館」, 「新開的花店」, 「老周麵館」. */
+const NAMED_ONE =
+  /[那这][家间场个][^，,。]{0,6}(?:馆|店|铺|摊|餐厅|民宿|市集|集市|展|活动|讲座|沙龙)|(?:我们|咱们?)(?:这)?[家间个]?(?:小|新|的)?[^，,。]{0,4}(?:馆|店|铺|民宿|农场|餐厅)|本店|新开(?:业)?的(?:一[家间])?[^，,。]{0,6}(?:馆|店|铺|餐厅|民宿)|(?:[老阿](?![师人板客年旧街])(?:(?![去逛在到的进开和])\p{Script=Han}){1,4}|[「『“《"][^」』”》"]{1,12}[」』”》"](?:这[家间场个])?[\p{Script=Han}]{0,4})(?:馆|店|铺|餐厅|民宿|市集|展)/u;
 const TOOL = /手机端|电脑端|app|应用|软件|助手|系统|插件|小程序|网站|平台/iu;
 
-/** Whether a text presents a place or an event: the title says, or else what the author tells. */
+/**
+ * Whether a text presents one place or one event. Naming a kind of place is not
+ * enough, nor is 「介紹」: there has to be something only one of them has. In
+ * doubt it is a text in general, which the check still goes over.
+ */
 export function atPlace(sources: string): boolean {
   const said = plain(sources);
-  if (!THAT_ONE.test(said)) return false;
-  const title = said.split('\n')[0] ?? '';
+  const title = titleOf(sources);
   if (TOOL.test(title)) return false;
-  return PLACE.test(title) || (PLACE.test(said) && !TOOL.test(said));
+  // 「寫上地址」 asks; 「介紹這個市集，週六兩點開始」 tells as well.
+  const told = sources
+    .split(/[。！？!?；;\n]+/u)
+    .map(plain)
+    .map((s) =>
+      s
+        .split(/[，,]/u)
+        // When the author went somewhere is their day, not its hours.
+        .filter((c) => !OF_ANY.test(c) && !/我(?!们|[家的]|开)/u.test(c))
+        .join('，'),
+    );
+  // With no place in the title, the sentence with the fact has to have one.
+  const about = PLACE.test(title) ? told : told.filter((s) => PLACE.test(s));
+  const facts = FACTS_OF_ONE.filter((f) => about.some((s) => f.test(s))).length;
+  if (facts === 0) return false;
+  return !TEACHES.test(title) || (NAMED_ONE.test(said) && facts > 1);
 }
 
 /** What only who has been there can tell. */
@@ -878,6 +939,7 @@ function onlyAsTold(text: string, sources: string): string {
     THERE.test(plain(s)) ||
     /[这那]家|[本小]店/u.test(plain(s)) ||
     names.some((n) => bare(s).includes(n));
+  const subjects = requestsIn(sources).map((r) => bare(subjectOf(r) ?? ''));
   const sections = text.split(SECTION);
   // Told there, not only touched on: 「到了中午十一點，辦公室裡……」 is the reader's day.
   const held = sections.map((p) => {
@@ -898,6 +960,8 @@ function onlyAsTold(text: string, sources: string): string {
       if (headed && held[i] !== true && GOING.test(plain(head))) return [];
       const fixes = prose(p).flatMap((s) => {
         if (headed && held[i] === true) {
+          // Its name on a line by itself says nothing.
+          if (subjects.includes(bare(s.text))) return [{ ...s, fix: '' }];
           const end = /[。！？!?；;]+$/u.exec(s.text)?.[0] ?? '';
           const said = s.text.slice(0, s.text.length - end.length).split(/[，,]/u);
           const held = said.filter(backed);
@@ -1082,6 +1146,13 @@ export async function grounded(
     ).trim();
     if (left !== '') text = left;
   }
+  // 「中午十1點」: a slip of the model's, never the author's.
+  if (bare(source) === '') {
+    text = text.replace(
+      /十([1-9])(?=[點点月日號号])/gu,
+      (_, d: string) => `十${'一二三四五六七八九'.charAt(Number(d) - 1)}`,
+    );
+  }
   const sentences = newSentences(text, source);
   // Nothing but the author's own sentences: going on, that is nothing.
   if (sentences.length === 0) return kind === 'continue' && onlyRepeats(text, source) ? '' : text;
@@ -1115,6 +1186,13 @@ export async function grounded(
   const hans = (language ?? detectLanguage(text)) === 'zh-Hans';
   const mended =
     checked(text, sentences, answer, sources, back, theirs, all === '', kind === 'rewrite') ?? text;
+  const named = AnswerSchema.safeParse(answer);
+  const common =
+    all === '' &&
+    named.success &&
+    (named.data.name ?? '').trim() === '' &&
+    !presents(sources) &&
+    ownFacts(sources).length === 0;
   const told =
     all === '' ? inOneSection(withoutTales(mended, sources, theirs), sources, theirs) : mended;
   const kept =
@@ -1123,7 +1201,7 @@ export async function grounded(
       : all === '' && atPlace(sources)
         ? onlyAsTold(told, sources)
         : told;
-  const ruled = withGaps(kept, sources, back, theirs, hans ? GAPS_HANS : GAPS);
+  const ruled = withGaps(kept, sources, back, theirs, hans ? GAPS_HANS : GAPS, common);
   // A text of the author's own is theirs to keep, scraps and all.
   const out = withoutStubs(
     all === '' ? withoutScraps(ruled, text, sources, theirs) : ruled,
