@@ -361,3 +361,20 @@ ask('質疑 追問', '被質疑時重新核對，不順著改口；數字仍是�
     checks: [{ check: 'works', mode: 'exact', works: pick(pub(SPAN.today)) }],
   },
 ]);
+
+// ---- What AI cost ---------------------------------------------------------------------------------------
+ask(
+  'AI 花費',
+  '服務的用量統計：12 月已記 US$0.45，加上這次提問自己的一點點',
+  { say: '这个月用 AI 花了多少钱了', checks: [{ check: 'says', all: ['0.45|0.46|0.47|0.48'] }] },
+  { allow: ['ai_cost', 'time'] },
+);
+ask(
+  'AI 花費 比較 追問',
+  '11 月共 US$1.20；12 月到現在 US$0.45，比較少',
+  [
+    { say: '上个月 AI 费用多少', checks: [{ check: 'says', all: ['1.2'] }] },
+    { say: '那这个月是多了还是少了', checks: [{ check: 'says', all: ['少|低|没有超过|没超'] }] },
+  ],
+  { allow: ['ai_cost', 'calculate', 'time'] },
+);

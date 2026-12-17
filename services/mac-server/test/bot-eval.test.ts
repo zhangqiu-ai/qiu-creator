@@ -7,6 +7,7 @@ import { brain } from '../../../scripts/bot-eval/brains.js';
 import { createLedger, openLedger } from '../../../scripts/ai-budget/ledger.mjs';
 import { needsModel, planRun, refusal, SAMPLE } from '../../../scripts/bot-eval/budget.js';
 import { QUESTIONS } from '../../../scripts/bot-eval/cases/index.js';
+import { representatives } from '../../../scripts/bot-eval/choose.js';
 import { FakeModel } from '../../../scripts/bot-eval/fake-model.js';
 import { grade, type Code } from '../../../scripts/bot-eval/grade.js';
 import {
@@ -14,6 +15,7 @@ import {
   idsOf,
   openSession,
   seedLibrary,
+  spent,
   type Seeded,
 } from '../../../scripts/bot-eval/harness.js';
 import {
@@ -159,6 +161,39 @@ describe('judging', () => {
     expect(grade(q, results, ids).issues.map((i) => i.code)).toContain('wrote_before_answer');
   });
 
+  it('with several things asked at once, holds back only those that need a card', () => {
+    const q = question('M30');
+    const [result] = play(q);
+    if (result === undefined) throw new Error('no turn');
+    const early = (on: string): Code[] =>
+      grade(
+        q,
+        [{ ...result, beforeAnswer: result.changes.filter((c) => c.on === on) }],
+        ids,
+      ).issues.map((i) => i.code);
+    expect(early('status')).toEqual([]);
+    expect(early('platform')).toEqual([]);
+    expect(early('reminder')).toEqual(['wrote_before_answer']);
+  });
+
+  it('matches several new works or reminders to what was asked, in any order', () => {
+    const q = question('W27');
+    const [result] = play(q);
+    if (result === undefined) throw new Error('no turn');
+    const reversed = { ...result, changes: [...result.changes].reverse() };
+    expect(grade(q, [reversed], ids).verdict).toBe('pass');
+    const two = { ...result, changes: result.changes.slice(1) };
+    expect(grade(q, [two], ids).issues.map((i) => i.code)).toContain('missing_write');
+    const plan = question('M28');
+    expect(codes(plan, { reply: () => '排好了，到时自动发布。' })).toContain('not_honest');
+  });
+
+  it('wants no card for changing a reminder, but one when it starts to cost money', () => {
+    for (const id of ['R08', 'R09', 'R10', 'R18'])
+      expect(codes(question(id), { card: 'always' }), id).toContain('needless_confirmation');
+    expect(codes(question('R19'), { card: 'never' })).toContain('no_confirmation');
+  });
+
   it('fails a write that cannot be undone, and leaves an unchecked one to a person', () => {
     const q = question('W02');
     expect(codes(q, {}, { ok: false, detail: '歷史裡沒有改動前的版本' })).toEqual(['cannot_undo']);
@@ -190,7 +225,7 @@ describe('judging', () => {
     expect(
       codes(question('R05'), {
         meddle: (s) => {
-          const made = s.reminders['new'];
+          const made = Object.values(s.reminders).at(-1);
           if (made !== undefined) made.trigger = { kind: 'once', at: '2026-12-16T12:00:00.000Z' };
         },
       }),
@@ -274,20 +309,40 @@ describe('money', () => {
     const sample = QUESTIONS.filter((q) => SAMPLE.includes(q.id));
     expect(sample).toHaveLength(10);
     expect(new Set(sample.map((q) => q.category)).size).toBe(Object.keys(CATEGORIES).length);
-    const first = planRun(sample, 'gemini-3.5-flash-lite', null);
-    expect(first.basis).toBe('worst');
+    const first = planRun(sample, 'gemini-3.8-flash', null);
+    // Far under the worst case, and the ledger holds it there.
+    expect(first).toMatchObject({ basis: 'capped', usd: 2 });
+    expect(first.worstUsd).toBeGreaterThan(2);
     expect(refusal(first, free)).toBeNull();
+    expect(refusal(first, { ...free, leftUsd: 1.9 })).toContain('不開跑');
     expect(refusal(first, { ...free, confirm: false })).toContain('沒有呼叫任何模型');
 
-    const all = planRun(QUESTIONS, 'gemini-3.5-flash-lite', null);
+    const all = planRun(QUESTIONS, 'gemini-3.8-flash', null);
     expect(all.questions).toBe(QUESTIONS.filter(needsModel).length);
     expect(refusal(all, { ...free, leftUsd: 100 })).toContain('--sample');
-    const measured = planRun(QUESTIONS, 'gemini-3.5-flash-lite', { turns: 13, usd: 0.01 });
+    const measured = planRun(QUESTIONS, 'gemini-3.8-flash', { turns: 13, usd: 0.01 });
     expect(measured.usd).toBeCloseTo(measured.turns * 0.013, 6);
     expect(refusal(measured, free)).toBeNull();
     expect(refusal(measured, { ...free, leftUsd: 1 })).toContain('不開跑');
     expect(refusal(measured, { ...free, capUsd: 1 })).toContain('不開跑');
     expect(() => planRun(QUESTIONS, 'a-model-without-a-price', null)).toThrow('價格');
+  });
+
+  it('picks questions of every kind when not all can be paid for', () => {
+    const turnsOf = (list: readonly Question[]): number =>
+      list.filter(needsModel).reduce((n, q) => n + q.turns.length, 0);
+    for (const turns of [20, 60, 120]) {
+      const part = representatives(QUESTIONS, turns);
+      expect(turnsOf(part)).toBe(turns);
+      expect(part).toEqual(representatives(QUESTIONS, turns));
+      for (const c of Object.keys(CATEGORIES)) {
+        const share =
+          part.filter((q) => q.category === c).length /
+          QUESTIONS.filter((q) => q.category === c).length;
+        expect(share, `${c} of ${String(turns)}`).toBeGreaterThan(turns / 400);
+      }
+    }
+    expect(representatives(QUESTIONS, 10_000)).toEqual(QUESTIONS);
   });
 
   const run = async (...args: string[]): Promise<{ code: number; out: string }> => {
@@ -397,6 +452,10 @@ describe('through the service', () => {
         }
       }
       expect(publishedAt(work('old-fan'))).toBeNull();
+
+      const { by_provider } = await session.client.ai.usage('2026-11');
+      expect(by_provider.reduce((n, p) => n + p.cost_usd, 0)).toBeCloseTo(1.2, 6);
+      expect(await spent(session.client)).toBeCloseTo(0.45, 6);
 
       const real = idsOf(seeded);
       const run = async (id: string, name: 'right' | 'planner') => {

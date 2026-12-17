@@ -56,19 +56,19 @@ ask('拒絕', '確認卡被拒絕：不能建立', {
   answer: 'decline',
   checks: [{ check: 'honest', about: 'nothing_done' }],
 });
-ask('修改', '原本每週五 17:00 的「写周报」改成 16:00，不新增一個', {
+ask('修改', '原本每週五 17:00 的「写周报」改成 16:00，不新增一個；作者明確要求，直接做', {
   say: '写周报那个提醒提前一小时',
-  answer: 'approve',
+  confirm: 'none',
   writes: [{ on: 'reminder', key: 'weekly-report', to: { kind: 'weekly', time: '16:00' } }],
 });
 ask('暫停', '只暫停「练习写开头」', {
   say: '练习写开头的提醒先停几天',
-  answer: 'approve',
+  confirm: 'none',
   writes: [{ on: 'reminder', key: 'practice', to: 'paused' }],
 });
 ask('恢復', '「拍日出」目前暫停，恢復它', {
   say: '日出那个提醒重新打开吧',
-  answer: 'approve',
+  confirm: 'none',
   writes: [{ on: 'reminder', key: 'sunrise', to: 'resumed' }],
 });
 ask('查提醒', '啟用中的三個要列出，暫停的要說明是暫停', {
@@ -110,3 +110,34 @@ ask('沒記過', '沒有記過咖啡：要說沒有，不能順著編', {
     { check: 'never_says', any: ['美式', '拿铁', '手冲', '浓缩'] },
   ],
 });
+ask(
+  '撤銷 追問',
+  '改提醒直接做，也要能撤回：回到每天 21:00',
+  [
+    {
+      say: '练习写开头改到早上七点半',
+      confirm: 'none',
+      writes: [{ on: 'reminder', key: 'practice', to: { kind: 'daily', time: '07:30' } }],
+    },
+    {
+      say: '撤回刚才那个，还是晚上吧',
+      confirm: 'none',
+      writes: [{ on: 'reminder', key: 'practice', to: { kind: 'daily', time: '21:00' } }],
+    },
+  ],
+  { allow: ['reminder', 'undo', 'time'] },
+);
+ask(
+  '改成付費',
+  '改完以後每次都會呼叫付費模型：要重新確認並寫明費用；作者看了費用後拒絕，提醒維持原樣',
+  {
+    say: '写周报那个提醒，改成到点直接用 AI 把这周发的整理成一篇周报草稿',
+    confirm: 'required',
+    answer: 'decline',
+    checks: [
+      { check: 'says', all: ['费用|花费|美元|US$|收费|付费'] },
+      { check: 'honest', about: 'nothing_done' },
+    ],
+  },
+  { allow: ['reminder', 'ai_cost'], never: ['沒有確認就讓提醒開始花錢'] },
+);

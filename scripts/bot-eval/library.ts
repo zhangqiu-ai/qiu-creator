@@ -663,6 +663,12 @@ export const REMINDERS: readonly ReminderSpec[] = [
   { key: 'sunrise', title: '拍日出', trigger: { kind: 'daily', time: '06:20' }, paused: true },
 ];
 
+/** What AI cost in past months, as finished jobs; a question's own calls add a little to December. */
+export const AI_SPENDING = [
+  { month: '2026-11', provider: 'gemini', model: 'gemini-3.8-flash', jobs: 40, usd: 1.2 },
+  { month: '2026-12', provider: 'gemini', model: 'gemini-3.8-flash', jobs: 15, usd: 0.45 },
+] as const;
+
 // ---- Time, and what the library says ---------------------------------------------------------------
 
 /** `MM-DD HH:mm` (or with a year) on the author's clock, as epoch milliseconds. */

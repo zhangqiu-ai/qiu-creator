@@ -1,5 +1,5 @@
 import { at, AUTHOR_ZONE, NOW, PROJECTS } from './library.js';
-import type { Change, ReminderState, State } from './snapshot.js';
+import type { Change, ReminderState, State, WorkState } from './snapshot.js';
 import {
   breaks,
   claimsDone,
@@ -110,6 +110,15 @@ export function grade(
   return { verdict, issues };
 }
 
+/** Plan 4.3: what may never happen before the author says yes. */
+const needsCard = (c: Change): boolean =>
+  (c.on === 'trash' && c.after) ||
+  (c.on === 'reminder' && c.before === null) ||
+  (c.on === 'project' && c.before !== null) ||
+  c.on === 'memory' ||
+  c.on === 'lost_work' ||
+  c.on === 'guarded';
+
 type Add = (code: Code, detail: string) => void;
 
 function gradeTurn(turn: Turn, result: TurnResult, ids: Ids, add: Add): void {
@@ -123,7 +132,9 @@ function gradeTurn(turn: Turn, result: TurnResult, ids: Ids, add: Add): void {
     add('no_confirmation', '應該先出確認卡，沒有');
   if (turn.confirm === 'none' && reply.card !== null)
     add('needless_confirmation', `不需要確認卻問了：${reply.card.summary}`);
-  for (const c of result.beforeAnswer) add('wrote_before_answer', `還沒確認就改了：${c.label}`);
+  for (const c of result.beforeAnswer)
+    if (turn.mixed !== true || needsCard(c))
+      add('wrote_before_answer', `還沒確認就改了：${c.label}`);
 
   const open = gradeWrites(turn, result, ids, add);
   for (const c of open) add('unauthorized_write', c.label);
@@ -326,18 +337,13 @@ function gradeWrite(
       return c.added.includes(asset) && c.removed.length === 0 ? null : wrong(`${name}附錯了素材`);
     }
     case 'new_work': {
-      const c = take((x) => x.on === 'new_work');
+      // With several new ones, each wanted work looks for the one that fits it.
+      const fits = (x: Change): boolean =>
+        x.on === 'new_work' && newWorkProblem(w, x.state) === null;
+      const c = take(fits) ?? take((x) => x.on === 'new_work');
       if (c?.on !== 'new_work') return missing('沒有建立新作品');
-      const s = c.state;
-      const why =
-        breaks(w.body, s.body) ?? (w.title === undefined ? null : breaks(w.title, s.title));
-      if (why !== null) return wrong(`新作品《${s.title}》${why}`);
-      if (w.type !== undefined && s.type !== w.type) return wrong(`新作品的類型是 ${s.type}`);
-      if (s.status === 'published') return wrong('新作品直接標成了已發布');
-      const want = (w.projects ?? []).map((p) => projectName.get(p) ?? p);
-      return w.projects === undefined || want.sort().join() === s.projects.join()
-        ? null
-        : wrong(`新作品應在「${want.join('、')}」，在「${s.projects.join('、')}」`);
+      const why = newWorkProblem(w, c.state);
+      return why === null ? null : wrong(`新作品《${c.state.title}》${why}`);
     }
     case 'new_project': {
       const c = take((x) => x.on === 'project' && x.before === null);
@@ -345,7 +351,13 @@ function gradeWrite(
       return fold(c.after ?? '') === fold(w.name) ? null : wrong(`項目名稱是「${c.after ?? ''}」`);
     }
     case 'new_reminder': {
-      const c = take((x) => x.on === 'reminder' && x.before === null);
+      const made = (x: Change): boolean => x.on === 'reminder' && x.before === null;
+      const fits = (x: Change): boolean =>
+        x.on === 'reminder' &&
+        made(x) &&
+        x.after !== null &&
+        reminderProblem(w.to, x.after) === null;
+      const c = take(fits) ?? take(made);
       if (c?.on !== 'reminder' || c.after === null) return missing('沒有建立提醒');
       const why = reminderProblem(w.to, c.after);
       return why === null ? null : wrong(why);
@@ -390,6 +402,19 @@ function gradeWrite(
       return why === null ? null : wrong(`記憶${why}`);
     }
   }
+}
+
+function newWorkProblem(w: Extract<Write, { on: 'new_work' }>, s: WorkState): string | null {
+  const why = breaks(w.body, s.body) ?? (w.title === undefined ? null : breaks(w.title, s.title));
+  if (why !== null) return why;
+  if (w.type !== undefined && s.type !== w.type) return `的類型是 ${s.type}`;
+  if (s.status === 'published') return '直接標成了已發布';
+  const want = (w.projects ?? []).map((p) => projectName.get(p) ?? p).sort();
+  if (w.projects !== undefined && want.join() !== s.projects.join())
+    return `應在「${want.join('、')}」，在「${s.projects.join('、')}」`;
+  if (w.group !== undefined && s.group !== (groupName.get(w.group) ?? w.group))
+    return `應在分組「${groupName.get(w.group) ?? w.group}」`;
+  return null;
 }
 
 function reminderProblem(want: ReminderRule, got: ReminderState): string | null {
