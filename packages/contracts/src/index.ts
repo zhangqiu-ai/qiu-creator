@@ -23,6 +23,7 @@ export * from './project-rules.js';
 export * from './agent-activity.js';
 export * from './text-script.js';
 export * from './publishing.js';
+export * from './publish-copy.js';
 export * from './publish-data.js';
 export * from './publish-check.js';
 export * from './conversation.js';
