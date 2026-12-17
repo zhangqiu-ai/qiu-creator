@@ -1,15 +1,11 @@
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { brain } from '../../../scripts/bot-eval/brains.js';
-import {
-  LimitReached,
-  mayCall,
-  needsModel,
-  planRun,
-  Wallet,
-} from '../../../scripts/bot-eval/budget.js';
+import { createLedger, openLedger } from '../../../scripts/ai-budget/ledger.mjs';
+import { needsModel, planRun, refusal, SAMPLE } from '../../../scripts/bot-eval/budget.js';
 import { QUESTIONS } from '../../../scripts/bot-eval/cases/index.js';
 import { FakeModel } from '../../../scripts/bot-eval/fake-model.js';
 import { grade, type Code } from '../../../scripts/bot-eval/grade.js';
@@ -273,41 +269,95 @@ describe('reading a reply', () => {
 });
 
 describe('money', () => {
-  const plan = planRun(QUESTIONS, 'gemini-3.5-flash-lite', 1);
-  it('says how much at most, and starts only with a yes and a limit', () => {
-    expect(plan.questions).toBe(QUESTIONS.filter(needsModel).length);
-    expect(plan.maxCalls).toBe(plan.turns * 8);
-    expect(plan.maxUsd).toBeCloseTo(plan.turns * 8 * (0.03 * 0.3 + 0.008 * 2.5), 6);
-    const may = (confirm: boolean, maxUsd: number | null): boolean =>
-      mayCall({ real: true, confirm, maxUsd }, plan).ok;
-    expect(may(false, 5)).toBe(false);
-    expect(may(true, null)).toBe(false);
-    expect(may(true, plan.turnUsd / 2)).toBe(false);
-    expect(may(true, 5)).toBe(true);
-    expect(() => planRun(QUESTIONS, 'a-model-without-a-price', 1)).toThrow('價格');
+  const free = { confirm: true, leftUsd: 5, capUsd: null };
+  it('starts with a small sample, then goes by what it cost', () => {
+    const sample = QUESTIONS.filter((q) => SAMPLE.includes(q.id));
+    expect(sample).toHaveLength(10);
+    expect(new Set(sample.map((q) => q.category)).size).toBe(Object.keys(CATEGORIES).length);
+    const first = planRun(sample, 'gemini-3.5-flash-lite', null);
+    expect(first.basis).toBe('worst');
+    expect(refusal(first, free)).toBeNull();
+    expect(refusal(first, { ...free, confirm: false })).toContain('沒有呼叫任何模型');
+
+    const all = planRun(QUESTIONS, 'gemini-3.5-flash-lite', null);
+    expect(all.questions).toBe(QUESTIONS.filter(needsModel).length);
+    expect(refusal(all, { ...free, leftUsd: 100 })).toContain('--sample');
+    const measured = planRun(QUESTIONS, 'gemini-3.5-flash-lite', { turns: 13, usd: 0.01 });
+    expect(measured.usd).toBeCloseTo(measured.turns * 0.013, 6);
+    expect(refusal(measured, free)).toBeNull();
+    expect(refusal(measured, { ...free, leftUsd: 1 })).toContain('不開跑');
+    expect(refusal(measured, { ...free, capUsd: 1 })).toContain('不開跑');
+    expect(() => planRun(QUESTIONS, 'a-model-without-a-price', null)).toThrow('價格');
   });
 
-  it('stops before a turn that could pass the limit', () => {
-    const wallet = new Wallet(1, 0.4);
-    wallet.check(0);
-    wallet.add(0.5);
-    wallet.check(0.1);
-    expect(() => {
-      wallet.check(0.11);
-    }).toThrow(LimitReached);
-  });
-
-  it('only prints the plan for --real without --confirm', async () => {
+  const run = async (...args: string[]): Promise<{ code: number; out: string }> => {
     const script = path.resolve(import.meta.dirname, '../../../scripts/bot-eval/run.ts');
-    const { stdout } = await promisify(execFile)(
-      process.execPath,
-      ['--import', 'tsx', script, '--real', '--only', 'D'],
-      { cwd: path.resolve(import.meta.dirname, '..') },
-    );
-    expect(stdout).toContain('最高費用');
-    expect(stdout).toContain('沒有呼叫任何模型');
-    expect(stdout).not.toContain('建立合成作品庫');
+    const cwd = path.resolve(import.meta.dirname, '..');
+    return new Promise((done) => {
+      execFile(process.execPath, ['--import', 'tsx', script, ...args], { cwd }, (err, out, log) => {
+        done({ code: typeof err?.code === 'number' ? err.code : 0, out: out + log });
+      });
+    });
+  };
+  const tempLedger = (limitUsd?: number): string => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-budget-test-'));
+    onTestFinished(() => {
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+    const file = path.join(dir, 'ledger.sqlite');
+    createLedger(file, limitUsd);
+    return file;
+  };
+
+  it('--real without --confirm only prints the plan, and without a ledger not even that', async () => {
+    const file = tempLedger();
+    const plan = await run('--real', '--sample', '--ledger', file);
+    expect(plan.code).toBe(0);
+    expect(plan.out).toContain('預估費用');
+    expect(plan.out).toContain('沒有呼叫任何模型');
+    expect(plan.out).not.toContain('建立合成作品庫');
+    const none = await run('--real', '--sample', '--confirm', '--ledger', `${file}.none`);
+    expect(none.code).not.toBe(0);
+    expect(none.out).toContain('找不到費用帳');
   }, 30_000);
+
+  it('a rehearsal stops by itself when the money runs out, and the next run sees what was spent', async () => {
+    const file = tempLedger(1);
+    // The cap of this run is under its estimate.
+    const first = await run(
+      '--rehearse',
+      '--confirm',
+      '--only',
+      'D01,D02',
+      '--ledger',
+      file,
+      '--max-usd',
+      '0.3',
+    );
+    expect(first.out).toContain('不開跑');
+    const ran = await run('--rehearse', '--confirm', '--only', 'D01', '--ledger', file);
+    expect(ran.out).toContain('✓ D01');
+    const ledger = openLedger(file);
+    onTestFinished(() => {
+      ledger.close();
+    });
+    const [done] = ledger.runs();
+    expect(done).toMatchObject({ suite: 'bot', turns: 1, calls: 1, failed: 0, unknown: 0 });
+    // What the fake reported, at the model's price.
+    expect(ledger.spentUsd()).toBeCloseTo((1200 * 0.25 + 300 * 2) / 1e6, 6);
+
+    // Runs so far were cheap, so this one may start; what is left does not cover the
+    // most one call could cost, so it is not sent and no further question is asked.
+    ledger.start({ id: 'cheap', suite: 'bot', model: 'gpt-5-mini', round: 'first', capUsd: 1 });
+    ledger.finish('cheap', { turns: 200 });
+    ledger.start({ id: 'm', suite: 'memory', model: 'gpt-5-mini', round: 'first', capUsd: 1 });
+    ledger.hold('m', 'gpt-5-mini', ledger.left('first') - 0.002);
+    const spent = ledger.spentUsd();
+    const cut = await run('--rehearse', '--confirm', '--only', 'D01,D02,D03', '--ledger', file);
+    expect(cut.out).toContain('提早停止：到達費用上限');
+    expect(cut.out).not.toMatch(/[✓✗？] D0/u);
+    expect(ledger.spentUsd()).toBe(spent);
+  }, 60_000);
 });
 
 describe('through the service', () => {
@@ -321,11 +371,11 @@ describe('through the service', () => {
     await fake.stop();
     seeded.remove();
   });
-  const choice = () => ({
+  const choice = (meter: { ledger: string; run: string } | null = null) => ({
     provider: 'openai' as const,
     model: 'gpt-5-mini',
     fakeUrl: fake.url,
-    budgetUsd: null,
+    meter,
   });
 
   it('seeds the library as written, and runs a question from words to verdict', async () => {

@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "noEmit": true },
-  "include": ["**/*.ts", "**/*.d.mts"]
+  "include": ["**/*.ts", "**/*.d.mts", "../ai-budget/*.ts", "../ai-budget/*.d.mts"]
 }

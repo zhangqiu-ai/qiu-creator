@@ -15,6 +15,8 @@ import {
   MemorySecretStore,
   type SecretStore,
 } from '../../services/mac-server/src/ai/secret-store.js';
+import { openLedger } from '../ai-budget/ledger.mjs';
+import { metered } from '../ai-budget/meter.js';
 import { buildServer } from '../../services/mac-server/src/index.js';
 import { fixedPower } from '../../services/mac-server/src/power/power-source.js';
 import { noWakeLocks } from '../../services/mac-server/src/power/sleep-guard.js';
@@ -28,6 +30,16 @@ const token = process.env['CREATORHUB_TOKEN'] ?? '';
 const real = process.env['BOT_EVAL_REAL'] === '1';
 const fake = process.env['BOT_EVAL_FAKE_AI'] ?? '';
 if (token === '' || real === (fake !== '')) throw new Error('start this through run.ts');
+
+const ledger = process.env['BOT_EVAL_LEDGER'] ?? '';
+if (ledger !== '')
+  globalThis.fetch = metered(globalThis.fetch, {
+    ledger: openLedger(ledger),
+    run: process.env['BOT_EVAL_RUN'] ?? '',
+    model: process.env['BOT_EVAL_MODEL'] ?? '',
+    ...(real ? {} : { origins: [fake] }),
+  });
+else if (real) throw new Error('real calls only with the ledger');
 
 /** Reads the Keychain like the app; a write or delete stays in this process. */
 class ReadOnlyKeys implements SecretStore {

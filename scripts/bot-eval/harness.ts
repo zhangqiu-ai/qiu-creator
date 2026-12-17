@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createClient, type CreatorHubClient } from '../../packages/api-client/src/index.js';
 import type { BotTask } from '../../packages/contracts/src/index.js';
+import { MustStop } from './budget.js';
 import type { Ids, Reply, TurnResult } from './grade.js';
 import { NOW, AUTHOR_ZONE, WORKS } from './library.js';
 import { databaseOf, diff, readState, type Change, type State } from './snapshot.js';
@@ -105,8 +106,8 @@ export interface ModelChoice {
   model: string;
   /** The fake's address; null for real calls (run.ts asks for --confirm first). */
   fakeUrl: string | null;
-  /** The service's own monthly limit, as a second stop for real calls. */
-  budgetUsd: number | null;
+  /** The shared record every provider request goes on; a must for real calls. */
+  meter: { ledger: string; run: string } | null;
 }
 
 export interface Session {
@@ -117,6 +118,8 @@ export interface Session {
 
 /** A service on a fresh copy of the library, at the fixed time, with the AI set up. */
 export async function openSession(seeded: Seeded, choice: ModelChoice): Promise<Session> {
+  if (choice.fakeUrl === null && choice.meter === null)
+    throw new Error('real calls only with the ledger');
   const home = makeHome();
   fs.cpSync(seeded.home, home, { recursive: true, mode: fs.constants.COPYFILE_FICLONE });
   const token = randomBytes(24).toString('hex');
@@ -134,6 +137,13 @@ export async function openSession(seeded: Seeded, choice: ModelChoice): Promise<
     CREATORHUB_TOKEN: token,
     BOT_EVAL_NOW: NOW,
     ...(choice.fakeUrl === null ? { BOT_EVAL_REAL: '1' } : { BOT_EVAL_FAKE_AI: choice.fakeUrl }),
+    ...(choice.meter === null
+      ? {}
+      : {
+          BOT_EVAL_LEDGER: choice.meter.ledger,
+          BOT_EVAL_RUN: choice.meter.run,
+          BOT_EVAL_MODEL: choice.model,
+        }),
   });
   const log = read(child);
   const ended = new Promise<void>((done) =>
@@ -167,8 +177,6 @@ export async function openSession(seeded: Seeded, choice: ModelChoice): Promise<
     const notice = items.find((p) => p.provider === choice.provider)?.notice.version;
     if (notice === undefined) throw new Error(`unknown provider ${choice.provider}`);
     await client.ai.consent(choice.provider, notice);
-    if (choice.budgetUsd !== null)
-      await client.ai.patchSettings({ monthly_budget_usd: choice.budgetUsd });
     return { client, home, close };
   } catch (err) {
     await close();
@@ -214,11 +222,31 @@ export function observe(task: BotTask, works: ReadonlySet<string>): Reply {
 const over = (t: BotTask): boolean => t.status !== 'queued' && t.status !== 'running';
 const POLL_MS = 60;
 
+/**
+ * Reading the Keychain holds the whole service until the author answers the
+ * system's window. Only they may: the run ends and says so.
+ */
+async function answered<T>(reply: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const silent = new Promise<never>((_, fail) => {
+    timer = setTimeout(() => {
+      fail(new MustStop('服務 20 秒沒有回應，可能在等 Keychain 授權。請看螢幕，由作者自己決定'));
+    }, 20_000);
+  });
+  try {
+    return await Promise.race([reply, silent]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export interface AskOptions {
   choice: ModelChoice;
   timeoutMs: number;
-  /** Before every turn; throwing stops the run (the money limit). */
-  beforeTurn?: () => Promise<void>;
+  /** Dollars spent so far; by default what the service reports. */
+  spentUsd?: () => Promise<number>;
+  /** After every turn; throwing ends the question (the money limit). */
+  afterTurn?: () => Promise<void>;
   onTurn?: (turn: Turn, index: number) => void;
 }
 
@@ -236,11 +264,11 @@ export async function ask(
   let work: string | null = null;
   let state = await readState(client, home);
   for (const [index, turn] of question.turns.entries()) {
-    await options.beforeTurn?.();
     options.onTurn?.(turn, index);
     if (turn.work !== undefined) work = turn.work;
     const before = state;
-    const cost = await spent(client);
+    const total = options.spentUsd ?? (() => spent(client));
+    const cost = await total();
     const started = performance.now();
     const sent = await client.bot.send({
       text: turn.say,
@@ -258,7 +286,7 @@ export async function ask(
     let firstMs: number | null = null;
     const watch = async (): Promise<BotTask> => {
       for (;;) {
-        const page = await client.bot.list({ session_id });
+        const page = await answered(client.bot.list({ session_id }));
         const task = page.items.find((t) => t.id === sent.id);
         if (task === undefined) throw new Error('the task is gone');
         const elapsed = performance.now() - started;
@@ -290,6 +318,7 @@ export async function ask(
         reply.status = then.status;
       }
     }
+    await options.afterTurn?.();
     state = await readState(client, home);
     records.push({
       say: turn.say,
@@ -301,7 +330,7 @@ export async function ask(
       firstMs,
       doneMs,
       tools: task.steps.length,
-      costUsd: (await spent(client)) - cost,
+      costUsd: (await total()) - cost,
     });
   }
   return records;

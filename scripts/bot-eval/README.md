@@ -7,8 +7,10 @@ cd services/mac-server
 pnpm eval:bot --out <資料夾>                       # 假模型，全部題目
 pnpm eval:bot --only D,M04 --out <資料夾>          # 一類（題號字母）或單題
 pnpm eval:bot --brain wrong                        # 故意答錯，看判分抓不抓得到
-pnpm eval:bot --real --provider gemini --model gemini-3.5-flash-lite            # 只列預估，不呼叫
-pnpm eval:bot --real … --confirm --max-usd 5 --out <資料夾>                      # 真的跑
+pnpm eval:bot --real --sample                      # 10 題小樣本：只列預估，不呼叫
+pnpm eval:bot --real --sample --confirm --out <資料夾>     # 真的跑小樣本
+pnpm eval:bot --real --confirm --out <資料夾>              # 小樣本跑過後才准跑更多題
+pnpm eval:bot --rehearse --confirm --only D01 --ledger <另一本帳>   # 假模型走一遍真實流程
 ```
 
 `--out` 會寫 `report.md`（分數、不合格原因、逐題對話與人工檢查項目）和 `results.json`。`--workers` 預設 2，真實模型固定 1。
@@ -37,7 +39,10 @@ pnpm eval:bot --real … --confirm --max-usd 5 --out <資料夾>                
 
 ## 真實模型
 
-- 沒有 `--confirm` 和 `--max-usd` 不會呼叫。先取得使用者同意。
-- 每輪開始前，已花費用加上這一輪的最高估計超過上限就停；服務的每月預算也設成同一個上限。
-- 金鑰由服務自己從 Keychain 讀取；執行器不讀、不寫、不輸出。第一次可能跳出 Keychain 授權，由使用者自己決定。
-- 支援 Gemini、Anthropic、OpenAI；不支援 New API 中轉，因為它的位址和金鑰存在一起。
+費用記在 Bot 與記憶共用的帳上，規則見 [ai-budget](../ai-budget/README.md)。
+
+- **先小樣本。** 同一個模型沒有 10 輪以上的實測前，只准跑 10 題，用最壞情況預估；之後依實測加三成預估。預估超過可用額度就不開跑。
+- **`--round`** 預設 `first`，只能用總額的一半；修正後重跑才用 `rerun`。`--max-usd` 可以再壓低這一次的上限。
+- **跑到上限就停**，那一題不計分，之後的題不問。模型一次都沒有成功，也會停。
+- 金鑰由服務自己從 Keychain 讀取，執行器不讀、不寫、不輸出。服務 20 秒沒有回應就停下，因為可能在等 Keychain 授權視窗；由作者自己決定。
+- 支援 Gemini、Anthropic、OpenAI；不支援 New API 中轉，因為它的位址和金鑰存在一起，價格也不明。

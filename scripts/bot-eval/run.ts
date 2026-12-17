@@ -1,21 +1,15 @@
 // Asks the bot the questions and judges the answers. See README.md.
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { brain, type BrainName } from './brains.js';
-import { LimitReached, mayCall, needsModel, planRun, Wallet } from './budget.js';
+import { MustStop, needsModel, planRun, refusal, SAMPLE } from './budget.js';
+import { DEFAULT_LEDGER, openLedger, type Ledger } from '../ai-budget/ledger.mjs';
 import { QUESTIONS } from './cases/index.js';
 import { FakeModel } from './fake-model.js';
 import { grade } from './grade.js';
-import {
-  ask,
-  idsOf,
-  openSession,
-  seedLibrary,
-  spent,
-  tryUndo,
-  type ModelChoice,
-} from './harness.js';
+import { ask, idsOf, openSession, seedLibrary, tryUndo, type ModelChoice } from './harness.js';
 import { markdown, scores, type Outcome } from './report.js';
 import type { Question } from './types.js';
 
@@ -30,7 +24,11 @@ const { values } = parseArgs({
     provider: { type: 'string', default: 'gemini' },
     model: { type: 'string', default: 'gemini-3.5-flash-lite' },
     confirm: { type: 'boolean', default: false },
+    sample: { type: 'boolean', default: false },
+    round: { type: 'string', default: 'first' },
     'max-usd': { type: 'string' },
+    ledger: { type: 'string', default: DEFAULT_LEDGER },
+    rehearse: { type: 'boolean', default: false },
   },
 });
 
@@ -43,7 +41,7 @@ const positive = (name: string, text: string): number => {
   return Number.isFinite(n) && n > 0 ? n : stop(`--${name} 要是正數`);
 };
 
-const only = values.only?.split(',').map((s) => s.trim().toUpperCase());
+const only = values.sample ? SAMPLE : values.only?.split(',').map((s) => s.trim().toUpperCase());
 const chosen = QUESTIONS.filter(
   (q) => only === undefined || only.some((o) => q.id === o || q.id.replace(/\d+$/u, '') === o),
 );
@@ -54,31 +52,50 @@ const provider = values.provider;
 if (provider !== 'openai' && provider !== 'anthropic' && provider !== 'gemini')
   throw new Error('--provider 是 openai、anthropic 或 gemini');
 
-let wallet: Wallet | null = null;
-if (values.real) {
-  const plan = planRun(chosen, values.model, 1);
+// A rehearsal goes through everything a real run does, with the fake model
+// and a ledger of its own.
+const rehearse = values.rehearse;
+if (rehearse && (values.real || path.resolve(values.ledger) === DEFAULT_LEDGER))
+  stop('--rehearse 不能和 --real 一起用，並且要用 --ledger 指定另一本帳');
+const model = rehearse ? 'gpt-5-mini' : values.model;
+const { round } = values;
+if (round !== 'first' && round !== 'rerun') throw new Error('--round 是 first 或 rerun');
+
+let money: { ledger: Ledger; run: string } | null = null;
+if (values.real || rehearse) {
+  const ledger = openLedger(values.ledger);
+  const plan = planRun(chosen, model, ledger.perTurn('bot', model));
+  const leftUsd = ledger.left(round);
+  const capUsd = values['max-usd'] === undefined ? null : positive('max-usd', values['max-usd']);
   console.log(
     [
-      '真實模型（內容會送到第三方，會產生費用）：',
-      `  模型        ${provider} / ${plan.model}`,
-      `  題數與輪數  ${String(plan.questions)} 題、${String(plan.turns)} 輪`,
-      `  最多呼叫    ${String(plan.maxCalls)} 次`,
-      `  最高費用    US$${plan.maxUsd.toFixed(2)}（每輪最多 US$${plan.turnUsd.toFixed(4)}）`,
+      rehearse ? '演練（假模型，不花錢）：' : '真實模型（內容會送到第三方，會產生費用）：',
+      `  模型        ${rehearse ? 'openai' : provider} / ${model}`,
+      `  題數與輪數  ${String(plan.questions)} 題、${String(plan.turns)} 輪，最多 ${String(plan.maxCalls)} 次呼叫`,
+      `  預估費用    US$${plan.usd.toFixed(4)}（${plan.basis === 'measured' ? '依實測，加三成' : '最壞情況，還沒有實測'}）`,
+      `  帳上        已用 US$${ledger.spentUsd().toFixed(4)}，${round === 'first' ? '第一輪' : '連同重跑'}還可用 US$${leftUsd.toFixed(4)}`,
       '  送出的內容  合成作品庫與考題，沒有使用者資料',
     ].join('\n'),
   );
-  const maxUsd = values['max-usd'] === undefined ? null : positive('max-usd', values['max-usd']);
-  const gate = mayCall({ real: true, confirm: values.confirm, maxUsd }, plan);
-  if (!gate.ok) {
-    console.log(gate.why);
+  const why = refusal(plan, { confirm: values.confirm, leftUsd, capUsd });
+  if (why !== null) {
+    console.log(why);
     process.exit(values.confirm ? 2 : 0);
   }
-  wallet = new Wallet(maxUsd ?? 0, plan.turnUsd);
+  const run = randomUUID();
+  ledger.start({
+    id: run,
+    suite: 'bot',
+    model,
+    round,
+    capUsd: Math.min(leftUsd, capUsd ?? leftUsd),
+  });
+  money = { ledger, run };
 }
 
 const timeoutMs = positive('timeout-s', values['timeout-s']) * 1000;
-// One at a time with real calls, so the money limit is checked before every turn.
-const workers = wallet === null ? Math.round(positive('workers', values.workers)) : 1;
+// One at a time with real calls, so a cost belongs to one question.
+const workers = money === null ? Math.round(positive('workers', values.workers)) : 1;
 
 console.log('建立合成作品庫…');
 const seeded = await seedLibrary();
@@ -86,26 +103,41 @@ const ids = idsOf(seeded);
 const outcomes: Outcome[] = [];
 const ended: { early: string | null } = { early: null };
 
+/** The last answer's cost is written a moment after the answer. */
+async function settled(on: { ledger: Ledger; run: string }): Promise<void> {
+  for (let i = 0; i < 20 && on.ledger.count(on.run, 'held') > 0; i += 1)
+    await new Promise((r) => setTimeout(r, 50));
+}
+
 async function one(question: Question, fake: FakeModel): Promise<Outcome> {
   fake.reset();
   fake.fault = question.fault ?? null;
-  const paid = wallet !== null && needsModel(question);
-  const choice: ModelChoice = paid
-    ? {
-        provider: provider as ModelChoice['provider'],
-        model: values.model,
-        fakeUrl: null,
-        budgetUsd: wallet?.limitUsd ?? null,
-      }
-    : { provider: 'openai', model: 'gpt-5-mini', fakeUrl: fake.url, budgetUsd: null };
+  const paid = needsModel(question) ? money : null;
+  const meter = paid === null ? null : { ledger: paid.ledger.file, run: paid.run };
+  const choice: ModelChoice =
+    paid !== null && values.real
+      ? { provider: provider as ModelChoice['provider'], model, fakeUrl: null, meter }
+      : { provider: 'openai', model: 'gpt-5-mini', fakeUrl: fake.url, meter };
   const session = await openSession(seeded, choice);
   try {
     const turns = await ask(question, session, seeded, {
       choice,
       timeoutMs,
-      beforeTurn: async () => {
-        if (paid) wallet?.check(await spent(session.client));
-      },
+      ...(paid === null
+        ? {}
+        : {
+            spentUsd: async () => {
+              await settled(paid);
+              return paid.ledger.spentUsd(paid.run);
+            },
+            afterTurn: async () => {
+              await settled(paid);
+              const why = paid.ledger.refused(paid.run);
+              if (why !== null) throw new MustStop(`到達費用上限：${why}`);
+              if (paid.ledger.count(paid.run, 'paid') === 0)
+                throw new MustStop('模型沒有任何一次成功回應，請檢查金鑰、網路與模型名稱');
+            },
+          }),
       onTurn: (turn) => {
         fake.brain = brain(values.brain as BrainName, turn, ids);
       },
@@ -120,11 +152,9 @@ async function one(question: Question, fake: FakeModel): Promise<Outcome> {
       question,
       turns,
       grade: grade(question, turns, ids, undo),
-      calls: paid ? null : fake.calls,
+      calls: choice.fakeUrl === null ? null : fake.calls,
     };
   } finally {
-    if (paid && wallet !== null)
-      wallet.add(await spent(session.client).catch(() => wallet.turnUsd));
     await session.close();
   }
 }
@@ -139,7 +169,7 @@ async function worker(): Promise<void> {
       try {
         outcome = await one(q, fake);
       } catch (err) {
-        if (err instanceof LimitReached) {
+        if (err instanceof MustStop) {
           ended.early = err.message;
           queue.length = 0;
           return;
@@ -165,15 +195,21 @@ async function worker(): Promise<void> {
 try {
   await Promise.all(Array.from({ length: workers }, worker));
 } finally {
+  money?.ledger.finish(money.run, {
+    turns: outcomes
+      .filter((o) => needsModel(o.question))
+      .reduce((sum, o) => sum + o.turns.length, 0),
+    note: ended.early,
+  });
   seeded.remove();
 }
 
 const order = new Map(chosen.map((q, i) => [q.id, i]));
 outcomes.sort((a, b) => (order.get(a.question.id) ?? 0) - (order.get(b.question.id) ?? 0));
 const title =
-  wallet === null
+  !values.real || money === null
     ? `假模型（${values.brain}）：只證明執行器與判分可用，不代表 Bot 的能力`
-    : `真實模型 ${provider} / ${values.model}，實際費用 US$${wallet.spentUsd.toFixed(4)}`;
+    : `真實模型 ${provider} / ${values.model}，實際費用 US$${money.ledger.spentUsd(money.run).toFixed(4)}`;
 console.table(
   scores(outcomes).map((s) => ({
     類別: s.category,
@@ -185,6 +221,10 @@ console.table(
   })),
 );
 if (ended.early !== null) console.log(`提早停止：${ended.early}`);
+if (money !== null)
+  console.log(
+    `這次 US$${money.ledger.spentUsd(money.run).toFixed(4)}；帳上共 US$${money.ledger.spentUsd().toFixed(4)}，第一輪還可用 US$${money.ledger.left('first').toFixed(4)}`,
+  );
 if (values.out !== undefined) {
   fs.mkdirSync(values.out, { recursive: true });
   fs.writeFileSync(
