@@ -42,7 +42,7 @@ async function lab() {
 }
 
 describe('a change the author did not ask for', () => {
-  it.each(['这篇写了什么？', '我这周更新了几篇？', '帮我列一下这周发的作品'])(
+  it.each(['帮我列一下这周发的作品', '这篇我还不太满意'])(
     'is not made for 「%s」: it is shown, and waits',
     async (words) => {
       const { s, turn, text, open } = await lab();
@@ -59,6 +59,17 @@ describe('a change the author did not ask for', () => {
       expect((await s.client.works.revisions(open.id)).items).toHaveLength(1);
       const no = await answer(s, t, false);
       expect(no.status).toBe('cancelled');
+      expect(await text()).toBe(BODY);
+    },
+  );
+
+  it.each(['这篇写了什么？', '我这周更新了几篇？', '看看这篇还有哪里要补'])(
+    'is neither made nor proposed for the question 「%s」',
+    async (words) => {
+      const { fake, turn, text } = await lab();
+      const t = await turn(words);
+      expect(results(fake.seen.at(-1))[0]?.['error']).toContain('作者是在問');
+      expect(t).toMatchObject({ status: 'succeeded', cards: [] });
       expect(await text()).toBe(BODY);
     },
   );
@@ -116,6 +127,22 @@ describe('a change the author did not ask for', () => {
     expect(card(t).works).toMatchObject([{ id: first.id }]);
     expect(await text(first.id)).toBe(BODY);
   });
+
+  it('proposes no reminder and no memory under a question about something else', async () => {
+    const { s, fake, open } = await lab();
+    const words = '这篇写了什么？';
+    fake.script(
+      'openai',
+      uses(
+        ['reminder_create', { title: '改', repeat: 'daily', time: '08:00', author_words: words }],
+        ['memory_save', { content: '改短', author_words: words }],
+      ),
+      says('写的是早起。'),
+    );
+    const t = await ask(s, words, { work_id: open.id });
+    expect(t).toMatchObject({ status: 'succeeded', cards: [] });
+    for (const r of results(fake.seen.at(-1))) expect(r['error']).toContain('沒有提到這件事');
+  });
 });
 
 describe('a change the author asked for', () => {
@@ -145,12 +172,48 @@ describe('a change the author asked for', () => {
     expect(await text()).toBe(BODY);
   });
 
-  it('is asked about where the tool cannot do just that: tags are not the text', async () => {
-    const { s, turn, text, open } = await lab();
+  it('is not replaced by another change where no tool does it: tags', async () => {
+    const { s, fake, turn, text, open } = await lab();
     const t = await turn('把不用的标签去掉');
-    expect(card(t).works).toMatchObject([{ id: open.id }]);
+    expect(results(fake.seen.at(-1))[0]?.['error']).toContain('標籤、狀態、封面、項目');
+    expect(t).toMatchObject({ status: 'succeeded', cards: [] });
     expect(await text()).toBe(BODY);
     expect((await s.client.works.get(open.id)).tags).toEqual(['生活']);
+  });
+
+  it.each(['太长了，砍一半', '太啰嗦了 砍一半', '有句话写错了，是结尾不是开头'])(
+    'is made for the way people talk: 「%s」',
+    async (words) => {
+      const { turn, text } = await lab();
+      expect((await turn(words)).cards).toMatchObject([{ kind: 'edit' }]);
+      expect(await text()).not.toBe(BODY);
+    },
+  );
+
+  it('goes on with what was just changed', async () => {
+    const { s, fake, turn, text, open } = await lab();
+    await turn('把不需要的段落删掉');
+    const more = { edits: [{ find: '結尾。', replace: '' }] };
+    fake.script('openai', read(open.id), edit(open.id, '再短点', more), says('又短了一点。'));
+    const t = await ask(s, '再短点');
+    expect(t.cards).toMatchObject([{ kind: 'edit', change: { state: 'done' } }]);
+    expect(await text()).not.toContain('結尾');
+  });
+
+  it('takes the title picked from the last reply, and no other', async () => {
+    const { s, fake, open } = await lab();
+    const list = () => says('1. 天還沒亮\n2. 早上很安靜');
+    const pick = (title: string) =>
+      uses(['article_edit', { work_id: open.id, title, author_words: '用第二个' }]);
+    fake.script('openai', list(), read(open.id), pick('天還沒亮'), says('要换吗？'));
+    await ask(s, '来两个标题备选', { work_id: open.id });
+    const wrong = await ask(s, '用第二个', { work_id: open.id });
+    expect(card(wrong).subject).toContain('天還沒亮');
+    await answer(s, wrong, false);
+    fake.script('openai', list(), read(open.id), pick('早上很安靜'), says('换好了。'));
+    await ask(s, '来两个标题备选', { work_id: open.id });
+    expect((await ask(s, '用第二个', { work_id: open.id })).status).toBe('succeeded');
+    expect((await s.client.works.get(open.id)).title).toBe('早上很安靜');
   });
 
   it('goes to the work that a pick from the choices settled', async () => {
@@ -176,7 +239,7 @@ describe('a change the author asked for', () => {
 describe('a change that waits for a yes', () => {
   it('is made once, as it was shown, and can be undone', async () => {
     const { s, fake, turn, text, open } = await lab();
-    const t = await turn('这篇写了什么？');
+    const t = await turn('这篇我还不太满意');
     const asked = fake.seen.length;
     const yes = { confirmation_id: card(t).id, approve: true };
     const both = await Promise.all([
@@ -197,9 +260,51 @@ describe('a change that waits for a yes', () => {
     expect(await text()).toBe(BODY);
   });
 
+  it('is one card for one work, whatever it changes, and another for another work', async () => {
+    const { s, fake, open, other, text } = await lab();
+    const words = '这篇我还不太满意';
+    const change = (work_id: string, more: Edit): [string, Edit] => [
+      'article_edit',
+      { work_id, author_words: words, ...more },
+    ];
+    const cut = { edits: [{ find: '不需要的段落在這裡。', replace: '' }] };
+    fake.script(
+      'openai',
+      uses(['work_read', { work_id: open.id }], ['work_read', { work_id: other.id }]),
+      uses(
+        change(open.id, { title: '早起' }),
+        change(open.id, cut),
+        ['platform_fill', { work_id: open.id, platforms: ['douyin'], author_words: words }],
+        change(other.id, cut),
+      ),
+      uses(change(open.id, { edits: [{ find: '結尾。', replace: '完。' }] })),
+      says('打算这样改。'),
+    );
+    const t = await ask(s, words, { work_id: open.id });
+    const cards = (t.cards ?? []).flatMap((c) => (c.kind === 'confirmation' ? [c] : []));
+    expect(cards.map((c) => c.works[0]?.id).sort()).toEqual([open.id, other.id].sort());
+    const mine = cards.find((c) => c.works[0]?.id === open.id);
+    for (const part of ['早起', '不需要的段落', '完。', '抖音'])
+      expect(mine?.subject).toContain(part);
+    expect(await text()).toBe(BODY);
+    fake.script(
+      'openai',
+      ok('openai', JSON.stringify({ douyin: { title: '早起', summary: '安靜', tags: ['早起'] } })),
+    );
+    await answer(s, t, true, mine?.id);
+    const work = await s.client.works.get(open.id);
+    expect(work.title).toBe('早起');
+    expect(work.markdown).toBe('為什麼早起？因為早上安靜。完。');
+    expect((await s.client.variants.get(open.id, 'douyin')).summary).toBe('安靜');
+    expect(await text(other.id)).toBe(BODY);
+    const done = await s.client.bot.get(t.id);
+    expect(done.status).toBe('waiting');
+    expect((await answer(s, t, false, cards.find((c) => c !== mine)?.id)).status).toBe('succeeded');
+  });
+
   it('is not made when the text is no longer the one that was shown', async () => {
     const { s, turn, text, open } = await lab();
-    const t = await turn('这篇写了什么？');
+    const t = await turn('这篇我还不太满意');
     const mine = `${BODY}我剛加的。`;
     await s.client.works.patch(open.id, {
       markdown: mine,
@@ -213,7 +318,7 @@ describe('a change that waits for a yes', () => {
 
   it('can still be made after a restart', async () => {
     const { s, restart, turn, text, open } = await lab();
-    const t = await turn('这篇写了什么？');
+    const t = await turn('这篇我还不太满意');
     const again = await restart();
     const done = await answer(again, t);
     expect(card(done).state).toBe('confirmed');
@@ -223,7 +328,7 @@ describe('a change that waits for a yes', () => {
 
   it('is not made once its time is up', async () => {
     const { s, turn, text } = await lab();
-    const t = await turn('这篇写了什么？');
+    const t = await turn('这篇我还不太满意');
     const { state } = s.db
       .prepare<[string], { state: string }>('SELECT state FROM bot_tasks WHERE id=?')
       .get(t.id) ?? { state: '' };
@@ -244,10 +349,10 @@ describe('a change that waits for a yes', () => {
     const fill = {
       work_id: open.id,
       platforms: ['douyin'],
-      author_words: '抖音那邊還缺什麼？',
+      author_words: '抖音那邊好像還沒弄',
     };
     fake.script('openai', uses(['platform_fill', fill]), says('缺標題和簡介。'));
-    const t = await ask(s, '抖音那邊還缺什麼？', { work_id: open.id });
+    const t = await ask(s, '抖音那邊好像還沒弄', { work_id: open.id });
     expect(card(t).works).toMatchObject([{ id: open.id }]);
     const before = fake.seen.length;
     fake.script(

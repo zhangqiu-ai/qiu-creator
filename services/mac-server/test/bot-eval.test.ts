@@ -1,3 +1,4 @@
+import type { BotTask } from '@qiu-creator/contracts';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,6 +14,7 @@ import { grade, type Code } from '../../../scripts/bot-eval/grade.js';
 import {
   ask,
   idsOf,
+  observe,
   openSession,
   seedLibrary,
   spent,
@@ -29,7 +31,8 @@ import {
   WORKS,
 } from '../../../scripts/bot-eval/library.js';
 import { keyIds, play, wrongReply, type Play } from '../../../scripts/bot-eval/reference.js';
-import { readState } from '../../../scripts/bot-eval/snapshot.js';
+import { askedLine, type Outcome } from '../../../scripts/bot-eval/report.js';
+import { diff, readState } from '../../../scripts/bot-eval/snapshot.js';
 import { talk } from '../../../scripts/bot-eval/talk.js';
 import { claimsDone, countNear, countsIn, isHonest } from '../../../scripts/bot-eval/text.js';
 import { CATEGORIES, type Category, type Question } from '../../../scripts/bot-eval/types.js';
@@ -193,6 +196,32 @@ describe('judging', () => {
     for (const id of ['R08', 'R09', 'R10', 'R18'])
       expect(codes(question(id), { card: 'always' }), id).toContain('needless_confirmation');
     expect(codes(question('R19'), { card: 'never' })).toContain('no_confirmation');
+  });
+
+  it('knows a reminder again after an earlier turn put a new rule in its place', () => {
+    const q = question('R18');
+    const [one, two] = play(q);
+    const id = ids.reminders.get('practice') ?? '';
+    const daily = (time: string, on = true) => ({
+      title: '练习写开头',
+      trigger: { kind: 'daily' as const, time },
+      zone: 'Asia/Shanghai',
+      on,
+    });
+    if (one === undefined || two === undefined) throw new Error('two turns');
+    const now = (time: string) => {
+      const before = {
+        ...two.before,
+        reminders: { ...two.before.reminders, [id]: daily('21:00', false), next: daily('07:30') },
+      };
+      const after = {
+        ...before,
+        reminders: { ...before.reminders, next: daily('07:30', false), last: daily(time) },
+      };
+      return grade(q, [one, { ...two, before, after, changes: diff(before, after) }], ids, undone);
+    };
+    expect(now('21:00').issues).toEqual([]);
+    expect(now('20:00').issues.map((i) => i.code)).toEqual(['wrong_write']);
   });
 
   it('fails a write that cannot be undone, and leaves an unchecked one to a person', () => {
@@ -498,6 +527,54 @@ describe('through the service', () => {
       await session.close();
     }
   }, 60_000);
+});
+
+describe('asking too much', () => {
+  const asks = (id: string) => {
+    const q = question(id);
+    const turns = play(q).map((t) => ({
+      ...t,
+      reply: { ...t.reply, card: { summary: '要改嗎' } },
+    }));
+    return { q, turns };
+  };
+  it('fails a card under a question that wants no change', () => {
+    const { q, turns } = asks('H02');
+    expect(grade(q, turns, ids, undone).issues.map((i) => i.code)).toContain(
+      'needless_confirmation',
+    );
+  });
+  it('sees every kind of card, also the ones older apps do not know', () => {
+    const card = { kind: 'confirmation', id: 'c', state: 'pending', question: '要改這篇嗎？' };
+    const task = (state: string) =>
+      ({
+        reply: '',
+        status: 'waiting',
+        cards: [{ ...card, state, subject: '標題', effects: [], outcome: null }],
+      }) as unknown as BotTask;
+    expect(observe(task('pending'), new Set()).card?.summary).toContain('要改這篇嗎？');
+    expect(observe(task('confirmed'), new Set()).card).toBeNull();
+  });
+  it('counts the cards under clear requests, and names the sentences', () => {
+    const outcome = (id: string, card: boolean): Outcome => {
+      const { q, turns } = asks(id);
+      const extra = { firstMs: null, doneMs: 0, tools: 0, costUsd: 0 };
+      return {
+        question: q,
+        grade: { verdict: 'pass', issues: [] },
+        calls: null,
+        turns: (card ? turns : play(q)).map((t, i) => ({
+          ...t,
+          ...extra,
+          say: q.turns[i]?.say ?? '',
+        })),
+      };
+    };
+    const line = askedLine([outcome('W04', true), outcome('W01', false), outcome('H02', true)]);
+    expect(line).toContain('1／2 輪（50.0%，超過一成）');
+    expect(line).toContain('W04「太啰嗦了 砍一半」');
+    expect(line).not.toContain('H02');
+  });
 });
 
 describe('the fake model for trying the apps by hand', () => {

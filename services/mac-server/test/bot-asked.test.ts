@@ -6,6 +6,9 @@ import {
   requireQuote,
   timeWords,
 } from '../src/bot/agent/authorize.js';
+import type { Write } from '../../../scripts/bot-eval/types.js';
+import { isClear } from '../../../scripts/bot-eval/grade.js';
+import { QUESTIONS } from '../../../scripts/bot-eval/cases/index.js';
 import { meant, type Known } from '../src/bot/agent/target.js';
 import { ToolError } from '../src/bot/agent/tool.js';
 
@@ -50,6 +53,7 @@ describe('an order', () => {
     ['改成七點', 'reminder'],
     ['练习写开头改到晚上十点', 'reminder'],
     ['把拍日出那个重新开起来', 'resume'],
+    ['拍日出那个重新开起来', 'resume'],
     ['把《雨天修伞》改短一点', 'edit'],
     ['不是这篇，我是说凉皮店那篇，开头加一句「先别急着放芝麻。」', 'edit'],
     ['改成向西，再改成向南', 'edit'],
@@ -58,52 +62,78 @@ describe('an order', () => {
     ['補抖音資料，不要動正文', 'fill'],
     ['另外寫一篇，不要改原稿', 'create'],
     ['提醒改到七点，其他别动', 'reminder'],
+    ['开头是不是太长了，砍一半吧', 'edit'],
+    ['太啰嗦了 砍一半', 'edit'],
+    ['羊汤一碗写错了，是二十四块不是二十二', 'edit'],
+    ['能不能把第二段删掉？', 'edit'],
+    ['把那篇的第二段删了', 'edit'],
+    ['撤回刚才那个，还是晚上吧', 'reminder'],
+    ['后面加一句：你家是哪种？', 'edit'],
+    ['看看上周发了哪些，再给那条视频写篇复盘存草稿', 'create'],
+    ['这篇复制一份出来，原来的留着', 'create'],
+    ['防水那篇拆成两集，一集讲怎么刷，一集讲闭水', 'create'],
+    ['第一篇和第二篇合成一篇', 'create'],
   ])('does 「%s」 (%s)', (words, kind) => {
     expect(asked(words, kind).asked).toBe('clear');
   });
   it.each<[string, Order]>([
-    ['把那段删了之后会不会更顺', 'edit'],
-    ['把那段删了吗', 'edit'],
     ['昨天把那段删了', 'edit'],
     ['这篇后面没写', 'edit'],
     ['我把第二段删了', 'edit'],
     ['用第二个', 'edit'],
-    ['提醒停几天比较好', 'stop'],
-    ['这篇写了什么？', 'edit'],
-    ['我这周更新了几篇？', 'edit'],
     ['帮我列一下这周发的作品', 'edit'],
     ['把不用的标签去掉', 'edit'],
-    ['要是把第二段整個刪掉，讀起來會不會更順', 'edit'],
     ['如果把標題改成這樣，會更好嗎？', 'edit'],
-    ['看看這篇還有哪裡要補', 'edit'],
     ['幫我看看哪裡要改', 'edit'],
-    ['這篇是不是被誰改過', 'edit'],
-    ['我今天改過哪些草稿', 'edit'],
-    ['怎麼把這篇改短', 'edit'],
     ['總結這封信', 'edit'],
-    ['我該不該把標題改掉', 'edit'],
     ['把这篇改短', 'create'],
     ['把这篇改短', 'fill'],
     ['这篇改短效果不错', 'edit'],
     ['这篇写作手法很好', 'edit'],
     ['把第二段删掉会更好吗', 'edit'],
+    ['把标题先别改', 'edit'],
+    ['我写了一篇文章', 'create'],
+    ['昨天编辑把第二段删掉了', 'edit'],
+    ['改天再说', 'edit'],
+    ['修伞那篇我打算下周再发', 'edit'],
+    ['把雨天修伞那篇删了', 'edit'],
+    ['加油', 'edit'],
+    ['这篇加上标签', 'edit'],
+  ])('asks about 「%s」 (%s)', (words, kind) => {
+    expect(asked(words, kind).asked).toBe('unsure');
+  });
+  it('goes on with what they were talking about', () => {
+    expect(asked('先给修伞那篇补上', 'fill').asked).toBe('unsure');
+    expect(asked('先给修伞那篇补上', 'fill', '哪些还没写抖音描述？').asked).toBe('clear');
+    // Their last message is no order of its own.
+    expect(asked('这篇不错', 'fill', '补齐抖音描述').asked).toBe('unsure');
+  });
+  it('is asked about when an order may stand next to the question', () => {
+    expect(asked('开头行不行？结尾收一收，删两个字', 'edit').asked).not.toBe('asks');
+  });
+  it.each<[string, Order]>([
+    ['把那段删了之后会不会更顺', 'edit'],
+    ['把那段删了吗', 'edit'],
+    ['提醒停几天比较好', 'stop'],
+    ['这篇写了什么？', 'edit'],
+    ['我这周更新了几篇？', 'edit'],
+    ['要是把第二段整個刪掉，讀起來會不會更順', 'edit'],
+    ['看看這篇還有哪裡要補', 'edit'],
+    ['這篇是不是被誰改過', 'edit'],
+    ['我今天改過哪些草稿', 'edit'],
+    ['怎麼把這篇改短', 'edit'],
+    ['我該不該把標題改掉', 'edit'],
     ['把第二段删掉怎么样', 'edit'],
     ['你能改文章吗？', 'edit'],
-    ['把标题先别改', 'edit'],
     ['抖音描述写的是什么', 'fill'],
-    ['我写了一篇文章', 'create'],
     ['她说「把标题改掉」是什么意思', 'edit'],
-    ['昨天编辑把第二段删掉了', 'edit'],
     ['第二段删掉了吗', 'edit'],
     ['为什么把第二段删掉', 'edit'],
     ['Did you change the title?', 'edit'],
-    ['改天再说', 'edit'],
-    ['加油', 'edit'],
-    ['这篇加上标签', 'edit'],
     ['我想改一下标题，你觉得呢', 'edit'],
     ['标题改得怎么样', 'edit'],
-  ])('asks about 「%s」 (%s)', (words, kind) => {
-    expect(asked(words, kind).asked).toBe('unsure');
+  ])('only answers 「%s」 (%s)', (words, kind) => {
+    expect(asked(words, kind).asked).toBe('asks');
   });
   it.each<[string, Order]>([
     ['不要改，只告訴我哪裡可以短', 'edit'],
@@ -113,6 +143,8 @@ describe('an order', () => {
     ['先別改', 'edit'],
     ["Don't change anything", 'edit'],
     ['只幫我看看，不要改', 'fill'],
+    ['插座那篇先别改啊，你就告诉我开头行不行', 'edit'],
+    ['分析下这篇节奏有什么问题，只说，不要动稿子', 'edit'],
   ])('leaves things be at 「%s」 (%s)', (words, kind) => {
     expect(asked(words, kind).asked).toBe('no');
   });
@@ -220,9 +252,55 @@ describe('what an order is about', () => {
     expect(is('陽台的貓', '再短一點', { last: '陽台的貓' })).toBe(true);
     expect(is('雨天修傘', '再短一點', { last: '陽台的貓' })).toBe(false);
     expect(is('陽台的貓', '取消剛才那個', { last: '陽台的貓' }, 'stop')).toBe(true);
+    expect(is('陽台的貓', '撤回剛才那個，還是晚上吧', { last: '陽台的貓' }, 'reminder')).toBe(true);
     const shown = all.slice(0, 3);
     expect(is('涼皮店的早晨', '把第二篇改短', { shown, last: '雨天修傘' })).toBe(true);
     expect(is('雨天修傘', '把第二篇改短', { shown, last: '雨天修傘' })).toBe(false);
     expect(is('陽台的貓', '把第九篇改短', { shown, last: '陽台的貓' })).toBe(false);
+  });
+});
+
+describe('every sentence of the questions', () => {
+  const turns = QUESTIONS.flatMap((q) =>
+    q.turns.map((turn, i) => ({
+      // Asks for something that the failing model then cannot do.
+      fault: q.fault !== undefined,
+      turn,
+      id: `${q.id}.${String(i + 1)}`,
+      before: q.turns[i - 1]?.say,
+    })),
+  );
+  const KIND: Readonly<Partial<Record<Write['on'], Order>>> = {
+    title: 'edit',
+    body: 'edit',
+    platform: 'fill',
+    new_work: 'create',
+  };
+  it('that says clearly what to do is read as an order', () => {
+    const clear = turns.filter(({ turn }) => isClear(turn));
+    const read = clear.flatMap(({ turn, id, before }) => {
+      const kinds = new Set((turn.writes ?? []).flatMap((w) => KIND[w.on] ?? []));
+      return [...kinds].map((kind) => ({ id, kind, said: asked(turn.say, kind, before).asked }));
+    });
+    expect(read.length).toBeGreaterThan(35);
+    expect(read.filter((x) => x.said !== 'clear').map((x) => x.id)).toEqual([
+      // No tool puts a picture on a cover yet (QC-287).
+      'M22.1',
+      // A title picked from the last reply goes by what was listed there (permission.ts).
+      'W08.2',
+    ]);
+  });
+  it('that only asks is never read as one', () => {
+    const questions = turns.filter(
+      ({ turn, fault }) =>
+        !fault && !turn.writes?.length && !turn.mayWrite?.length && turn.confirm !== 'required',
+    );
+    expect(questions.length).toBeGreaterThan(100);
+    const orders = questions.flatMap(({ turn, id }) =>
+      (['edit', 'fill', 'create'] as const).flatMap((kind) =>
+        asked(turn.say, kind).asked === 'clear' ? [`${id} ${kind} ${turn.say}`] : [],
+      ),
+    );
+    expect(orders).toEqual([]);
   });
 });

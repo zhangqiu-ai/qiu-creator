@@ -280,6 +280,36 @@ const edit = tool({
     ),
   kind: () => 'edit',
   target: (input) => ({ work: input.work_id }),
+  merge: (earlier, later, ctx) => {
+    const { markdown } = earlier;
+    const edits = [...(earlier.edits ?? []), ...(later.edits ?? [])];
+    const fits = (text: string, changes: typeof edits): string | null => {
+      try {
+        return replaced(text, changes);
+      } catch (e) {
+        if (e instanceof ToolError) return null;
+        throw e;
+      }
+    };
+    const whole =
+      markdown !== undefined && later.edits !== undefined ? fits(markdown, later.edits) : null;
+    const text = workOf(earlier.work_id, ctx).markdown;
+    const body =
+      later.markdown !== undefined
+        ? { markdown: later.markdown }
+        : later.edits === undefined
+          ? { markdown, edits: earlier.edits }
+          : whole !== null
+            ? { markdown: whole }
+            : // Two tries at the same place: the later one counts.
+              { edits: markdown === undefined && fits(text, edits) !== null ? edits : later.edits };
+    return {
+      work_id: earlier.work_id,
+      title: later.title ?? earlier.title,
+      ...body,
+      author_words: later.author_words,
+    };
+  },
   within: (input, orders) => {
     const said = fold(orders);
     const body = input.edits !== undefined || input.markdown !== undefined;
@@ -425,6 +455,15 @@ const fill = tool({
     author_words,
   }),
   kind: () => 'fill',
+  merge: (earlier, later) => ({
+    ...later,
+    platforms: [...new Set([...earlier.platforms, ...later.platforms])],
+    // Without fields it is all of them.
+    fields:
+      earlier.fields && later.fields
+        ? [...new Set([...earlier.fields, ...later.fields])]
+        : undefined,
+  }),
   target: ({ work_id }) => ({ work: work_id }),
   within: ({ platforms, fields }, orders) => {
     const said = fold(orders);

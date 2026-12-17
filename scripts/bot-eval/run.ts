@@ -11,7 +11,7 @@ import { priority, representatives } from './choose.js';
 import { FakeModel } from './fake-model.js';
 import { grade } from './grade.js';
 import { ask, idsOf, openSession, seedLibrary, tryUndo, type ModelChoice } from './harness.js';
-import { markdown, scores, type Outcome } from './report.js';
+import { askedLine, markdown, scores, type Outcome } from './report.js';
 import { CATEGORIES, type Question } from './types.js';
 
 const { values } = parseArgs({
@@ -239,6 +239,7 @@ console.table(
     達標: s.met === null ? '—' : s.met ? '是' : '否',
   })),
 );
+console.log(askedLine(outcomes));
 if (ended.early !== null) console.log(`提早停止：${ended.early}`);
 if (money !== null)
   console.log(

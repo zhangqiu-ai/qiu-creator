@@ -182,6 +182,8 @@ export interface Tool<S extends z.ZodType = z.ZodType> {
   within?: (input: z.output<S>, orders: string) => boolean;
   /** Checks the input as `run` does, and says what it would do. */
   preview?: (input: z.output<S>, ctx: ToolContext) => Preview;
+  /** Both on one card, when neither was done yet. Without it the later one counts. */
+  merge?: (earlier: z.output<S>, later: z.output<S>, ctx: ToolContext) => z.output<S>;
   /** The MCP tools it stands for (QC-287 checks that every one is covered or left out on purpose). */
   covers: readonly string[];
   run: (
@@ -209,7 +211,7 @@ export interface Call {
 
 /** Keeps the input's type between `schema` and `run`; from outside, any input is checked first. */
 export function tool<S extends z.ZodType>(definition: Tool<S>): Tool {
-  const { finish, run, stopped, kind, target, within, preview, ...rest } = definition;
+  const { finish, run, stopped, kind, target, within, preview, merge, ...rest } = definition;
   const { schema } = definition;
   return {
     ...rest,
@@ -218,6 +220,9 @@ export function tool<S extends z.ZodType>(definition: Tool<S>): Tool {
     ...(target && { target: (input) => target(schema.parse(input)) }),
     ...(within && { within: (input, orders) => within(schema.parse(input), orders) }),
     ...(preview && { preview: (input, ctx) => preview(schema.parse(input), ctx) }),
+    ...(merge && {
+      merge: (a, b, ctx) => merge(schema.parse(a), schema.parse(b), ctx),
+    }),
     ...(finish && { finish: (input, ctx, job) => finish(schema.parse(input), ctx, job) }),
     ...(stopped && { stopped: (input, ctx, job) => stopped(schema.parse(input), ctx, job) }),
   };

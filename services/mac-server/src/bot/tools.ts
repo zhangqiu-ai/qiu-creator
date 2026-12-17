@@ -6,13 +6,16 @@ import { ServiceError } from '../errors.js';
 export type Pending =
   | { kind: 'reminder'; data: ReminderPending }
   | { kind: 'memory'; data: MemoryChange }
-  /** A change nobody clearly asked for (QC-285): the call as the model made it. */
+  /** Changes nobody clearly asked for (QC-285): the calls as the model made them. */
   | { kind: 'call'; data: PendingCall };
 export interface PendingCall {
-  name: string;
-  input: unknown;
-  /** The AI job it came from. */
-  from: string;
+  /** All of them for one work: several changes to it are one card. */
+  calls: {
+    name: string;
+    input: unknown;
+    /** The AI job it came from. */
+    from: string;
+  }[];
   work: string | null;
   /** The revision it was written for. */
   base?: string | undefined;

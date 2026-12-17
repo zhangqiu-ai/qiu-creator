@@ -65,7 +65,7 @@ import { ORDER_TOOLS } from './agent/write-tools.js';
 import { LoopxController } from './loopx.js';
 import { deadline, describeCheck, offlineCommand } from './offline.js';
 import { confirmReminder } from './reminder-tools.js';
-import { confirmMemory, language, translate, type Pending } from './tools.js';
+import { confirmMemory, language, translate, type Pending, type PendingCall } from './tools.js';
 
 type RetryInput = z.output<typeof BotRetryRequestSchema>;
 type UndoInput = z.output<typeof BotUndoRequestSchema>;
@@ -645,18 +645,19 @@ export class BotService {
         continue;
       }
       delete p.pending;
-      const { name, input, from, base } = pending.data;
-      r.count += 1;
-      r.calls = [
-        {
-          ref: `r${String(r.count)}`,
-          call: { id: 'confirmed', name, input },
+      const { calls, base } = pending.data;
+      r.calls = calls.map(({ name, input, from }): CallRecord => {
+        r.count += 1;
+        const ref = `r${String(r.count)}`;
+        return {
+          ref,
+          call: { id: ref, name, input },
           from,
           state: 'todo',
           approved: id,
           ...(base === undefined ? {} : { base }),
-        },
-      ];
+        };
+      });
       r.phase = 'tools';
       r.task.status = 'running';
       return true;
@@ -1792,7 +1793,12 @@ export class BotService {
       if (
         r.only === undefined &&
         c.approved === undefined &&
-        permission(tool, input.data, ctx) === 'ask'
+        // One card for one work: what comes after it waits with it.
+        (permission(tool, input.data, ctx) === 'ask' ||
+          (tool.level !== 'confirm' &&
+            about != null &&
+            'work' in about &&
+            this.openCard(r, about.work) !== undefined))
       )
         return this.proposed(tool, input.data, c, ctx);
       this.update(r, (now) => {
@@ -1827,36 +1833,69 @@ export class BotService {
     }
   }
 
-  /** What the author did not clearly ask for is shown to them, and waits. */
+  /** This turn's card for changes to one work, while it waits. */
+  private openCard(r: Run, work: string): PendingCall | undefined {
+    for (const p of r.proposals)
+      if (p.card.state === 'pending' && p.pending?.kind === 'call' && p.pending.data.work === work)
+        return p.pending.data;
+    return undefined;
+  }
+  /** What the author did not clearly ask for is shown to them, and waits: one card for one work. */
   private proposed(tool: Tool, input: unknown, c: CallRecord, ctx: ToolContext): ToolOutcome {
-    const plan = tool.preview?.(input, ctx) ?? fail(`${tool.name} has no preview`);
-    const row = plan.work === null ? null : rowOf(plan.work, this.deps);
+    const { t } = ctx;
+    const r = unpack(this.row(ctx.turn.ref));
     const about = tool.target?.(input) ?? null;
-    const same = about === null ? plan.subject : Object.values(about).join();
+    const before = about !== null && 'work' in about ? this.openCard(r, about.work) : undefined;
+    const same = before?.calls.find((x) => x.name === tool.name);
+    const calls = [
+      ...(before?.calls.filter((x) => x !== same) ?? []),
+      {
+        name: tool.name,
+        input: same && tool.merge ? tool.merge(same.input, input, ctx) : input,
+        from: c.from,
+      },
+      // The text first: what else is filled in is made from it.
+    ].sort((a, b) => Number(b.name === 'article_edit') - Number(a.name === 'article_edit'));
+    const plans = calls.map((x) => {
+      const its = this.tools(r).find((y) => y.name === x.name);
+      return its?.preview?.(x.input, ctx) ?? fail(`${x.name} has no preview`);
+    });
+    const [plan] = plans;
+    if (plan === undefined) return fail('nothing to propose');
+    const one = plans.length === 1;
+    const row = plan.work === null ? null : rowOf(plan.work, this.deps);
+    const base = plans.find((x) => x.base !== undefined)?.base;
+    const costs = plans.flatMap((x) => (x.cost_max_usd === undefined ? [] : [x.cost_max_usd]));
+    const subject = plans.map((x) => x.subject).join('\n');
     return {
       data: {
         waiting_for_author: true,
-        note: '作者沒有明說要這樣做，所以還沒有做，已經顯示確認卡。簡短說明打算改什麼，請作者決定；不要說已經完成。',
+        note: `作者沒有明說要這樣做，所以還沒有做，已經顯示確認卡${
+          before === undefined ? '' : '，和這一篇先前提出的改動在同一張'
+        }。簡短說明打算改什麼，請作者決定；不要說已經完成。`,
       },
       detail: row?.title ?? plan.subject.slice(0, 60),
       propose: {
-        about: `call:${tool.name}:${same}`,
-        pending: {
-          kind: 'call',
-          data: { name: tool.name, input, from: c.from, work: plan.work, base: plan.base },
-        },
+        about: `call:${about === null ? `${tool.name}:${subject}` : Object.values(about).join()}`,
+        pending: { kind: 'call', data: { calls, work: plan.work, base } },
         card: {
           action: 'other',
-          question: plan.question,
-          subject: plan.subject,
+          question: one ? plan.question : t('要這樣做嗎？', '要这样做吗？', 'Do all of this?'),
+          subject,
           works: row === null ? [] : [row],
           works_total: row === null ? 0 : 1,
           when: null,
           next_run_at: null,
-          effects: plan.effects,
-          cost_max_usd: plan.cost_max_usd ?? null,
-          undoable: tool.name !== 'publish_watch',
-          confirm_label: plan.confirm_label,
+          effects: plans.flatMap((x) => x.effects),
+          cost_max_usd:
+            costs.length === 0
+              ? null
+              : costs.reduce<number | null>(
+                  (sum, x) => (sum === null || x === null ? null : sum + x),
+                  0,
+                ),
+          undoable: calls.every((x) => x.name !== 'publish_watch'),
+          confirm_label: one ? plan.confirm_label : t('就這樣做', '就这样做', 'Do it'),
         },
       },
     };
@@ -2022,8 +2061,6 @@ export class BotService {
         this.closeCard(r, p, 'replaced');
         replaced = true;
       }
-    if (replaced && pending.kind === 'call')
-      c.content = `${c.content ?? ''}\n這張確認卡取代了先前那張。同一篇的修改要放在同一次呼叫裡。`;
     if (replaced && pending.kind === 'memory')
       c.content = `${c.content ?? ''}\n這張確認卡取代了這一則先前那張。一則訊息只能記一條：有好幾件事就寫在同一條 content 裡，再呼叫一次。`;
     r.proposals = r.proposals.filter((p) => p.card.state !== 'replaced');
@@ -2069,8 +2106,8 @@ export class BotService {
       const confirmed = now.calls.find((c) => c.approved !== undefined);
       if (confirmed) {
         const p = now.proposals.find((x) => x.card.id === confirmed.approved);
-        if (p && confirmed.why !== undefined) {
-          const { why } = confirmed;
+        const why = now.calls.flatMap((c) => c.why ?? []).join(t('；', '；', '; '));
+        if (p && why !== '') {
           this.notDone(now, p, why, why, why);
         } else if (p) p.card.outcome = t('照你說的做了', '照你说的做了', 'Done');
         now.calls = [];

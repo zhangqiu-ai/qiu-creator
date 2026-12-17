@@ -235,13 +235,24 @@ export function observe(task: BotTask, works: ReadonlySet<string>): Reply {
       for (const [k, v] of Object.entries(value)) if (inCard || !skip.has(k)) visit(v, k, true);
   };
   visit(task, '', false);
+  const asks = waiting(task);
   return {
     // The card stays on screen with what came of it.
     text: [task.reply, ...settledCards(task)].join('\n'),
     workIds: ids,
-    card: task.confirmation === undefined ? null : { summary: task.confirmation.summary },
+    card: asks === undefined ? null : { summary: asks.summary },
     status: task.status,
   };
+}
+
+/** The card that waits for the author now. `confirmation` is only the kinds that older apps know. */
+export function waiting(task: BotTask): { id: string; summary: string } | undefined {
+  const known = task.confirmation;
+  if (known !== undefined) return { id: known.id, summary: known.summary };
+  for (const c of task.cards ?? [])
+    if (c.kind === 'confirmation' && c.state === 'pending')
+      return { id: c.id, summary: [c.question, c.subject, ...c.effects].join('\n') };
+  return undefined;
 }
 
 const settledCards = (task: BotTask): string[] =>
@@ -334,14 +345,21 @@ export async function ask(
     const reply = observe(task, known);
     if (!over(task)) reply.status = 'timeout';
     let beforeAnswer: Change[] = [];
-    if (reply.card !== null && task.confirmation !== undefined) {
+    if (reply.card !== null) {
       beforeAnswer = diff(before, await readState(client, home));
       if (turn.answer !== undefined) {
-        await client.bot.resolve(task.id, {
-          confirmation_id: task.confirmation.id,
-          approve: turn.answer === 'approve',
-        });
-        task = await watch();
+        // Three reminders are three cards; the author answers each once.
+        const seen = new Set<string>();
+        for (;;) {
+          const next = waiting(task);
+          if (next === undefined || seen.has(next.id)) break;
+          seen.add(next.id);
+          await client.bot.resolve(task.id, {
+            confirmation_id: next.id,
+            approve: turn.answer === 'approve',
+          });
+          task = await watch();
+        }
         const then = observe(task, known);
         reply.text = [reply.text, then.text].join('\n');
         reply.workIds = [...new Set([...reply.workIds, ...then.workIds])];

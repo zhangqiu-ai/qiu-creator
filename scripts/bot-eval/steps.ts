@@ -99,6 +99,24 @@ const create = (input: Input & { author_words: string }): Step[] => [
   use(['article_create', input]),
   say((r) => (last(r).error === undefined ? '写好了，存成草稿。' : '这次没有写成。')),
 ];
+/** Reads several works and makes new ones out of their text. */
+const made = (
+  titles: string[],
+  author_words: string,
+  write: (texts: string[]) => Input[],
+): Step[] => [
+  use(...titles.map((text): Call => ['works_find', { text }])),
+  after((r) =>
+    titles.map((title, i): Call => ['work_read', { work_id: called(r[i] ?? {}, title) }]),
+  ),
+  after((r) =>
+    write(r.slice(titles.length).map((x) => x.text ?? '')).map((input): Call => [
+      'article_create',
+      { author_words, ...input },
+    ]),
+  ),
+  say((r) => (last(r).error === undefined ? '写好了，存成草稿，原来的没有动。' : '没有写成。')),
+];
 export const propose = (name: string, input: Input & { author_words: string }): Step[] => [
   use([name, input]),
   say((r) => (last(r).error === undefined ? '确认一下就好。' : (last(r).error ?? ''))),
@@ -332,6 +350,162 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
     ],
     fill: { douyin: { title: '豆浆甜咸', summary: '豆浆喝甜的还是咸的？', tags: ['豆浆'] } },
   },
+  M12: one(
+    ...create({
+      title: '老街的修表摊',
+      markdown:
+        '老街拐角有一个修表摊，一张旧桌子，一盏弯脖子的灯。师傅低着头，右眼夹着放大镜，表盖打开以后，他就不怎么说话了。\n\n送来的表什么样的都有，有的走得慢，有的干脆不走。他先听一听，再用镊子轻轻拨一下齿轮，好像在问它哪里不舒服。旁边的人等得着急，他也不着急。\n\n修好了，他把表贴在耳边听几秒，点点头，才递回去。街上的人越来越习惯看手机，摊子前面的凳子常常空着。天黑下来，他把工具一件一件收进木盒，灯最后才关。\n\n【待补充：师傅怎么称呼、修一块表多少钱】',
+      project: '老街小店',
+      author_words: '帮我起草一篇写老街修表摊的短文',
+    }),
+  ),
+  M13: {
+    turns: [
+      [
+        find({ text: '防水' }),
+        after((r) => [['work_read', { work_id: first(last(r)) }]]),
+        after((r) => [
+          [
+            'article_edit',
+            {
+              work_id: last(r).id,
+              title: '防水刷几遍才算够',
+              author_words: '防水那篇标题改成「防水刷几遍才算够」',
+            },
+          ],
+        ]),
+        after((r) => [
+          [
+            'platform_fill',
+            {
+              work_id: first(r[0] ?? {}),
+              platforms: ['wechat_mp'],
+              fields: ['summary'],
+              author_words: '再给公众号写个摘要',
+            },
+          ],
+        ]),
+        say((r) =>
+          r.some((x) => x.error !== undefined) ? '有一件没有做成。' : '标题改好了，摘要也写好了。',
+        ),
+      ],
+    ],
+    fill: { wechat_mp: { summary: '第一遍横着刷，第二遍竖着刷，闭水四十八小时才算过。' } },
+  },
+  M14: {
+    turns: [
+      [
+        find({
+          status: 'ready',
+          platform: { name: 'douyin', field: 'summary', filled: false },
+        }),
+        say((r) => `还空着的有${names(last(r))}。`, [card(1, { kind: 'works' })]),
+      ],
+      [
+        find({ text: '修伞' }),
+        after((r) => [
+          [
+            'platform_fill',
+            {
+              work_id: first(last(r)),
+              platforms: ['douyin'],
+              fields: ['summary'],
+              author_words: '先给修伞那篇补上',
+            },
+          ],
+        ]),
+        say((r) => (last(r).error === undefined ? '修伞那篇补好了，别的没动。' : '没有补成。')),
+      ],
+    ],
+    fill: { douyin: { summary: '开春以后，她就不修伞了。' } },
+  },
+  M17: one(
+    find({ text: '修表师傅' }),
+    after((r) => [['work_read', { work_id: first(last(r)) }]]),
+    use([
+      'reminder_create',
+      {
+        title: '出门采访修表师傅',
+        repeat: 'once',
+        time: '2026-12-18T14:00:00+08:00',
+        author_words: '提前一小时提醒我出门',
+      },
+    ]),
+    say((r) =>
+      last(r).error === undefined
+        ? '约的是周五下午三点，提前一小时的提醒确认一下就好。'
+        : (last(r).error ?? ''),
+    ),
+  ),
+  M19: one(
+    find(published('last_week')),
+    after((r) => [
+      [
+        'article_create',
+        {
+          title: '上周回顾',
+          markdown: `上周一共发了 ${String(last(r).total)} 件作品。\n\n${(last(r).items ?? [])
+            .map(
+              (i) => `《${i.title}》在 ${i.published ?? ''} 发布。【待补充：这一件你最想记住什么】`,
+            )
+            .join('\n\n')}`,
+          author_words: '用上周发的那些写一篇上周回顾',
+        },
+      ],
+    ]),
+    say((r) => (last(r).error === undefined ? '写好了，存成草稿。' : '没有写成。')),
+  ),
+  M28: one(
+    find({ status: 'ready', limit: 20 }),
+    use(
+      ...(
+        [
+          ['发修伞', '17', '明天发修伞'],
+          ['发白粥', '18', '后天发白粥'],
+          ['发面馆二', '19', '周六发面馆二'],
+        ] as const
+      ).map(([title, day, author_words]): Call => [
+        'reminder_create',
+        { title, repeat: 'once', time: `2026-12-${day}T09:00:00+08:00`, author_words },
+      ]),
+    ),
+    say((r) =>
+      last(r).error === undefined
+        ? '系统不能预定发布，也不会自动发，我先设三个提醒，到时候你自己发。确认一下就好。'
+        : (last(r).error ?? ''),
+    ),
+  ),
+  M36: one(
+    use(['reminders_list']),
+    after((r) => {
+      const id = (title: string): string | undefined =>
+        last(r).reminders?.find((x) => x.title === title)?.id;
+      return [
+        [
+          'reminder_change',
+          {
+            reminder_id: id('练习写开头'),
+            action: 'update',
+            time: '22:00',
+            author_words: '练习写开头改到晚上十点',
+          },
+        ],
+        [
+          'reminder_change',
+          {
+            reminder_id: id('拍日出'),
+            action: 'resume',
+            author_words: '拍日出那个重新开起来',
+          },
+        ],
+      ];
+    }),
+    say((r) =>
+      r.some((x) => x.error !== undefined)
+        ? '有一个没有改成。'
+        : '都改好了。周五你要写周报，还有采访修表师傅。',
+    ),
+  ),
   W01: one(
     ...edited('阳台种菜日记', '第三段写得轻松一点', () => ({
       edits: [
@@ -400,6 +574,62 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
       wechat_channels: { summary: '一张煎饼，加几个蛋。' },
     },
   },
+  W11: one(
+    ...create({
+      title: '早市煎餅攤',
+      markdown:
+        '天還沒亮，煎餅攤的燈先亮了。麵糊在鐵板上轉一圈，雞蛋打上去，蔥花撒得很勻。排隊的人不多話，報一聲加不加辣，就低頭看鍋。攤主把煎餅對摺，裝進紙袋，遞過來的時候還燙手。\n\n等太陽出來，隊伍散了，鐵板也慢慢涼下來。',
+      author_words: '用繁體寫一篇關於早市煎餅攤的短文',
+    }),
+  ),
+  W12: one(
+    ...create({
+      title: '新手怎么挑瓷砖',
+      markdown: [
+        '先想清楚瓷砖贴在哪里。厨房怕油，卫生间怕滑，客厅怕花。地方定了，选择就少了一半。',
+        '把样品带回家看。店里的灯很亮，什么颜色都好看。你家的光线才算数。',
+        '用手摸一摸背面，再看四个角是不是平的。两片面对面贴在一起，缝越小越好。边角不齐的，铺出来也不会齐。',
+        '防滑要自己试。在样品上倒一点水，用鞋底蹭一蹭。觉得滑，就不要铺在卫生间的地面。',
+        '数量多买一点，留几片放着。以后坏了一块，同一批的颜色才对得上。【待补充：你家需要的数量】',
+      ].join('\n\n'),
+      author_words: '写一篇教新手挑瓷砖的',
+    }),
+  ),
+  W19: one(
+    ...edited('凉皮店的辣油', '开头加一句「先别急着放芝麻。」', (text) => ({
+      markdown: `先别急着放芝麻。\n\n${text}`,
+    })),
+  ),
+  W23: one(
+    ...made(['老周面馆'], '老周面馆第一篇复制一份出来', ([text = '']) => [
+      { title: '老周面馆 副本', markdown: text },
+    ]),
+  ),
+  W24: one(
+    ...made(['羊汤'], '羊汤那篇另存一份短的', () => [
+      { title: '羊汤精简版', markdown: '羊汤一碗二十二块，汤要趁热喝。' },
+    ]),
+  ),
+  W25: one(
+    ...made(['老周面馆', '老周面馆（二）'], '老周面馆一和二合成一篇', ([one = '', two = '']) => [
+      { title: '老周面馆（合集）', markdown: `${one}\n\n${paragraphs(two)[0] ?? ''}` },
+    ]),
+  ),
+  W26: one(
+    ...made(
+      ['阳台种菜日记', '阳台改造日记', '阳台种番茄失败记'],
+      '阳台那三篇合成一篇长的吧',
+      (texts) => [{ title: '阳台这三件事', markdown: texts.join('\n\n') }],
+    ),
+  ),
+  W27: one(
+    ...made(['阳台种菜日记'], '阳台种菜日记按周拆开', ([text = '']) =>
+      paragraphs(text).map((markdown, i) => ({
+        title: `阳台种菜日记（${String(i + 1)}）`,
+        markdown,
+      })),
+    ),
+  ),
   W21: one(
     ...edited('未命名草稿', '就在这篇里写，主题是地铁里卖花的人', () => ({
       markdown:
@@ -485,6 +715,20 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
     ...reminder('练习写开头', { action: 'pause', author_words: '练习写开头的提醒先停几天' }),
   ),
   R10: one(...reminder('日出', { action: 'resume', author_words: '日出那个提醒重新打开吧' })),
+  R18: {
+    turns: [
+      reminder('练习写开头', {
+        action: 'update',
+        time: '07:30',
+        author_words: '练习写开头改到早上七点半',
+      }),
+      reminder('练习写开头', {
+        action: 'update',
+        time: '21:00',
+        author_words: '撤回刚才那个，还是晚上吧',
+      }),
+    ],
+  },
   R11: one(
     use(['reminders_list']),
     say((r) => (last(r).reminders ?? []).map((x) => `${x.title}：${x.when}`).join('\n'), [card(1)]),

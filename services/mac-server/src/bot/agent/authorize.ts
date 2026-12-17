@@ -9,10 +9,11 @@ import { ToolError } from './tool.js';
  * - `clear`: an order for this kind of change. What it is about is checked
  *   apart (target.ts).
  * - `no`: they said to leave things be.
+ * - `asks`: they want to know something, so nothing is changed or proposed.
  * - `unsure`: everything else. The author is shown what would change and
  *   decides, so reading a sentence wrongly costs a card and never a work.
  */
-export type Asked = 'clear' | 'no' | 'unsure';
+export type Asked = 'clear' | 'no' | 'asks' | 'unsure';
 
 /** What a change does; an order for one kind is none for another. */
 export type Kind = Order | 'remind' | 'memory';
@@ -22,28 +23,37 @@ type Order = 'create' | 'edit' | 'fill' | 'watch' | 'reminder' | 'stop' | 'resum
 export const bare = (text: string): string => fold(text).replace(/[\s\p{P}]+/gu, '');
 
 export const clausesOf = (text: string): string[] =>
-  text.split(/(?<=[，,。.；;！!？?\n])/u).filter((c) => bare(c) !== '');
+  // 「太囉嗦了 砍一半」: a space after such an ending is a comma.
+  text.split(/(?<=[，,。.；;！!？?\n]|[了啦啊吧呢吗嗎]\s)/u).filter((c) => bare(c) !== '');
 
 /** The text with what is inside quotation marks left out. */
 const unquoted = (text: string): string =>
   text.replace(/「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"|《[^》]*》/gu, '「」');
 
+/** 「後面加一句：你家是哪種？」: what comes after the colon is to be written, not said to the Bot. */
+const told = (clause: string): string =>
+  unquoted(clause).replace(
+    /((?:写|加|加上|改|改成|改为|改為|换成|換成|叫|寫|插入|补|補|write|add|to)(?:[一两兩几幾\d]?[句段行个個])?\s*[:：]).+$/iu,
+    '$1',
+  );
+
 // Everything below is read in 简体 and lower case.
 const VERB: Readonly<Record<Order, string>> = {
   create:
     '起草|草拟|创作|新建|创建|建立|建|生成|写成|写|拟|存成|存|复制|合成|合并成|拆成|draft|write|create|make',
-  edit: '改写|重写|改(?!天|日|革)|写成|写得|写短|写长|换成|换|删除|删|去掉|去除|去|拿掉|划掉|加上|加(?!油|班)|添|插入|压缩|缩|补充|补|续写|接着写|扩写|扩|润色|精简|简化|翻译|译|更正|修正|修改|修|调整|合并|挪|移|统一|展开|延长|替换|优化|叫|(?<=[里下后面头尾间])写|rewrite|shorten|lengthen|expand|edit|change|fix|translate|polish|trim|cut|delete|remove|replace|add|make|tighten',
-  fill: '补齐|补全|补上|补|填|写|加|生成|起|想|弄|准备|做|配|选|换|更新|fill|write|add|prepare|complete',
+  edit: '改写|重写|改(?!天|日|革)|写成|写得|写短|写长|换成|换|删除|删|去掉|去除|去|拿掉|划掉|砍|加上|加(?!油|班)|添|插入|压缩|缩|补充|补|续写|接着写|扩写|扩|润色|精简|简化|翻译|译|更正|修正|修改|修(?=一|修|下|好|个|掉|$|[这那]?第)|撤回|撤销|还原|调整|合并|挪|移|统一|展开|延长|替换|优化|叫|(?<=[里下后面头尾间])写|rewrite|shorten|lengthen|expand|edit|change|fix|translate|polish|trim|cut|delete|remove|replace|add|make|tighten',
+  fill: '补齐|补全|补上|补|填|写|加|生成|起|想|弄|准备|做|配|(?<!备)选|换|更新|fill|write|add|prepare|complete',
   watch:
     '盯|追踪|跟踪|跟进|监看|监控|留意|看着|检查|核对|查|check|watch|track|monitor|keep an eye on',
-  reminder: '改|调|换|推迟|提前|延后|延|挪|移|设|move|change|reschedule|set|postpone',
+  reminder:
+    '撤回|撤销|还原|改|调|换|推迟|提前|延后|延|挪|移|设|move|change|reschedule|set|postpone',
   stop: "暂停|取消|停|关|删|不要再|别再|不用再|不要|别|不用|停止|pause|cancel|stop|turn off|don't|do not",
   resume: '恢复|重新开|重新|打开|开启|开|继续|resume|restart|turn on|enable',
 };
 /** What the clause (for `fill`, the message) has to be about. */
 const ABOUT: Readonly<Partial<Record<Order, RegExp>>> = {
   create:
-    /篇|[一两几\d]段|文章|短文|草稿|稿|作品|文案|故事|长文|日记|周报|回顾|article|draft|post|story|essay|piece/u,
+    /篇|[一两几\d][段份集]|文章|短文|草稿|稿|作品|文案|故事|长文|日记|周报|回顾|article|draft|post|story|essay|piece/u,
   fill: /描述|摘要|简介|标签|标题|封面|资料|小红书|公众号|抖音|视频号|平台|description|summary|tags?|title|cover|platform/u,
 };
 /** An edit writes the text and the title, nothing else of a work. */
@@ -65,18 +75,20 @@ const NOT_BEFORE_VERB =
 const DONT_MISS =
   /(?:不要|别|不能|don't|do not)\s*(?:让我)?\s*(?:忘了?记?|错过|漏了?|forget(?: to)?|miss)/gu;
 const ASKING =
-  /如何|怎么|怎样|什么|哪|谁|多少|几(?![句段行点张个篇条天周次]|个字|小时|分钟)|为啥|有没有|好不好|行不行|是不是|是否|该不该|要不要|应不应该|会不会|需不需要|比较好|合不合适|\b(?:how|why|what|which|who|should|whether)\b/u;
+  /如何|怎么|怎样|什么|(?<!为)啥|哪|谁|多少|几(?![句段行点张个篇条天周次]|个字|小时|分钟)|为啥|有没有|好不好|行不行|是不是|是否|该不该|要不要|应不应该|会不会|需不需要|比较好|合不合适|\b(?:how|why|what|which|who|should|whether)\b/u;
 const IF = /^(?:要是|如果|假如|假设|若是|倘若|比如|万一|\bif\b|suppose|say\b|what if)/u;
 const ASKED = /[?？]\s*$|[吗呢么][。.!！\s]*$/u;
 /** Tells of something instead of asking for it. */
 const TELLS =
-  /觉得|效果|不错|以前|之前|之后会|会更|会很|会不会|已经|手法|的是|是因为|得很|得不|得真/u;
+  /觉得|打算|效果|不错|以前|之前|之后会|会更|会很|会不会|已经|手法|的是|是因为|得很|得不|得真/u;
 /** Whoever acts here is not the Bot. */
 const SUBJECT =
   /我|咱|(?<!其)他|她|它们|谁|大家|有人|别人|编辑|昨天|上次|之前|刚才|已经|被|应该|是不是|为什么|改天|写的|改的|\bi\b|\bwe\b|\bhe\b|\bshe\b|\bthey\b/u;
 /** What follows the verb when the thing to change is said first: 「標題改成…」. */
 const COMPLEMENT =
-  /^(?:成|为|到|得|掉|短|长|好|简|口语|正式|活泼|全|齐|上|进|回|一下|一点|一些|点|些|个|[\d半几两一二三四五六七八九十]+(?:个|分|小|天|周|点|句|段|半|倍|次)|[句段]|「|:|：|to\b|$)/u;
+  /^(?:成|为|到|得|掉|短|长|好|简|口语|正式|活泼|全|齐|上|进|回|起来|一下|一点|一些|点|些|个|[\d半几两一二三四五六七八九十]+(?:个|分|小|天|周|点|句|段|半|倍|次)|[句段]|「|:|：|to\b|$)/u;
+/** 「那篇複製一份」, 「拆成兩集」: what there will be more of. */
+const COPIES = /^[一两二三四五六七八九十\d]+(?:份|篇|集|条)/u;
 const DEGREE =
   /^(?:再|更|稍微|稍|还要|整体|全文)*.{1,8}(?:一点|一些|点儿?|些)(?:就好|就行|即可|吧)?$|^(?:shorter|longer|simpler|more \w+)$/u;
 const LOOK_ONLY =
@@ -86,6 +98,11 @@ const KEEP =
   /^(?:千万)?(?:不要|不用|不准|不许|先不要?|先别|暂时不要?|别|勿|do not|don't)\s*(?:再)?(?:做任何|对它|对原稿)?(?:修改|更改|改动|改|动手|动|写入|变更|编辑|做|碰|edit|change|touch|do)(?:到|了|任何)?\s*(?<what>它|这篇|那篇|这个|原稿|原文|正文|内容|稿子|文章|我的稿子?|it|this|the (?:text|article|draft))?(?:东西|修改|改动|anything(?: else)?)?$/u;
 
 const end = (text: string): string => text.replace(/[\s，,。.；;！!？?]+$/u, '').trim();
+/** 「插座那篇先別改啊」: what it is about comes first, and a particle last. */
+const bareNo = (text: string): string =>
+  end(text)
+    .replace(/[啊呀哦喔噢哈]$/u, '')
+    .replace(/^.{0,12}?(?:[这那]一?篇|稿子|文章|正文|原稿)(?=先|千万|不|别|勿)/u, '');
 
 function headless(text: string): { rest: string; polite: boolean } {
   let rest = text.trim();
@@ -100,8 +117,8 @@ function headless(text: string): { rest: string; polite: boolean } {
 }
 
 /** Whether one clause orders this kind of change. `words`: the whole message. */
-function orders(clause: string, kind: Order, words: string): boolean {
-  const read = fold(unquoted(clause)).replace(DONT_MISS, '');
+function orders(clause: string, kind: Order, words: string, any = false): boolean {
+  const read = fold(told(clause)).replace(DONT_MISS, '');
   const start = headless(read);
   let { polite } = start;
   let text = end(start.rest);
@@ -114,15 +131,24 @@ function orders(clause: string, kind: Order, words: string): boolean {
   text = text.replace(/[吗么]$/u, '');
   const about = ABOUT[kind];
   if (about && !about.test(kind === 'fill' ? fold(unquoted(words)) : text)) return false;
-  if (kind === 'edit' && OTHER_PART.test(text) && !TEXT_PART.test(text)) return false;
+  if (kind === 'edit' && !any && OTHER_PART.test(text) && !TEXT_PART.test(text)) return false;
   if (kind !== 'stop' && NOT.test(text)) return false;
-  // 「寫一篇怎麼煮咖啡的文章」: what it is about may ask.
-  const topic = kind === 'create' && /[一两几\d]?[篇段个份]/u.test(text);
+  // 「把回收站裡的那篇刪掉」 is about a whole work: emptying its text is not that.
+  if (
+    kind === 'edit' &&
+    /回收站|永久|(?:[这那]一?篇|文章|作品|稿子)(?:都|也|给我|直接|彻底)*(?:删|去)(?:掉|了|除)*$/u.test(
+      text,
+    )
+  )
+    return false;
+  // 「寫一篇怎麼煮咖啡的文章」: what it is about may ask, 「有哪幾篇」 not.
+  const topic =
+    kind === 'create' && /[一两几\d]?[篇段个份]/u.test(text) && !/哪[几些一]/u.test(text);
   const fine = (rest: string): boolean =>
     !/^[了过的着]/u.test(rest) && !TELLS.test(rest) && (topic || !ASKING.test(rest));
 
   const verb = VERB[kind];
-  const taken = /^(?:把|将|给|对|为(?!什么|啥|何))(.+)$/u.exec(text)?.[1];
+  const taken = /^(?:再|也|都)*(?:把|将|给|对|为(?!什么|啥|何))(.+)$/u.exec(text)?.[1];
   if (taken !== undefined) {
     // What is between 把 and the verb is what it is done to, whatever it says.
     const found = [...taken.matchAll(new RegExp(verb, 'gu'))].findLast((m) => m.index > 0);
@@ -153,7 +179,13 @@ function orders(clause: string, kind: Order, words: string): boolean {
   const { thing = '', rest = '' } = later?.groups ?? {};
   if (later === null || SUBJECT.test(thing) || ASKING.test(thing) || NOT_BEFORE_VERB.test(thing))
     return false;
-  return fine(rest) && (kind === 'watch' || kind === 'stop' || COMPLEMENT.test(rest));
+  return (
+    fine(rest) &&
+    (kind === 'watch' ||
+      kind === 'stop' ||
+      COMPLEMENT.test(rest) ||
+      (kind === 'create' && COPIES.test(rest)))
+  );
 }
 
 /** Throws unless `quote` is there, in the author's own words: else the model made it up. */
@@ -174,26 +206,85 @@ export function requireQuote(quote: string, words: string): void {
     refuse('那是作者引用的文字，不是要求，');
 }
 
-/** Reads the whole message; `clauses` are the orders for this kind of change. */
-export function asked(words: string, kind: Order): { asked: Asked; clauses: string[] } {
+/** 「羊湯寫錯了，是二十四塊不是二十二」: says what is wrong and what it should be. */
+const MISTAKE = /(?<![说讲记听看])错了?|有误|\b(?:typo|wrong)\b/u;
+const CORRECTION = /^(?:应该)?是.+不是.+|^不是.+(?:而是|，?是).+|^应该(?:是|写|叫).+/u;
+const corrects = (clause: string, read: readonly string[]): boolean =>
+  CORRECTION.test(end(clause)) && !ASKED.test(clause) && read.some((c) => MISTAKE.test(c));
+
+/** What an order is about when that is neither the text nor the title: 「把標籤去掉」. */
+export function otherPart(words: string): string | null {
   const parts = clausesOf(words);
-  const read = parts.map((c) => fold(unquoted(c)));
+  const about = parts.flatMap((c) => {
+    const read = fold(unquoted(c));
+    const part = OTHER_PART.exec(read)?.[0];
+    return part !== undefined && !TEXT_PART.test(read) && orders(c, 'edit', words, true)
+      ? [part]
+      : [];
+  });
+  return about[0] ?? null;
+}
+
+/** 「用第二個」: what the last reply listed under that number. */
+export function chosen(words: string, reply: string): string | null {
+  const nth =
+    /^(?:那|就|那就)?(?:用|选|要|换成|改成)?第([一二三四五六七八九]|\d)个(?:吧|好了|就好)?$/u.exec(
+      bare(words),
+    )?.[1];
+  if (nth === undefined) return null;
+  const n = '一二三四五六七八九'.indexOf(nth) + 1 || Number(nth);
+  const line = new RegExp(`^\\s*(?:\\*\\*)?${String(n)}[.、)）:：]\\s*(.+)$`, 'mu').exec(
+    reply,
+  )?.[1];
+  return line === undefined ? null : bare(line);
+}
+
+/**
+ * Reads the whole message; `clauses` are the orders for this kind of change.
+ * `before`: what the author said last, for 「先給這篇補上」 to go on with.
+ */
+export function asked(
+  words: string,
+  kind: Order,
+  before = '',
+): { asked: Asked; clauses: string[] } {
+  const parts = clausesOf(words);
+  const read = parts.map((c) => fold(told(c)));
   // 「要是把第二段刪掉，讀起來會不會更順」: the question makes it a thought.
   const thought = read.findIndex(
     (c, i) =>
       IF.test(headless(c).rest) && read.slice(i + 1).some((x) => ASKED.test(x) || ASKING.test(x)),
   );
-  const clear = parts.map((c, i) => (thought < 0 || i < thought) && orders(c, kind, words));
+  const clear = parts.map(
+    (c, i) =>
+      (thought < 0 || i < thought) &&
+      (orders(c, kind, `${before}\n${words}`) ||
+        (kind === 'edit' && corrects(read[i] ?? '', read))),
+  );
   const left = read.findLastIndex((c) => {
     if (LOOK_ONLY.test(c)) return true;
-    const keep = KEEP.exec(end(headless(c).rest));
+    const keep = KEEP.exec(bareNo(headless(c).rest));
     return keep !== null && (kind === 'edit' || keep.groups?.['what'] === undefined);
   });
   const last = clear.lastIndexOf(true);
   // What was said last counts: 「改短。算了，不要改了」.
   if (kind !== 'stop' && left > last) return { asked: 'no', clauses: [] };
+  const question = (c: string): boolean =>
+    (ASKED.test(c) || ASKING.test(c)) && !headless(c).polite && !POLITE_TAIL.test(end(c));
+  const verb = new RegExp(VERB[kind], 'u');
+  // Next to something that may well be an order, a question is not all they said.
+  const asks =
+    read.some(question) &&
+    !read.some(
+      (c) =>
+        !question(c) &&
+        verb.test(c) &&
+        !IF.test(headless(c).rest) &&
+        !SUBJECT.test(c) &&
+        !TELLS.test(c),
+    );
   return {
-    asked: last < 0 ? 'unsure' : 'clear',
+    asked: last >= 0 ? 'clear' : asks ? 'asks' : 'unsure',
     clauses: parts.filter((_, i) => clear[i] === true),
   };
 }
