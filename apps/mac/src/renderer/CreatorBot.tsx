@@ -515,7 +515,12 @@ export function CreatorBot({
                 host={host}
                 actions={{
                   undo: (changeId, redo) => session.undo(task.id, changeId, redo),
-                  retryStep: (changeId) => session.retry(task, { change_id: changeId }),
+                  retryStep: (changeId, useLatest) =>
+                    session.retry(task, {
+                      change_id: changeId,
+                      ...(useLatest && { use_latest: true }),
+                    }),
+                  changed: task.retry?.target_changed === true,
                   resolve: (id, approve) => session.resolve(task.id, id, approve),
                   edit: () => {
                     if (!text.trim()) setText(task.text);

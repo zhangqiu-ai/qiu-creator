@@ -14,6 +14,7 @@ import { redactSecrets } from '../server-text.js';
 import { BotCards, type SourceAsk } from './BotCards.js';
 import { BotFace, BotWaiting } from './BotFace.js';
 import { useAction, type TurnActions } from './ChangeParts.js';
+import { ActButton } from './ActButton.js';
 import { ConfirmationCard, oldConfirmation } from './ConfirmationCard.js';
 import { ReplyText, useTypedText } from './StreamedReply.js';
 import { dayAndTime } from './when.js';
@@ -93,7 +94,15 @@ function BotReply({
 }: BotTurnProps) {
   const [source, setSource] = useState<SourceAsk>();
   const [tech, setTech] = useState(false);
-  const failed = task.status === 'failed';
+  // A step that did not work says why and is tried again by itself: the reply stands.
+  const inStep =
+    task.error?.code === 'unknown' &&
+    task.cards?.some(
+      (card) =>
+        card.kind === 'done' &&
+        card.steps.some((step) => step.state === 'failed' && step.can_retry),
+    );
+  const failed = task.status === 'failed' && inStep !== true;
   const stopped = task.status === 'cancelled';
   // One step tried again by itself leaves the rest of the reply where it is.
   const writing = writingTask(task) && actions.retrying === undefined;
@@ -155,7 +164,6 @@ function BotReply({
           {old && (
             <ConfirmationCard
               key={old.id}
-              old
               card={oldConfirmation(old)}
               host={host}
               actions={actions}
@@ -234,7 +242,7 @@ function Stale({
   return (
     <div className="bx-line" role="alert">
       <span>{t('botReply.stale')}</span>
-      <Button
+      <ActButton
         className="bx-text-btn"
         disabled={retry.busy}
         onClick={() => {
@@ -242,15 +250,15 @@ function Stale({
         }}
       >
         {t('botReply.useLatest')}
-      </Button>
-      <Button
+      </ActButton>
+      <ActButton
         className="bx-text-btn bx-text-btn--quiet"
         onClick={() => {
           retry.setAsking(false);
         }}
       >
         {t('common.cancel')}
-      </Button>
+      </ActButton>
       {retry.error !== null && <small className="bx-error">{retry.error}</small>}
     </div>
   );
@@ -265,12 +273,12 @@ function Failed({ onOpenServices, ...again }: Again & Pick<BotTurnProps, 'onOpen
     <div className="bx-line" role="alert">
       <span>{task.reply || t('botReply.failed')}</span>
       {task.error?.code === 'setup_needed' && (
-        <Button className="bx-text-btn" onClick={onOpenServices}>
+        <ActButton className="bx-text-btn" onClick={onOpenServices}>
           {t('botReply.openServices')}
-        </Button>
+        </ActButton>
       )}
       {(task.attempt === undefined || task.retry?.can_retry !== false) && (
-        <Button
+        <ActButton
           className="bx-text-btn"
           disabled={retry.busy || !ready}
           onClick={() => {
@@ -278,7 +286,7 @@ function Failed({ onOpenServices, ...again }: Again & Pick<BotTurnProps, 'onOpen
           }}
         >
           {t('common.retry')}
-        </Button>
+        </ActButton>
       )}
       {retry.error !== null && <small className="bx-error">{retry.error}</small>}
     </div>
@@ -295,7 +303,7 @@ function Stopped(again: Again) {
     <div className="bx-line bx-line--quiet">
       <span role="status">{t('botReply.stopped')}</span>
       {can && (
-        <Button
+        <ActButton
           className="bx-text-btn"
           disabled={retry.busy || !ready}
           onClick={() => {
@@ -303,7 +311,7 @@ function Stopped(again: Again) {
           }}
         >
           {t(mode === 'continue' ? 'botReply.resume' : 'botReply.askAgain')}
-        </Button>
+        </ActButton>
       )}
       {retry.error !== null && (
         <small className="bx-error" role="alert">
