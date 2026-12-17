@@ -1,22 +1,91 @@
+import { randomUUID } from 'node:crypto';
 import OpenAI from 'openai';
 import {
+  callsOf,
   codeForStatus,
   isAbort,
+  parseCall,
   providerError,
+  rawFor,
   ProviderError,
   TOOL_CUT_OFF,
+  TOOLS_REFUSED,
   type AIProvider,
   type AiChatEvents,
+  type AiChatMessage,
   type AiChatRequest,
   type AiChatResult,
   type AiImage,
   type AiTextRequest,
   type AiTextResult,
+  type AiToolCall,
 } from '../provider.js';
 import type { AdapterOptions } from './anthropic.js';
 import { effectiveTimeout, fetchRelayModels } from './relay-models.js';
 
 const dataUrl = (image: AiImage): string => `data:${image.mimeType};base64,${image.data}`;
+
+const argumentsOf = (call: AiToolCall): string =>
+  typeof call.input === 'string' ? call.input : JSON.stringify(call.input);
+
+/**
+ * The messages as Responses input (QC-285). Nothing is kept on OpenAI's side
+ * (`store: false`), so every output item goes back as it came, encrypted
+ * reasoning and `phase` included.
+ */
+function toInput(messages: readonly AiChatMessage[]): OpenAI.Responses.ResponseInput {
+  return messages.flatMap((m): OpenAI.Responses.ResponseInput => {
+    if (m.role === 'user') return [{ role: 'user', content: m.text }];
+    if (m.role === 'tool') {
+      return m.results.map((r) => ({
+        type: 'function_call_output',
+        call_id: r.id,
+        output: r.content,
+      }));
+    }
+    const raw = rawFor('openai', m.raw);
+    if (raw !== undefined) return raw as OpenAI.Responses.ResponseInput;
+    return [
+      ...(m.text.trim() === '' ? [] : [{ role: 'assistant' as const, content: m.text }]),
+      ...(m.calls ?? []).map((c) => ({
+        type: 'function_call' as const,
+        call_id: c.id,
+        name: c.name,
+        arguments: argumentsOf(c),
+      })),
+    ];
+  });
+}
+
+/** A relay's assistant message with what some models add to it (see `relayTurn`). */
+type RelayTurn = OpenAI.Chat.Completions.ChatCompletionAssistantMessageParam & {
+  reasoning_content?: string;
+};
+type RelayCall = OpenAI.Chat.Completions.ChatCompletionMessageFunctionToolCall & {
+  extra_content?: unknown;
+};
+
+/** The messages as Chat Completions messages (QC-285). */
+function toCompletion(
+  messages: readonly AiChatMessage[],
+): OpenAI.Chat.Completions.ChatCompletionMessageParam[] {
+  return messages.flatMap((m): OpenAI.Chat.Completions.ChatCompletionMessageParam[] => {
+    if (m.role === 'user') return [{ role: 'user', content: m.text }];
+    if (m.role === 'tool') {
+      return m.results.map((r) => ({ role: 'tool', tool_call_id: r.id, content: r.content }));
+    }
+    const raw = rawFor('new-api', m.raw);
+    if (raw !== undefined) return [raw as RelayTurn];
+    const calls = (m.calls ?? []).map((c) => ({
+      id: c.id,
+      type: 'function' as const,
+      function: { name: c.name, arguments: argumentsOf(c) },
+    }));
+    return [
+      { role: 'assistant', content: m.text, ...(calls.length > 0 ? { tool_calls: calls } : {}) },
+    ];
+  });
+}
 
 /** GPT via the official `openai` SDK (Responses API). */
 export class OpenAIProvider implements AIProvider {
@@ -53,7 +122,7 @@ export class OpenAIProvider implements AIProvider {
         {
           model: req.model,
           instructions: `${req.system}\n\n${req.context}`,
-          input: req.messages.map((m) => ({ role: m.role, content: m.text })),
+          input: toInput(req.messages),
           max_output_tokens: req.maxOutputTokens,
           ...(req.tools === undefined
             ? {}
@@ -63,9 +132,10 @@ export class OpenAIProvider implements AIProvider {
                   name: tool.name,
                   description: tool.description,
                   parameters: tool.schema,
-                  strict: true,
+                  strict: req.loop !== true,
                 })),
               }),
+          ...(req.loop === true ? { include: ['reasoning.encrypted_content' as const] } : {}),
           store: false,
           stream: true,
         },
@@ -90,27 +160,25 @@ export class OpenAIProvider implements AIProvider {
       throw classify(err, req.signal);
     }
     if (final === undefined) throw providerError('provider_unavailable', 'the stream ended early');
-    let toolInput: unknown = null;
-    let toolName: string | null = null;
+    const calls: AiToolCall[] = [];
     for (const item of final.output) {
       if (item.type === 'message') {
         for (const content of item.content) {
           if (content.type === 'refusal') throw providerError('content_blocked');
         }
-      } else if (item.type === 'function_call' && toolInput === null) {
-        toolInput = parseArguments(item.arguments);
-        toolName = item.name;
+      } else if (item.type === 'function_call') {
+        calls.push(parseCall(item.call_id, item.name, item.arguments));
       }
     }
     const reason = final.incomplete_details?.reason;
     if (reason === 'content_filter') throw providerError('content_blocked');
-    if (reason === 'max_output_tokens' && toolInput !== null) {
+    if (reason === 'max_output_tokens' && calls.length > 0) {
       throw providerError('invalid_output', TOOL_CUT_OFF);
     }
     return {
       text: text.join(''),
-      toolInput,
-      toolName,
+      ...callsOf(calls, req.loop),
+      raw: { provider: 'openai', items: final.output },
       model: final.model,
       usage: {
         input_tokens: final.usage?.input_tokens ?? 0,
@@ -226,9 +294,8 @@ export class NewApiProvider implements AIProvider {
       fetchOptions: { redirect: 'error' },
     });
     const text: string[] = [];
-    const args: string[] = [];
-    let toolName: string | null = null;
-    let called = false;
+    const reasoning: string[] = [];
+    const parts = new Map<number, { id: string; name: string; args: string; extra?: unknown }>();
     let finish: string | null = null;
     let model = req.model;
     let usage = { input_tokens: 0, output_tokens: 0 };
@@ -239,7 +306,7 @@ export class NewApiProvider implements AIProvider {
           max_completion_tokens: req.maxOutputTokens,
           messages: [
             { role: 'system' as const, content: `${req.system}\n\n${req.context}` },
-            ...req.messages.map((m) => ({ role: m.role, content: m.text })),
+            ...toCompletion(req.messages),
           ],
           ...(req.tools === undefined
             ? {}
@@ -250,7 +317,7 @@ export class NewApiProvider implements AIProvider {
                     name: tool.name,
                     description: tool.description,
                     parameters: tool.schema,
-                    strict: true,
+                    ...(req.loop === true ? {} : { strict: true }),
                   },
                 })),
               }),
@@ -269,36 +336,54 @@ export class NewApiProvider implements AIProvider {
         }
         const choice = chunk.choices[0];
         if (choice === undefined) continue;
-        const delta = choice.delta;
+        const delta: typeof choice.delta & { reasoning_content?: unknown } = choice.delta;
+        if (typeof delta.reasoning_content === 'string') reasoning.push(delta.reasoning_content);
         if (typeof delta.content === 'string' && delta.content !== '') {
           text.push(delta.content);
           events.text(delta.content);
         }
-        // Only the first call counts.
-        const call = delta.tool_calls?.find((c) => c.index === 0);
-        if (call !== undefined) {
-          if (!called) {
-            called = true;
-            toolName = call.function?.name ?? null;
-            events.toolStarted(toolName ?? '');
+        for (const piece of delta.tool_calls ?? []) {
+          const given: typeof piece & { extra_content?: unknown } = piece;
+          let call = parts.get(piece.index);
+          if (call === undefined) {
+            call = { id: '', name: '', args: '' };
+            parts.set(piece.index, call);
+            if (parts.size === 1 || req.loop === true) {
+              events.toolStarted(piece.function?.name ?? '');
+            }
           }
-          if (call.function?.arguments !== undefined) args.push(call.function.arguments);
+          // Some relays repeat the id and the name in every piece.
+          call.id ||= piece.id ?? '';
+          call.name ||= piece.function?.name ?? '';
+          call.args += piece.function?.arguments ?? '';
+          call.extra ??= given.extra_content;
         }
         if (choice.finish_reason !== null) finish = choice.finish_reason;
       }
     } catch (err) {
       if (err instanceof OpenAI.APIError && typeof err.status === 'number') {
         // The relay's error may echo the configured URL or request content.
-        throw providerError(codeForStatus(err.status), undefined, err.status);
+        const noTools =
+          req.tools !== undefined && err.status < 500 && /tool|function.?call/iu.test(err.message);
+        throw providerError(
+          codeForStatus(err.status),
+          noTools ? TOOLS_REFUSED : undefined,
+          err.status,
+        );
       }
       throw classify(err, req.signal);
     }
     if (finish === 'content_filter') throw providerError('content_blocked');
-    if (finish === 'length' && called) throw providerError('invalid_output', TOOL_CUT_OFF);
+    if (finish === 'length' && parts.size > 0) throw providerError('invalid_output', TOOL_CUT_OFF);
+    const sorted = [...parts].sort(([a], [b]) => a - b).map(([, part]) => part);
+    for (const part of sorted) part.id ||= `call_${randomUUID()}`;
     return {
       text: text.join(''),
-      toolInput: called ? parseArguments(args.join('')) : null,
-      toolName,
+      ...callsOf(
+        sorted.map((part) => parseCall(part.id, part.name, part.args)),
+        req.loop,
+      ),
+      raw: { provider: 'new-api', items: relayTurn(text.join(''), reasoning.join(''), sorted) },
       model,
       usage,
       finish: finish === 'length' ? 'max_tokens' : 'stop',
@@ -377,13 +462,28 @@ export class NewApiProvider implements AIProvider {
   }
 }
 
-/** A function call's JSON arguments; unparsable ones are the model's fault (`invalid_output`). */
-function parseArguments(raw: string): unknown {
-  try {
-    return JSON.parse(raw) as unknown;
-  } catch {
-    throw providerError('invalid_output', 'tool arguments are not JSON');
-  }
+/**
+ * What goes back of a relay's answer. DeepSeek's thinking models refuse the
+ * next step without `reasoning_content`; Gemini behind a relay keeps its
+ * signature in the call's `extra_content`.
+ */
+function relayTurn(
+  content: string,
+  reasoning: string,
+  calls: readonly { id: string; name: string; args: string; extra?: unknown }[],
+): RelayTurn {
+  const tool_calls = calls.map((call): RelayCall => ({
+    id: call.id,
+    type: 'function',
+    function: { name: call.name, arguments: call.args || '{}' },
+    ...(call.extra === undefined ? {} : { extra_content: call.extra }),
+  }));
+  return {
+    role: 'assistant',
+    content,
+    ...(reasoning === '' ? {} : { reasoning_content: reasoning }),
+    ...(tool_calls.length > 0 ? { tool_calls } : {}),
+  };
 }
 
 function classify(err: unknown, signal: AbortSignal): Error {

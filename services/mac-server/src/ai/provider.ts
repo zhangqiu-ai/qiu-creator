@@ -38,9 +38,49 @@ export interface AiTextResult {
   costUsd?: number | null;
 }
 
+/** One call to a tool, as the model wrote it: check `input` against the tool before running it. */
+export interface AiToolCall {
+  /** The provider's id, or one of ours when it gives none. Goes back with the result. */
+  id: string;
+  name: string;
+  input: unknown;
+  /** The input was not JSON (`loop` only): say so to the model. */
+  invalid?: true;
+}
+
+export interface AiToolResult {
+  id: string;
+  name: string;
+  /** What the model reads: JSON or a sentence. */
+  content: string;
+  failed: boolean;
+}
+
+/**
+ * An answer exactly as the provider gave it, reasoning signatures included.
+ * Never read, only sent back: Gemini and Anthropic refuse the next step of a
+ * tool loop without it. Useless to another provider, which gets `text` and
+ * `calls` instead.
+ */
+export interface AiRawTurn {
+  provider: AiProvider;
+  items: unknown;
+}
+
+export type AiChatMessage =
+  | { role: 'user'; text: string }
+  | {
+      role: 'assistant';
+      text: string;
+      calls?: readonly AiToolCall[] | undefined;
+      raw?: AiRawTurn | undefined;
+    }
+  /** The results of every call of the message before it, in its order. */
+  | { role: 'tool'; results: readonly AiToolResult[] };
+
 /**
  * A streamed chat turn (QC-208 頁間): the conversation so far, oldest first,
- * ending with the author's message. `context` is the work (its Markdown and
+ * ending with the author's message or with tool results (QC-285). `context` is the work (its Markdown and
  * the target): long and the same for every turn of a conversation, so
  * Anthropic caches it (`cache_control`); the other providers get it appended
  * to the system prompt.
@@ -49,9 +89,15 @@ export interface AiChatRequest {
   model: string;
   system: string;
   context: string;
-  messages: readonly { role: 'user' | 'assistant'; text: string }[];
+  messages: readonly AiChatMessage[];
   /**
-   * The tools the model may call, or none; only its first call counts. The
+   * A tool loop (QC-285): every call counts, an input that is not JSON is
+   * handed on as `invalid`, and the schemas need not be strict (Anthropic takes
+   * at most 20 strict tools), so the caller checks every input.
+   */
+  loop?: boolean | undefined;
+  /**
+   * The tools the model may call, or none; without `loop` only its first call counts. The
    * model decides whether to call one (`auto`): forced tool use is refused by some
    * models, and commands that must rewrite are sent without a tool instead.
    */
@@ -63,7 +109,7 @@ export interface AiChatRequest {
 export interface AiChatTool {
   name: string;
   description: string;
-  /** JSON Schema of the input: an object, every property required, no others. */
+  /** JSON Schema of the input: an object, and without `loop` every property required, no others. */
   schema: Record<string, unknown>;
 }
 
@@ -79,7 +125,36 @@ export interface AiChatResult extends AiTextResult {
   toolInput: unknown;
   /** The tool it called; null without a call. */
   toolName: string | null;
+  /** Every call, in order (QC-285). */
+  calls: readonly AiToolCall[];
+  raw: AiRawTurn;
 }
+
+/** The part of a result that comes from the calls. Without `loop` a bad input is the model's fault. */
+export function callsOf(
+  calls: readonly AiToolCall[],
+  loop: boolean | undefined,
+): Pick<AiChatResult, 'calls' | 'toolInput' | 'toolName'> {
+  const first = calls[0];
+  if (first?.invalid && loop !== true) {
+    throw providerError('invalid_output', 'tool arguments are not JSON');
+  }
+  return { calls, toolInput: first?.input ?? null, toolName: first?.name ?? null };
+}
+
+/** The input of a call from its JSON text; no text is no arguments. */
+export function parseCall(id: string, name: string, text: string): AiToolCall {
+  if (text.trim() === '') return { id, name, input: {} };
+  try {
+    return { id, name, input: JSON.parse(text) as unknown };
+  } catch {
+    return { id, name, input: text, invalid: true };
+  }
+}
+
+/** `raw.items` when it can go back to `provider`. */
+export const rawFor = (provider: AiProvider, raw: AiRawTurn | undefined): unknown =>
+  raw?.provider === provider ? raw.items : undefined;
 
 /** A file handed to a provider for later prompts (Gemini video, QC-023). */
 export interface AiFileUpload {
@@ -144,6 +219,8 @@ export class ProviderError extends Error {
 
 /** `detail` of the `invalid_output` for a chat turn whose tool input was cut off. */
 export const TOOL_CUT_OFF = 'tool input was cut off';
+/** `detail` of a refusal because the model behind a relay cannot use tools (QC-285). */
+export const TOOLS_REFUSED = 'the model does not take tools';
 
 /** Models that think count it in the output limit: a short answer needs this much more room. */
 const THINKING_TOKENS = 8192;

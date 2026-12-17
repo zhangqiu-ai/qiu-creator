@@ -1,20 +1,27 @@
+import { randomUUID } from 'node:crypto';
 import {
   ApiError,
   FunctionCallingConfigMode,
   GoogleGenAI,
+  type Content,
   type GenerateContentResponse,
+  type Part,
 } from '@google/genai';
 import {
+  callsOf,
   isAbort,
   providerError,
+  rawFor,
   ProviderError,
   TOOL_CUT_OFF,
   type AIProvider,
   type AiChatEvents,
+  type AiChatMessage,
   type AiChatRequest,
   type AiChatResult,
   type AiTextRequest,
   type AiTextResult,
+  type AiToolCall,
 } from '../provider.js';
 import type { AdapterOptions } from './anthropic.js';
 import { effectiveTimeout, fetchModelList } from './relay-models.js';
@@ -29,6 +36,48 @@ const BLOCKED_FINISH = new Set([
   'IMAGE_SAFETY',
   'IMAGE_PROHIBITED_CONTENT',
 ]);
+
+/** Ids of calls Gemini gave none: they tell our own records apart and are not sent. */
+const OWN_ID = 'own_';
+/** What Google documents for calls that come from another model and have no signature. */
+const NO_SIGNATURE = 'skip_thought_signature_validator';
+
+/**
+ * The messages as Gemini contents (QC-285). Every part of an answer goes back
+ * where it was, with its `thoughtSignature`: a call of the current turn without
+ * one is refused.
+ */
+function toContents(messages: readonly AiChatMessage[]): Content[] {
+  return messages.map((m): Content => {
+    if (m.role === 'user') return { role: 'user', parts: [{ text: m.text }] };
+    if (m.role === 'tool') {
+      return {
+        role: 'user',
+        parts: m.results.map((r) => ({
+          functionResponse: {
+            ...(r.id.startsWith(OWN_ID) ? {} : { id: r.id }),
+            name: r.name,
+            response: r.failed ? { error: r.content } : { output: r.content },
+          },
+        })),
+      };
+    }
+    const raw = rawFor('gemini', m.raw);
+    if (raw !== undefined) return { role: 'model', parts: raw as Part[] };
+    const calls = (m.calls ?? []).map((c, i): Part => ({
+      functionCall: {
+        ...(c.id.startsWith(OWN_ID) ? {} : { id: c.id }),
+        name: c.name,
+        args: c.invalid ? {} : (c.input as Record<string, unknown>),
+      },
+      ...(i === 0 ? { thoughtSignature: NO_SIGNATURE } : {}),
+    }));
+    return {
+      role: 'model',
+      parts: [...(m.text === '' && calls.length > 0 ? [] : [{ text: m.text }]), ...calls],
+    };
+  });
+}
 
 /** Gemini via the official `@google/genai` SDK (Gemini Developer API, `generateContent`). */
 export class GeminiProvider implements AIProvider {
@@ -67,16 +116,13 @@ export class GeminiProvider implements AIProvider {
       },
     });
     const text: string[] = [];
-    let toolInput: unknown = null;
-    let toolName: string | null = null;
+    const calls: AiToolCall[] = [];
+    const parts: Part[] = [];
     let last: GenerateContentResponse | undefined;
     try {
       const stream = await ai.models.generateContentStream({
         model: req.model,
-        contents: req.messages.map((m) => ({
-          role: m.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: m.text }],
-        })),
+        contents: toContents(req.messages),
         config: {
           maxOutputTokens: req.maxOutputTokens,
           abortSignal: req.signal,
@@ -106,10 +152,12 @@ export class GeminiProvider implements AIProvider {
           throw providerError('content_blocked', `prompt ${blockReason}`);
         }
         for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
-          if (part.functionCall !== undefined && toolInput === null) {
-            toolName = part.functionCall.name ?? null;
-            events.toolStarted(toolName ?? '');
-            toolInput = part.functionCall.args ?? {};
+          // An empty text part can carry the signature.
+          if (part.text !== '' || part.thoughtSignature !== undefined) parts.push(part);
+          if (part.functionCall !== undefined) {
+            const { id, name = '', args = {} } = part.functionCall;
+            if (calls.length === 0 || req.loop === true) events.toolStarted(name);
+            calls.push({ id: id ?? OWN_ID + randomUUID(), name, input: args });
           } else if (part.thought !== true && part.text !== undefined && part.text !== '') {
             text.push(part.text);
             events.text(part.text);
@@ -123,14 +171,14 @@ export class GeminiProvider implements AIProvider {
     if (finish !== undefined && BLOCKED_FINISH.has(finish)) {
       throw providerError('content_blocked', finish);
     }
-    if (finish === 'MAX_TOKENS' && toolInput !== null) {
+    if (finish === 'MAX_TOKENS' && calls.length > 0) {
       throw providerError('invalid_output', TOOL_CUT_OFF);
     }
     const usage = last?.usageMetadata;
     return {
       text: text.join(''),
-      toolInput,
-      toolName,
+      ...callsOf(calls, req.loop),
+      raw: { provider: 'gemini', items: parts },
       model: last?.modelVersion ?? req.model,
       usage: {
         input_tokens: usage?.promptTokenCount ?? 0,

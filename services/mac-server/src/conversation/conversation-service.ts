@@ -1297,7 +1297,7 @@ export class ConversationService {
   ): Promise<AiChatResult | null> {
     const said = this.live.get(reply.id) ?? '';
     const last = request.messages.at(-1);
-    if (last === undefined) return null;
+    if (last?.role !== 'user') return null;
     this.live.set(reply.id, '');
     this.saveText(reply.id, '');
     try {
