@@ -25,6 +25,7 @@
     "start:dist": "dist/bin/node dist/server.mjs",
     "asset:register": "tsx scripts/register-asset.ts",
     "eval:bot": "node --disable-warning=ExperimentalWarning --import tsx ../../scripts/bot-eval/run.ts",
+    "serve:bot": "node --disable-warning=ExperimentalWarning --import tsx ../../scripts/bot-eval/serve.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run"

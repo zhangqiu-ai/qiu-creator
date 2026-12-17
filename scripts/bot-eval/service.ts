@@ -91,7 +91,11 @@ const server = await buildServer({
   assetLibrary: { trash },
   workTrash: { trash },
 });
-const address = await server.app.listen({ host: '127.0.0.1', port: 0 });
+// Any free port, or the one serve.ts was asked for.
+const port = Number(process.env['BOT_EVAL_PORT'] ?? 0);
+if (!Number.isInteger(port) || port === 7420 || port === 7421)
+  throw new Error('7420 and 7421 belong to the real service');
+const address = await server.app.listen({ host: '127.0.0.1', port });
 process.stdout.write(`ready ${address}\n`);
 
 const stop = (): void => {

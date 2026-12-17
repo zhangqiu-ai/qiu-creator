@@ -56,3 +56,21 @@ export function fakeFfprobe(
   fs.writeFileSync(file, script, { mode: 0o755 });
   return file;
 }
+
+/** A picture one can tell from the others: a sky, hills and a lamp. */
+export function sceneBytes(hue: number): Promise<Buffer> {
+  const at = (h: number, l: number): string => `hsl(${String((hue + h) % 360)} 55% ${String(l)}%)`;
+  return sharp(
+    Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1440">
+      <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="${at(0, 30)}"/><stop offset="1" stop-color="${at(40, 75)}"/>
+      </linearGradient></defs>
+      <rect width="1080" height="1440" fill="url(#g)"/>
+      <circle cx="${String(250 + hue)}" cy="420" r="130" fill="${at(50, 88)}"/>
+      <path d="M0 980 L300 720 L560 960 L820 660 L1080 940 V1440 H0Z" fill="${at(200, 28)}"/>
+      <path d="M0 1180 L420 960 L760 1160 L1080 1020 V1440 H0Z" fill="${at(210, 18)}"/>
+    </svg>`),
+  )
+    .jpeg({ quality: 82 })
+    .toBuffer();
+}

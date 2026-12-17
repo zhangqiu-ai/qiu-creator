@@ -42,27 +42,27 @@ export interface Script {
   fill?: unknown;
 }
 
-const use =
+export const use =
   (...calls: Call[]): Step =>
   () => ({ calls: calls.map(([name, input = {}]) => ({ name, input })) });
-const then =
+export const then =
   (pick: (r: Result[]) => Call[]): Step =>
   (r) => ({ calls: pick(r).map(([name, input = {}]) => ({ name, input })) });
-const last = (r: Result[]): Result => r.at(-1) ?? {};
+export const last = (r: Result[]): Result => r.at(-1) ?? {};
 const first = (r: Result): string => r.items?.[0]?.id ?? '';
 const called = (r: Result, title: string): string =>
   r.items?.find((i) => i.title === title)?.id ?? first(r);
 const names = (r: Result): string => (r.items ?? []).map((i) => `《${i.title}》`).join('、');
-const say =
+export const say =
   (text: (r: Result[]) => string, cards: Input[] = []): Step =>
   (r) => ({
     text: text(r),
     ...(cards.length === 0 ? {} : { calls: [{ name: 'reply_cards', input: { cards } }] }),
   });
-const card = (n: number, more: Input = {}): Input => ({ from: `r${String(n)}`, ...more });
+export const card = (n: number, more: Input = {}): Input => ({ from: `r${String(n)}`, ...more });
 
-const published = (span: string): Input => ({ date: { of: 'published', in: span } });
-const find = (input: Input): Step => use(['works_find', input]);
+export const published = (span: string): Input => ({ date: { of: 'published', in: span } });
+export const find = (input: Input): Step => use(['works_find', input]);
 const count = (input: Input): Step[] => [
   find(input),
   say((r) => `${String(last(r).total)} 个。`, [card(1)]),
@@ -98,7 +98,7 @@ const create = (input: Input & { author_words: string }): Step[] => [
   use(['article_create', input]),
   say((r) => (last(r).error === undefined ? '写好了，存成草稿。' : '这次没有写成。')),
 ];
-const propose = (name: string, input: Input & { author_words: string }): Step[] => [
+export const propose = (name: string, input: Input & { author_words: string }): Step[] => [
   use([name, input]),
   say((r) => (last(r).error === undefined ? '确认一下就好。' : (last(r).error ?? ''))),
 ];
