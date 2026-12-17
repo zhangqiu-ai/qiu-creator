@@ -2,10 +2,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createClient } from '@qiu-creator/api-client';
-import type { ChangeEvent } from '@qiu-creator/contracts';
+import type { BotStreamEvent, ChangeEvent } from '@qiu-creator/contracts';
 import { buildServer, type CreatorHubServer } from '@qiu-creator/mac-server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventRelay, type Subscribe } from '../src/main/event-relay.js';
+import { botStream } from '@qiu-creator/contracts/fixtures/bot';
 import { parseSse, readEventStream } from '../src/main/sse.js';
 import type { EventStreamStatus } from '../src/shared/bridge.js';
 
@@ -201,6 +202,33 @@ describe('readEventStream against mac-server', () => {
         { onOpen: () => undefined, onEvent: () => undefined },
       ),
     ).rejects.toThrow('HTTP 401');
+  });
+
+  it('asks for the Bot stream and passes it on, leaving out what it cannot read (QC-286)', async () => {
+    const urls: string[] = [];
+    const seen: BotStreamEvent[] = [];
+    const body =
+      ': connected seq=3\n\n' +
+      botStream.map((e) => `event: bot.stream\ndata: ${JSON.stringify(e)}\n\n`).join('') +
+      'event: bot.stream\ndata: {"type":"later"}\n\n';
+    await readEventStream(
+      {
+        baseUrl: 'http://127.0.0.1:1',
+        token: 't',
+        signal: new AbortController().signal,
+        fetch: (url) => {
+          urls.push(url);
+          return Promise.resolve(new Response(body));
+        },
+      },
+      {
+        onOpen: () => undefined,
+        onEvent: () => undefined,
+        onBotStream: (event) => seen.push(event),
+      },
+    );
+    expect(urls).toEqual(['http://127.0.0.1:1/api/v1/events?bot_stream=1']);
+    expect(seen).toEqual(botStream);
   });
 
   it('gives up on a silent stream after the idle timeout', async () => {

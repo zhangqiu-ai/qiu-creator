@@ -473,6 +473,39 @@
 :root[data-shell='v2'] .pcheck__row > .ui-btn {
   margin-top: -3px;
 }
+/* What to do about a field, and under it copying what it says (QC-283). */
+:root[data-shell='v2'] .pcheck__acts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  margin-top: -3px;
+}
+:root[data-shell='v2'] .pcheck__sum {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+:root[data-shell='v2'] .pcheck__sum > .pcheck__line {
+  margin-top: 4px;
+}
+:root[data-shell='v2'] .copy-btn {
+  flex: none;
+  gap: 4px;
+  color: var(--ui-text-secondary);
+}
+/* Its padding hangs out, so its text ends where the row does. */
+:root[data-shell='v2'] .pcheck__acts > .copy-btn {
+  margin-right: -8px;
+}
+:root[data-shell='v2'] .copy-btn.ui-btn.ui-btn--sm[data-result='copied'] {
+  color: var(--ui-status-success);
+}
+:root[data-shell='v2'] .copy-btn.ui-btn.ui-btn--sm[data-result='failed'] {
+  color: var(--ui-status-error);
+}
 :root[data-shell='v2'] .pcheck__row[data-level='ok'] > svg {
   color: var(--ui-status-success);
 }

@@ -1,11 +1,14 @@
 import {
   AGENT_ACTIVITY_EVENT,
   AgentActivityEventSchema,
+  BOT_STREAM_EVENT,
+  BotStreamEventSchema,
   CONVERSATION_STREAM_EVENT,
   ChangeEventSchema,
   ConversationStreamEventSchema,
   EVENTS_PATH,
   type AgentActivityEvent,
+  type BotStreamEvent,
   type ChangeEvent,
   type ConversationStreamEvent,
 } from '@qiu-creator/contracts';
@@ -25,6 +28,11 @@ export interface SseHandlers {
    * the conversation.
    */
   onConversationStream?: (event: ConversationStreamEvent) => void;
+  /**
+   * QC-286: an `event: bot.stream` block (QC-285), a Bot reply as it is written. No id, never
+   * replayed: after a reconnect the renderer reads the turns again.
+   */
+  onBotStream?: (event: BotStreamEvent) => void;
 }
 
 export interface SseOptions {
@@ -106,7 +114,7 @@ export async function readEventStream(options: SseOptions, handlers: SseHandlers
     };
     if (options.lastEventId !== undefined) headers['last-event-id'] = String(options.lastEventId);
     touch();
-    const res = await doFetch(`${options.baseUrl}${EVENTS_PATH}`, {
+    const res = await doFetch(`${options.baseUrl}${EVENTS_PATH}?bot_stream=1`, {
       headers,
       signal: local.signal,
       redirect: 'error',
@@ -151,6 +159,11 @@ export async function readEventStream(options: SseOptions, handlers: SseHandlers
         if (block.event === CONVERSATION_STREAM_EVENT) {
           const stream = ConversationStreamEventSchema.safeParse(safeJson(block.data));
           if (stream.success) handlers.onConversationStream?.(stream.data);
+          continue;
+        }
+        if (block.event === BOT_STREAM_EVENT) {
+          const stream = BotStreamEventSchema.safeParse(safeJson(block.data));
+          if (stream.success) handlers.onBotStream?.(stream.data);
           continue;
         }
         const event = ChangeEventSchema.safeParse(safeJson(block.data));

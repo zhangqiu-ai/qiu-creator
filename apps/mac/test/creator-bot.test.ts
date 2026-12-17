@@ -1,10 +1,10 @@
-import { ApiError, type CreatorHubBotApi } from '@qiu-creator/api-client';
+import { ApiError, createClient, type CreatorHubBotApi } from '@qiu-creator/api-client';
 import { BotSendRequestSchema, type BotPage, type BotTask } from '@qiu-creator/contracts';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { setLocale } from '../src/renderer/i18n.js';
 import { displayText, noticeText, term } from '../src/renderer/memory/messages.js';
-import { BotTaskRow } from '../src/renderer/CreatorBot.js';
+import { BotTurn, type BotTurnProps } from '../src/renderer/bot/BotTurn.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
   activeTask,
@@ -46,6 +46,10 @@ function fixture(items: BotTask[] = []) {
   const resolve = vi.fn<CreatorHubBotApi['resolve']>();
   const recall = vi.fn<CreatorHubBotApi['recall']>();
   const deleteReply = vi.fn<CreatorHubBotApi['deleteReply']>();
+  const get = vi.fn<CreatorHubBotApi['get']>();
+  const retry = vi.fn<CreatorHubBotApi['retry']>();
+  const join = vi.fn<CreatorHubBotApi['join']>();
+  const undo = vi.fn<CreatorHubBotApi['undo']>();
   const session = new CreatorBotSession({
     list,
     send,
@@ -53,36 +57,52 @@ function fixture(items: BotTask[] = []) {
     resolve,
     recall,
     deleteReply,
-    get: vi.fn<CreatorHubBotApi['get']>(),
-    retry: vi.fn<CreatorHubBotApi['retry']>(),
-    join: vi.fn<CreatorHubBotApi['join']>(),
-    undo: vi.fn<CreatorHubBotApi['undo']>(),
+    get,
+    retry,
+    join,
+    undo,
   });
-  return { session, list, send, cancel, resolve };
+  return { session, list, send, cancel, resolve, get, retry, join, undo };
+}
+
+const client = createClient({ baseUrl: 'http://127.0.0.1:1', token: '' });
+function renderTurn(item: BotTask, more: Partial<BotTurnProps> = {}): string {
+  return renderToStaticMarkup(
+    createElement(BotTurn, {
+      task: item,
+      newest: true,
+      host: { client, openWork: vi.fn(), openHistory: vi.fn() },
+      actions: {
+        undo: vi.fn(),
+        retryStep: vi.fn(),
+        resolve: vi.fn(),
+        edit: vi.fn(),
+        again: vi.fn(),
+        pick: vi.fn(),
+        retrying: undefined,
+      },
+      onStop: vi.fn(),
+      onRetry: vi.fn(),
+      onReview: vi.fn(),
+      ready: true,
+      onAsk: vi.fn(),
+      onOpenServices: vi.fn(),
+      ...more,
+    }),
+  );
 }
 
 describe('Creator Bot', () => {
-  it('keeps progress, stop, retry and results on the applicable message', () => {
-    const { session } = fixture();
-    const row = (item: BotTask) =>
-      renderToStaticMarkup(
-        createElement(BotTaskRow, {
-          session,
-          task: item,
-          onRetry: vi.fn(),
-          onEdit: vi.fn(),
-          resolving: false,
-          canRetry: true,
-          onOpen: vi.fn(),
-        }),
-      );
+  it('shows replies from before the cards: waiting, sources, retry and the work', () => {
+    const row = renderTurn;
     const waiting = row({
       ...task(1, 'waiting'),
       next_run_at: '2026-12-11T00:00:00Z',
       steps: [{ label: '發布檢查', status: 'waiting', detail: '缺少封面' }],
     });
-    for (const label of ['等待中', '下次執行', '發布檢查', '缺少封面', '停止'])
-      expect(waiting).toContain(label);
+    for (const label of ['等待中', '下次執行', '停止']) expect(waiting).toContain(label);
+    // Steps are technical details: there for who asks.
+    expect(waiting).not.toContain('缺少封面');
     expect(waiting).not.toContain('重試');
     const sourced = row({
       ...task(4),
@@ -104,7 +124,7 @@ describe('Creator Bot', () => {
       work_id: crypto.randomUUID(),
       work_title: '河岸',
     });
-    for (const label of ['已完成', '複製回覆', '河岸', '開啟作品', '&lt;script&gt;'])
+    for (const label of ['訊息選項', '河岸', '開啟作品', '&lt;script&gt;'])
       expect(result).toContain(label);
     const proactive = row({
       ...task(5),
@@ -113,7 +133,7 @@ describe('Creator Bot', () => {
       reply: '到點啦～之前約好這個時候提醒你「練習寫作」，現在方便開始嗎？',
     });
     expect(proactive).toContain('到點啦');
-    expect(proactive).not.toContain('bot-task__user');
+    expect(proactive).not.toContain('bx-me');
   });
 
   it('renders friendly source names without internal IDs or unknown status codes', () => {
@@ -203,18 +223,8 @@ describe('Creator Bot', () => {
     const waiting = { ...task(1, 'waiting'), confirmation };
     const { session, resolve } = fixture([waiting]);
     await session.refresh();
-    const html = renderToStaticMarkup(
-      createElement(BotTaskRow, {
-        session,
-        task: waiting,
-        onRetry: vi.fn(),
-        onEdit: vi.fn(),
-        resolving: false,
-        canRetry: true,
-        onOpen: vi.fn(),
-      }),
-    );
-    expect(html).toContain('確認已逾時');
+    const html = renderTurn(waiting);
+    expect(html).toContain('這個確認過期了');
     expect(html).not.toContain('>確認<');
     expect(html).not.toContain('停止');
     expect(html).not.toContain(confirmation.id);

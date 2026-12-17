@@ -187,7 +187,7 @@ for (const lang of LANGS) {
       await expect(button('bot.clear')).toHaveCount(0);
       await send.click();
       const answer = log.getByRole('article').filter({ hasText: followUp });
-      await expect(answer.getByRole('status')).toHaveText(translate(lang, 'bot.succeeded'));
+      await expect(answer).toHaveAttribute('data-status', 'succeeded');
       await expect(status).toHaveText(translate(lang, 'bot.waiting'));
       await stop.click();
       await expect(status).toHaveText(translate(lang, 'bot.cancelled'));

@@ -5,6 +5,7 @@
  */
 import type {
   AgentActivityEvent,
+  BotStreamEvent,
   ChangeEvent,
   ConversationStreamEvent,
   UploadAssetResponse,
@@ -108,6 +109,8 @@ export interface CreatorHubBridge {
   onAgentActivity: (listener: (event: AgentActivityEvent) => void) => () => void;
   /** QC-209: 頁間 reply deltas and ends (QC-208 `conversation.stream`). */
   onConversationStream: (listener: (event: ConversationStreamEvent) => void) => () => void;
+  /** QC-286: a Bot reply as it is written (QC-285 `bot.stream`). */
+  onBotStream: (listener: (event: BotStreamEvent) => void) => () => void;
   onEventStatus: (listener: (status: EventStreamStatus) => void) => () => void;
   eventStatus: () => Promise<EventStreamStatus>;
 
@@ -291,6 +294,7 @@ export const IPC = {
   event: 'creatorhub:event',
   agentActivity: 'creatorhub:agent-activity',
   conversationStream: 'creatorhub:conversation-stream',
+  botStream: 'creatorhub:bot-stream',
   eventStatus: 'creatorhub:event-status',
   getEventStatus: 'creatorhub:get-event-status',
   pickAndUpload: 'creatorhub:pick-and-upload',
@@ -337,6 +341,11 @@ export const ASSET_SCHEME = 'qc-asset';
 
 export function thumbnailUrl(assetId: string): string {
   return `${ASSET_SCHEME}://thumbnail/${encodeURIComponent(assetId)}`;
+}
+
+/** A work's card image (QC-061); `version` changes with the picture, so it can be cached. */
+export function workThumbnailUrl(workId: string, version: string): string {
+  return `${ASSET_SCHEME}://work-thumbnail/${encodeURIComponent(workId)}/${encodeURIComponent(version)}`;
 }
 
 /**

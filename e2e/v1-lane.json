@@ -68,6 +68,11 @@
   ],
   "v2Only": [
     {
+      "file": "publish-copy-v2.spec.ts",
+      "title": "*",
+      "why": "複製按鈕在 v2 的適配欄位列與發布檢查，v1 沒有這個介面"
+    },
+    {
       "file": "ai-round4-v2.spec.ts",
       "title": "v2 未命名的作品：創作、適配、發布都算缺標題，也都能用 AI 補（QC-268）",
       "why": "v2 的適配、發布檢查與對話面板，v1 沒有這個介面"

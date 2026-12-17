@@ -4,6 +4,7 @@ import { ai } from './ai.js';
 import { aiServices } from './aiServices.js';
 import { assets } from './assets.js';
 import { bot } from './bot.js';
+import { botReply } from './bot-reply.js';
 import { common } from './common.js';
 import { create } from './create.js';
 import { draft } from './draft.js';
@@ -57,6 +58,7 @@ export const catalog = {
   assets,
   ai,
   bot,
+  botReply,
   serviceSettings,
   editor,
   library,

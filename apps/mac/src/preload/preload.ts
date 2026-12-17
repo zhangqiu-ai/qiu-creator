@@ -1,5 +1,6 @@
 import type {
   AgentActivityEvent,
+  BotStreamEvent,
   ChangeEvent,
   ConversationStreamEvent,
 } from '@qiu-creator/contracts';
@@ -82,6 +83,10 @@ const bridge: CreatorHubBridge = {
   onConversationStream: (listener) =>
     listen(IPC.conversationStream, (p) => {
       listener(p as ConversationStreamEvent);
+    }),
+  onBotStream: (listener) =>
+    listen(IPC.botStream, (p) => {
+      listener(p as BotStreamEvent);
     }),
   onEventStatus: (listener) =>
     listen(IPC.eventStatus, (p) => {
