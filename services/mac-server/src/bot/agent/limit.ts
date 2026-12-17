@@ -7,8 +7,14 @@ export const MAX_STEPS = 8;
 
 /** A usual step, rounded up from what was measured (QC-289: 8,500 in, a few hundred out). */
 const STEP = { input: 12_000, output: 1_500 };
-/** The longest answer asked for; a relay's model is unknown, and many refuse more. */
+/** The longest answer asked for, for a step that writes. */
 export const ANSWER = 16_000;
+/**
+ * A step that looks up or tells what was found: a few hundred tokens of words
+ * or calls, and room to think. Cut off, it is asked again with twice as much.
+ */
+export const LOOK_ANSWER = 4_000;
+export const LOOK_THINKING = 4_000;
 /** What is held back before a call is sent: a long question, and the answer asked for again with twice the room. */
 const HELD = { input: 30_000, output: retryLimit(outputLimit('gemini', ANSWER)) };
 const USUAL_USD = 0.5;

@@ -6,12 +6,14 @@ import { fold } from '../../memory/retrieval.js';
  * telling what was found needs little; writing needs more. `null` leaves it to
  * the provider. Set with CREATORHUB_BOT_THINKING=<look>,<write>, each `low`,
  * `medium`, `high` or `default`, to compare settings without a new build.
+ * Whether a step writes also decides how long its answer may be (limit.ts).
  */
 export interface Thinking {
   look: AiEffort | null;
   write: AiEffort | null;
 }
-export const THINKING: Thinking = { look: 'low', write: 'medium' };
+/** Low for both: in the second real sample writing was as good, and much quicker (QC-289). */
+export const THINKING: Thinking = { look: 'low', write: 'low' };
 
 const LEVELS: Readonly<Record<string, AiEffort | null>> = {
   low: 'low',
@@ -25,7 +27,7 @@ export function thinkingFrom(setting: string | undefined): Thinking {
   const [look, write, ...more] = setting.split(',').map((s) => LEVELS[s.trim()]);
   if (look === undefined || write === undefined || more.length > 0)
     throw new Error(
-      'CREATORHUB_BOT_THINKING is <look>,<write>, each low, medium, high or default: low,medium',
+      'CREATORHUB_BOT_THINKING is <look>,<write>, each low, medium, high or default: low,low',
     );
   return { look, write };
 }

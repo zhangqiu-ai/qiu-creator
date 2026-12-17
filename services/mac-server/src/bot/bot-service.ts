@@ -34,7 +34,8 @@ import { bare } from './agent/authorize.js';
 import { editCard, fitting, picked } from './agent/cards.js';
 import { platformName, rowOf, rowsOf } from './agent/find.js';
 import { chatTools, opening } from './agent/instructions.js';
-import { ANSWER, MAX_STEPS, turnLimit } from './agent/limit.js';
+import { ANSWER, LOOK_ANSWER, LOOK_THINKING, MAX_STEPS, turnLimit } from './agent/limit.js';
+import { ABOUT } from './agent/snapshot.js';
 import { parted, suggestions, visible } from './agent/reply.js';
 import { aroundQuotes, explained, phrase, wording } from './agent/script.js';
 import { THINKING, writes, type Thinking } from './agent/thinking.js';
@@ -1469,6 +1470,13 @@ export class BotService {
       openWork: r.sentWork,
       left: this.left(r),
       seen: r.seen,
+      found: new Set(
+        r.results.flatMap(([ref, cards]) =>
+          ref.startsWith('s')
+            ? []
+            : cards.flatMap((c) => (c.kind === 'works' ? c.items.map((w) => w.id) : [])),
+        ),
+      ),
       provider: { provider: this.provider(r), model: r.choice?.model ?? r.input.model },
     };
   }
@@ -1524,6 +1532,7 @@ export class BotService {
           .filter((c) => c.change.state === 'done')
           .map((c) => [c.change.label, c.change.note, c.work?.title].filter(Boolean).join(' ')),
       });
+      r.results = r.opening.results.filter(([, cards]) => cards.length > 0);
       for (const j of r.joins) j.taken = true;
       if (r.redo) r.log.push({ role: 'user', text: r.redo.note });
     }
@@ -1565,7 +1574,9 @@ export class BotService {
       },
       step,
       // A relay's model is unknown, and many refuse more.
-      outputLimit(provider, provider === 'new-api' ? 8192 : ANSWER),
+      writing
+        ? outputLimit(provider, provider === 'new-api' ? 8192 : ANSWER)
+        : outputLimit(provider, LOOK_ANSWER, LOOK_THINKING),
       this.left(r),
     );
     memory.attach(turn, job.id, r.memories, r.read);
@@ -1722,7 +1733,7 @@ export class BotService {
       !r.changes.length &&
       !r.proposals.length
     )
-      r.shown = fitting(reply, results, r.sentWork);
+      r.shown = fitting(reply, results, r.sentWork, ABOUT);
     this.compose(r);
     const next = suggestions(r.reply?.next ?? [], task.cards ?? [], task.text);
     if (next.length > 0) task.next = next;

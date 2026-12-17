@@ -17,6 +17,28 @@ export class Failure extends Error {
   }
 }
 
+/** Why the provider did not answer, in words that say what helps. */
+const NOT_ANSWERED: Readonly<Record<string, (t: Say) => string>> = {
+  provider_unavailable: (t) =>
+    t(
+      '連線斷了，AI 服務沒有回應。再試一次就好。',
+      '连线断了，AI 服务没有回应。再试一次就好。',
+      'The connection to the AI service dropped. Just try again.',
+    ),
+  timeout: (t) =>
+    t(
+      'AI 服務太久沒有回應，先停下了。再試一次；常常這樣的話，可以把要求拆小一點。',
+      'AI 服务太久没有回应，先停下了。再试一次；常常这样的话，可以把要求拆小一点。',
+      'The AI service took too long, so this stopped. Try again; if it keeps happening, ask for less at a time.',
+    ),
+  rate_limited: (t) =>
+    t(
+      'AI 服務說這個帳號的用量或額度到上限了。等一下再試，或在「設定 → AI 服務」換一個模型。',
+      'AI 服务说这个账号的用量或额度到上限了。等一下再试，或在“设置 → AI 服务”换一个模型。',
+      'The AI service says this account reached its usage limit. Try again later, or pick another model in Settings → AI services.',
+    ),
+};
+
 export function failureOf(job: AiJobRecord): Failure {
   const detail = job.error_detail ?? job.error;
   if (job.error_detail === SPEND_LIMIT) return new Failure('budget');
@@ -24,7 +46,7 @@ export function failureOf(job: AiJobRecord): Failure {
     case 'rate_limited':
     case 'timeout':
     case 'provider_unavailable':
-      return new Failure('unavailable', undefined, detail);
+      return new Failure('unavailable', NOT_ANSWERED[job.error_code], detail);
     case 'missing_key':
     case 'invalid_key':
     case 'consent_required':
@@ -32,6 +54,20 @@ export function failureOf(job: AiJobRecord): Failure {
       return new Failure('setup_needed', undefined, detail);
     case 'content_blocked':
       return new Failure('refused', undefined, detail);
+    case 'bad_request':
+      if (job.error_detail?.includes(TOOLS_REFUSED) === true)
+        return new Failure('tools_unsupported', undefined, detail);
+      // The provider would not take the request: mostly the model or an option of it.
+      return new Failure(
+        'unknown',
+        (t) =>
+          t(
+            'AI 服務不接受這次的請求，多半是目前的模型不支援。可以在「設定 → AI 服務」換一個模型再試。',
+            'AI 服务不接受这次的请求，多半是目前的模型不支援。可以在“设置 → AI 服务”换一个模型再试。',
+            'The AI service did not accept this request, most likely because of the model. Pick another one in Settings → AI services and try again.',
+          ),
+        detail,
+      );
     default:
       return new Failure(
         job.error_detail?.includes(TOOLS_REFUSED) ? 'tools_unsupported' : 'unknown',
@@ -88,9 +124,9 @@ export function failureText(failure: Failure, t: Say): string {
       );
     default:
       return t(
-        '這次沒能完成。可以再試一次，或換一個模型。',
-        '这次没能完成。可以再试一次，或换一个模型。',
-        'This did not work. Try again, or pick another model.',
+        '這次沒能完成。可以再試一次。',
+        '这次没能完成。可以再试一次。',
+        'This did not work. Try again.',
       );
   }
 }

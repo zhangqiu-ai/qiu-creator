@@ -136,6 +136,10 @@ describe('suggestions', () => {
     const fine = ['把第二段刪掉', '最後一段移到前面', '各個狀態有幾件'];
     expect(suggestions(fine, none, '')).toEqual(fine);
     expect(suggestions(['刪掉這篇', '放進旅行項目', '移到回收站'], none, '')).toEqual([]);
+    // Only half of it can be done: the cover is the author's.
+    expect(suggestions(['把封面和發布資料補齊', '補齊發布資料'], none, '')).toEqual([
+      '補齊發布資料',
+    ]);
   });
   it('do not repeat the author, the cards or their buttons', () => {
     const item = { id: '00000000-0000-4000-8000-000000000001', title: '河流' };
@@ -163,7 +167,7 @@ describe('how long the model thinks', () => {
     expect(writes('第二段改得輕鬆一點', at(true, true))).toBe(false);
   });
   it('can be set to compare', () => {
-    expect(thinkingFrom(undefined)).toEqual({ look: 'low', write: 'medium' });
+    expect(thinkingFrom(undefined)).toEqual({ look: 'low', write: 'low' });
     expect(thinkingFrom('default,high')).toEqual({ look: null, write: 'high' });
     expect(() => thinkingFrom('fast')).toThrow('CREATORHUB_BOT_THINKING');
   });
@@ -183,7 +187,7 @@ describe('how long the model thinks', () => {
     if (setting === null) expect(body).not.toMatch(/thinkingLevel|"reasoning":|output_config/);
     else expect(body).toContain(setting);
   });
-  it('changes to the longer one once the text to change was read', async () => {
+  it('gives a step that writes room for a long answer, and a look-up a short one', async () => {
     const { s, fake } = await start();
     const work = await s.client.works.create({ title: '河流', markdown: '河水向東。' });
     fake.script(
@@ -196,9 +200,10 @@ describe('how long the model thinks', () => {
       says('改好了。'),
     );
     await ask(s, '向東改成向西', { work_id: work.id });
+    expect(fake.seen.map((x) => x.body['max_output_tokens'])).toEqual([8_000, 24_192, 8_000]);
     expect(fake.seen.map((x) => (x.body['reasoning'] as { effort: string }).effort)).toEqual([
       'low',
-      'medium',
+      'low',
       'low',
     ]);
   });
@@ -236,19 +241,39 @@ describe('what the model is told', () => {
     expect(wording('zh-Hant')('還沒「好」')).toBe('還沒「好」');
   });
 
-  it('starts the same, letter by letter, for every question in one language', async () => {
-    const { s, fake } = await start();
-    const work = await s.client.works.create({ title: '河流' });
-    fake.script('openai', says('好。'), says('好。'));
-    await ask(s, '你好');
-    await ask(s, '說說這篇', { work_id: work.id });
-    const [first, second] = fake.seen.map((x) => x.body);
-    expect(second?.['tools']).toEqual(first?.['tools']);
-    // Everything up to the time of the day.
-    const [a, b] = [first, second].map((x) => String(x?.['instructions']).split('現在是 2')[0]);
-    expect(a).toContain('# 怎麼回答');
-    expect(b).toBe(a);
-  });
+  // What changes between turns comes after the tools and instructions, or no cache is ever used.
+  it.each(PROVIDERS)(
+    'sends %s the same instructions and tools, letter by letter, for every question',
+    async (p) => {
+      const { s, fake } = await start();
+      await setUp(s, p);
+      const work = await s.client.works.create({ title: '河流' });
+      fake.script(p, says('好。'), says('好。'));
+      await ask(s, '你好', { provider: p, ...modelOf(p) });
+      await ask(s, '說說這篇', { provider: p, work_id: work.id, ...modelOf(p) });
+      const [first, second] = fake.for(p).map((x) => x.body);
+      const fixed = (body: Record<string, unknown> | undefined) => {
+        const { tools, instructions, systemInstruction, system, messages } = body ?? {};
+        const config = (body?.['config'] ?? {}) as Record<string, unknown>;
+        const chat = Array.isArray(messages)
+          ? (messages as { role: string }[]).filter((m) => m.role === 'system')
+          : undefined;
+        return JSON.stringify([
+          tools ?? config['tools'],
+          instructions ?? systemInstruction ?? config['systemInstruction'],
+          // Anthropic: the first block; the context is a block of its own after it.
+          Array.isArray(system) ? system[0] : system,
+          chat,
+        ]);
+      };
+      expect(fixed(first)).toContain('author_wants');
+      expect(fixed(first)).toContain('怎麼回答');
+      expect(fixed(first)).not.toMatch(/現在是 2|剛剛算好/u);
+      expect(fixed(second)).toBe(fixed(first));
+      // The time and the library are still sent, after them.
+      expect(JSON.stringify(second)).toMatch(/現在是 2[^]*剛剛算好/u);
+    },
+  );
 
   it('explains every tool once, without what only the Mac checks', () => {
     const tools = JSON.stringify(chatTools(TOOLS, 'zh-Hant'));
@@ -270,5 +295,60 @@ describe('the most one reply may cost', () => {
       expect(usd).toBeLessThanOrEqual(3);
       expect((MAX_STEPS - 1) * step + held).toBeLessThanOrEqual(usd);
     }
+  });
+});
+
+describe('what the library is like now', () => {
+  it('answers a simple question with one question to the model, and its card', async () => {
+    const { s, fake } = await start();
+    for (const title of ['晨跑', '夜市'])
+      await s.client.works.create({ title, status: 'published' });
+    await s.client.works.create({ title: '草稿一', status: 'drafting' });
+    fake.script('openai', says('今天發了 2 件。'), says('你好。'), says('還有 1 件草稿。'));
+    const today = await ask(s, '今天發了幾件');
+    expect(fake.seen).toHaveLength(1);
+    const told = sent(fake.seen[0]);
+    expect(told).toContain('作品庫現況');
+    expect(told).toMatch(/今天發布\\":2,\\"works\\":\[\\"(?:晨跑|夜市)/u);
+    expect(today).toMatchObject({
+      status: 'succeeded',
+      cards: [{ kind: 'works', total: 2, show: 'published' }],
+    });
+    // Nothing that was known before is put under a reply that is not about it.
+    expect((await ask(s, '你好')).cards).toEqual([]);
+    expect((await ask(s, '還有草稿嗎')).cards).toMatchObject([{ kind: 'groups', total: 3 }]);
+    expect(fake.seen).toHaveLength(3);
+  });
+});
+
+describe('a work the author describes', () => {
+  it('is looked up by their words, not picked from what the library is like now', async () => {
+    const { s, fake } = await start();
+    for (const title of ['陽台種番茄', '陽台的貓', '陽台種菜日記'])
+      await s.client.works.create({ title, markdown: '陽台。' });
+    fake.script(
+      'openai',
+      uses(['works_find', { text: '陽台種菜日記' }]),
+      uses(['works_find', { text: '陽台' }]),
+      says('有三篇和陽台有關，想看哪一篇？'),
+      uses(['works_find', { text: '陽台種菜日記' }]),
+      says('找到了。'),
+    );
+    await ask(s, '打開陽台那篇');
+    const told = sent(fake.seen[1]);
+    expect(told).toContain('作者沒有說《陽台種菜日記》');
+    expect(told).not.toContain('"total":1');
+    // Named by the author, it is looked up at once.
+    await ask(s, '打開陽台種菜日記');
+    expect(sent(fake.seen[4])).not.toContain('作者沒有說');
+    // Found by a look-up of this turn, it is known.
+    fake.script(
+      'openai',
+      uses(['works_find', { text: '陽台' }]),
+      uses(['works_find', { text: '陽台種菜日記' }]),
+      says('就是這篇。'),
+    );
+    await ask(s, '陽台那幾篇裡寫種菜的那篇');
+    expect(sent(fake.seen[7])).not.toContain('作者沒有說');
   });
 });

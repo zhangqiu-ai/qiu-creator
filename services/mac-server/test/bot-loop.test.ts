@@ -366,7 +366,9 @@ describe('stopping and trying again', () => {
     const t = await ask(s, '河流有多長', { interface_language: 'en' });
     expect(t).toMatchObject({ status: 'failed', error: { code: 'unknown' }, attempt: 1 });
     // Words for the author, in the language of the question; the provider's in the details.
-    expect(t.reply).toBe('This did not work. Try again, or pick another model.');
+    expect(t.reply).toBe(
+      'The AI service did not accept this request, most likely because of the model. Pick another one in Settings → AI services and try again.',
+    );
     expect(t.details?.error).toContain('nope');
     expect(await status(s.client.bot.retry(t.id, { attempt: 3 }))).toBe(409);
     const once = await s.client.bot.retry(t.id, { attempt: 1 });
@@ -616,7 +618,7 @@ describe('a provider that does not answer', () => {
     fake.script('openai', ...Array.from({ length: 10 }, () => fail('openai', 503)));
     const t = await ask(s, '你好嗎', { interface_language: 'zh-Hans' });
     expect(t).toMatchObject({ status: 'failed', error: { code: 'unavailable' } });
-    expect(t.reply).toBe('这次没能完成，AI 服务暂时没有回应。');
+    expect(t.reply).toBe('连线断了，AI 服务没有回应。再试一次就好。');
   });
 
   it('is not there at all: the Mac still checks, and says what to set up', async () => {

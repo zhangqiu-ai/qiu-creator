@@ -62,6 +62,8 @@ export interface ToolContext extends Services {
   workId: string | null;
   /** The revision of each work whose whole text the model has. */
   seen: Record<string, string>;
+  /** Works a look-up of this turn showed (not the snapshot): their titles are known. */
+  found: ReadonlySet<string>;
   provider: { provider: NonNullable<BotSendRequest['provider']>; model: string | undefined };
 }
 
