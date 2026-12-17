@@ -93,6 +93,12 @@ function toCompletion(
   });
 }
 
+/**
+ * The GPT-5 family takes `reasoning.effort` low, medium and high
+ * (developers.openai.com, reasoning, 2026-12-17); its pro models only high.
+ */
+const REASONS = /^gpt-5(?:\.\d+)?(?:-(?:mini|nano))?(?:-\d{4}-\d{2}-\d{2})?$/u;
+
 /** GPT via the official `openai` SDK (Responses API). */
 export class OpenAIProvider implements AIProvider {
   readonly id = 'openai' as const;
@@ -130,6 +136,9 @@ export class OpenAIProvider implements AIProvider {
           instructions: `${req.system}\n\n${req.context}`,
           input: toInput(req.messages),
           max_output_tokens: req.maxOutputTokens,
+          ...(req.effort !== undefined && REASONS.test(req.model)
+            ? { reasoning: { effort: req.effort } }
+            : {}),
           ...(req.tools === undefined
             ? {}
             : {

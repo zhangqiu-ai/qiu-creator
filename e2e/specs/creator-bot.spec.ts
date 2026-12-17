@@ -31,10 +31,7 @@ const uses = (name: string, input: Record<string, unknown>) =>
   streamed('anthropic', { chunks: [], calls: [{ name, input }] });
 const says = (text: string, used: string[] = []) =>
   streamed('anthropic', {
-    chunks: [text],
-    ...(used.length === 0
-      ? {}
-      : { calls: [{ name: 'reply_cards', input: { used_memory: used } }] }),
+    chunks: used.length === 0 ? [text] : [text, `\n\n§§${JSON.stringify({ used_memory: used })}`],
   });
 
 async function openBot(page: Page) {

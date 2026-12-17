@@ -10,6 +10,7 @@ import {
   SCRIPTS,
   after,
   use,
+  wish,
   type Result,
   type Step,
 } from './steps.js';
@@ -287,8 +288,9 @@ const settledOn = ({ id, title }: { id: string; title: string }): Step[] => [
   say(() => `好，就说《${title}》。`),
 ];
 
-const ADDED = '（作者補充，是同一個要求的一部分）';
-const GO_ON = '（剛才停在這裡。';
+/** As the Mac writes them for an author whose app is in 简体. */
+const ADDED = '（作者补充，是同一个要求的一部分）';
+const GO_ON = '（刚才停在这里。';
 
 export function talk(failForMs = 6_000): Brain {
   const failing = new Map<string, number>();
@@ -314,11 +316,12 @@ export function talk(failForMs = 6_000): Brain {
     const answer = steps?.[asked.rounds]?.(asked.results);
     if (answer === undefined)
       return {
-        text: `这是测试用的假模型，只听得懂固定的几句，例如“${TALK[1]?.say ?? ''}”。`,
-        calls: [{ name: 'reply_cards', input: { next: TALK.slice(1, 4).map((t) => t.say) } }],
+        text: `这是测试用的假模型，只听得懂固定的几句，例如“${TALK[1]?.say ?? ''}”。${wish({
+          next: TALK.slice(1, 4).map((t) => t.say),
+        })}`,
       };
     return added.length === 0 || answer.text === undefined
       ? answer
-      : { ...answer, text: `${answer.text}\n\n你后来补充的也算进去了：${added.join('；')}` };
+      : { ...answer, text: `你后来补充的也算进去了：${added.join('；')}\n\n${answer.text}` };
   };
 }

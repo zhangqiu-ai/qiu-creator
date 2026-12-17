@@ -170,10 +170,33 @@ describe('cards', () => {
     expect(picked([{ from: 'r1', kind: 'works', pick: ['made-up'] }], results)).toEqual([]);
     expect(picked([{ from: 'r9' }], results)).toEqual([]);
   });
-  it('show the works a reply names when the model asked for none', () => {
+  it('are picked by what the reply speaks of when the model says nothing', () => {
     expect(fitting('是《山色》。', results)).toMatchObject([
       { total: 1, items: [{ title: '山色' }] },
     ]);
-    expect(fitting('共 2 件。', results)).toEqual([]);
+    expect(fitting('共 2 件。', results)).toEqual([list]);
+    // All of them, although it names one.
+    expect(fitting('有两件，最近改的是《山色》。', results)).toEqual([list]);
+    expect(fitting('都還沒發。', results)).toEqual([list]);
+    // What else was looked at does not belong under this.
+    expect(fitting('沒有找到寫燈塔的。', results)).toEqual([]);
+    const choices = BotCardSchema.parse({ kind: 'choices', items });
+    const both = new Map([['r1', [list, choices]]]);
+    expect(fitting('你說的是哪一篇？', both)).toEqual([choices]);
+    // An earlier look-up the reply speaks of counts more than a later one it does not.
+    const other = BotCardSchema.parse({
+      kind: 'works',
+      total: 1,
+      items: [{ ...items[0], id: '00000000-0000-4000-8000-000000000009', title: '燈塔' }],
+      show: 'status',
+    });
+    expect(fitting('是《山色》。', new Map([...results, ['r2', [other]]]))).toMatchObject([
+      { items: [{ title: '山色' }] },
+    ]);
+    // The work in front of the author needs no card, unless the reply names it.
+    const open = new Map([['r2', [other]]]);
+    const id = '00000000-0000-4000-8000-000000000009';
+    expect(fitting('寫的是海邊的晚上。', open, id)).toEqual([]);
+    expect(fitting('寫的是海邊的晚上。', open)).toHaveLength(1);
   });
 });

@@ -40,6 +40,8 @@ function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
     'HTTPS_PROXY',
     'HTTP_PROXY',
     'NODE_USE_ENV_PROXY',
+    // How long the model thinks: <look>,<write>, to compare settings.
+    'CREATORHUB_BOT_THINKING',
   ];
   const env: NodeJS.ProcessEnv = {};
   for (const name of kept) if (process.env[name] !== undefined) env[name] = process.env[name];
