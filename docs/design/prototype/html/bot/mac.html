@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-Hans" data-shell="v2">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1440" />
+    <title>Bot 回覆 · Mac · 原型</title>
+    <link rel="stylesheet" href="../assets/tokens.css" />
+    <link rel="stylesheet" href="../assets/app.css" />
+    <link rel="stylesheet" href="../assets/app-runtime.css" />
+    <link rel="stylesheet" href="../shared/proto.css" />
+    <link rel="stylesheet" href="bot.css" />
+    <link rel="stylesheet" href="mac.css" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <div id="portals"></div>
+
+    <!-- prototype controls: not part of the app; ?clean=1 hides them -->
+    <div class="pctl" id="ctl">
+      <button class="pctl__toggle" id="ctlToggle" aria-expanded="false" aria-controls="ctlBody">
+        原型控制
+      </button>
+      <div class="pctl__body" id="ctlBody" hidden>
+        <div class="pctl__head"><b>Bot 回覆 · Mac</b><a href="index.html">說明與全部畫面</a></div>
+        <div id="ctlRows"></div>
+        <p class="pctl__hint">合成資料，不連任何服務，不會真的寫入剪貼簿。</p>
+      </div>
+    </div>
+
+    <script src="../shared/proto.js"></script>
+    <script src="../assets/icons.js"></script>
+    <script src="../app-snapshots/mem-botsources.js"></script>
+    <script src="data.js"></script>
+    <script src="bot.js"></script>
+    <script src="controls.js"></script>
+    <script src="mac.js"></script>
+  </body>
+</html>

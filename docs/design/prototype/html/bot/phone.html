@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bot 回覆 · iPhone · 原型</title>
+    <link rel="stylesheet" href="../relay/phone.css" />
+    <link rel="stylesheet" href="bot.css" />
+    <link rel="stylesheet" href="phone.css" />
+  </head>
+  <body>
+    <div class="phone">
+      <div class="statusbar">
+        <span class="num">20:06</span><span class="statusbar__r num">5G 82%</span>
+      </div>
+      <div class="island"></div>
+      <div class="bp" id="page">
+        <main class="bp-thread" id="thread" aria-label="对话"></main>
+        <div class="veil"></div>
+        <div class="head">
+          <button class="round glass" aria-label="Mac 已连接" data-icon="laptop"></button>
+          <span class="pill glass bp-name"><span id="face"></span><b>Bot</b></span>
+          <button class="round glass" aria-label="Bot 设置" data-icon="sliders"></button>
+        </div>
+        <div class="bp-foot"></div>
+        <form class="bp-compose glass" id="compose">
+          <button type="button" aria-label="添加" data-icon="plus"></button>
+          <input id="input" placeholder="想交办什么？" aria-label="交办消息" autocomplete="off" />
+          <button type="submit" class="bp-send" id="send"></button>
+        </form>
+        <nav class="bp-tabs glass" aria-label="主导航">
+          <button aria-label="首页" data-icon="home"></button>
+          <button aria-label="Bot" aria-current="page" class="bp-bot"><i></i><i></i></button>
+          <button aria-label="作品" data-icon="doc"></button>
+          <button aria-label="更多" data-icon="grid"></button>
+        </nav>
+      </div>
+      <div id="sheet"></div>
+      <div class="homebar"></div>
+    </div>
+    <aside class="ctl bp-ctl">
+      <b>Bot 回覆 · iPhone</b>
+      <a href="index.html">說明與全部畫面</a>
+      <div id="ctl"></div>
+      <p>
+        合成資料，不連任何服務，不會真的寫入剪貼簿。輸入框可以打字試：今天、这周、没发、最久、缺什么、提醒、以后。
+      </p>
+    </aside>
+    <script src="../assets/icons.js"></script>
+    <script src="data.js"></script>
+    <script src="bot.js"></script>
+    <script src="controls.js"></script>
+    <script src="phone.js"></script>
+  </body>
+</html>

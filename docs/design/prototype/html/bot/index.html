@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="zh-Hant" data-shell="v2">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bot 的回覆 · 原型</title>
+    <link rel="stylesheet" href="../assets/tokens.css" />
+    <link rel="stylesheet" href="../assets/app.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--ui-bg-app);
+        color: var(--ui-text-primary);
+        font-size: 14px;
+        line-height: 22px;
+      }
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 40px 32px 80px;
+      }
+      h1 {
+        font-size: 24px;
+        line-height: 32px;
+        margin: 0 0 6px;
+      }
+      h2 {
+        font-size: 17px;
+        margin: 36px 0 12px;
+      }
+      .lead {
+        color: var(--ui-text-secondary);
+        margin: 0 0 4px;
+      }
+      .meta {
+        font-size: 12.5px;
+        color: var(--ui-text-muted);
+      }
+      .meta code {
+        font-size: 12px;
+      }
+      .theme {
+        float: right;
+        display: inline-flex;
+        gap: 4px;
+      }
+      .theme button {
+        height: 28px;
+        padding: 0 10px;
+        border-radius: var(--ui-radius-sm);
+        border: 1px solid var(--ui-border-subtle);
+        background: var(--ui-bg-surface);
+        color: var(--ui-text-primary);
+        font: inherit;
+        font-size: 12.5px;
+      }
+      .theme button[aria-pressed='true'] {
+        background: var(--ui-action-primary);
+        color: var(--ui-on-action-primary);
+      }
+      .page {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 16px;
+      }
+      .shot {
+        display: block;
+        border: 1px solid var(--ui-border-subtle);
+        border-radius: var(--ui-radius-md);
+        overflow: hidden;
+        background: var(--ui-bg-surface);
+        color: inherit;
+        text-decoration: none;
+      }
+      .shot img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 16 / 10;
+        object-fit: cover;
+        border-bottom: 1px solid var(--ui-border-subtle);
+      }
+      .shot span {
+        display: block;
+        padding: 8px 12px;
+        font-weight: 600;
+      }
+      .shot:hover {
+        border-color: var(--ui-border-control);
+      }
+      .states {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 14px;
+      }
+      .states a {
+        display: inline-flex;
+        align-items: center;
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 14px;
+        border: 1px solid var(--ui-border-subtle);
+        background: var(--ui-bg-surface);
+        color: var(--ui-text-primary);
+        text-decoration: none;
+        font-size: 12.5px;
+      }
+      .states a:hover {
+        background: var(--ui-bg-hover);
+      }
+      ul {
+        padding-left: 20px;
+        margin: 6px 0;
+      }
+      li {
+        margin: 2px 0;
+      }
+
+      .page--phone {
+        grid-template-columns: repeat(4, 1fr);
+      }
+      .page--phone .shot img {
+        aspect-ratio: 402 / 874;
+      }
+
+      .note {
+        max-width: 760px;
+        margin: 4px 0 12px;
+        color: var(--ui-text-secondary);
+      }
+      .ask {
+        max-width: 760px;
+        padding: 14px 16px;
+        border: 1px solid var(--ui-border-control);
+        border-radius: var(--ui-radius-md);
+        background: var(--ui-bg-surface);
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13.5px;
+      }
+      th,
+      td {
+        padding: 8px 12px 8px 0;
+        border-bottom: 1px solid var(--ui-border-subtle);
+        text-align: left;
+        vertical-align: top;
+      }
+
+      video,
+      .film img {
+        display: block;
+        width: 100%;
+        border: 1px solid var(--ui-border-subtle);
+        border-radius: var(--ui-radius-md);
+        box-sizing: border-box;
+      }
+      .films {
+        display: grid;
+        grid-template-columns: 1fr 1fr 2.6fr;
+        gap: 16px;
+        align-items: start;
+      }
+      figure {
+        margin: 0;
+      }
+      figcaption {
+        padding: 8px 2px;
+        font-weight: 600;
+      }
+      td code {
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="theme">
+        <button type="button" data-t="light">淺色</button
+        ><button type="button" data-t="dark">深色</button>
+      </div>
+      <h1>Bot 的回覆</h1>
+      <p class="lead">
+        點任何一張圖，打開可操作的畫面。從頭走一遍：<a href="phone.html?show=home">iPhone</a>、<a
+          href="mac.html?show=home"
+          >Mac</a
+        >。失敗再重試：<a href="phone.html?show=fail">iPhone</a>、<a href="mac.html?show=fail"
+          >Mac</a
+        >。
+      </p>
+      <p class="meta">
+        合成資料，不連任何服務，複製也不會真的寫入剪貼簿。QC-286，等待核准。<a href="../index.html"
+          >全部原型</a
+        >
+      </p>
+      <h2>要你決定的兩件事</h2>
+      <div class="ask">
+        <b>1. 等待時用哪一種動畫？</b><br /><a href="phone.html?show=slow">Bot 自己</a
+        >：它輕輕呼吸、左右看看、眨眼。<a href="phone.html?show=slow&amp;wait=glow">一道光</a
+        >：一小段柔光緩緩經過。<b>推薦「Bot 自己」</b>：和頁首是同一個角色，看得出是它在想。
+      </div>
+      <div style="height: 10px"></div>
+      <div class="ask">
+        <b>2. 在 iPhone 點作品卡片，先看到什麼？</b
+        ><br />原型是從下方升起平台資料，可以直接複製，再按一下才進作品。另一種是直接進入作品頁。<b>推薦先看平台資料</b>：問完通常是要拿標題和標籤去發布，看完也還在對話裡。
+      </div>
+      <h2>動起來的樣子</h2>
+      <p class="note">錄自這份原型，速度沒有調過。回答的時間是示意。</p>
+      <div class="films">
+        <figure>
+          <video
+            src="shots/film-answer.mp4"
+            controls
+            muted
+            loop
+            playsinline
+            preload="metadata"
+          ></video>
+          <figcaption>問 → 等 → 回答 → 複製</figcaption>
+        </figure>
+        <figure>
+          <video
+            src="shots/film-retry.mp4"
+            controls
+            muted
+            loop
+            playsinline
+            preload="metadata"
+          ></video>
+          <figcaption>失敗 → 原地重試 → 成功</figcaption>
+        </figure>
+        <figure>
+          <video
+            src="shots/film-mac.mp4"
+            controls
+            muted
+            loop
+            playsinline
+            preload="metadata"
+          ></video>
+          <figcaption>Mac</figcaption>
+        </figure>
+      </div>
+      <h2>1. 等待</h2>
+      <p class="note">
+        送出後，Bot 出現在答案將出現的位置，同一個泡泡長成答案。前 8 秒不說話；8 秒和 20
+        秒各說一句。停止在輸入框右邊，打字時變回送出。系統開了「減少動態效果」時，Bot
+        不動，旁邊寫「正在想」。
+      </p>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=wait"
+          ><img
+            src="shots/phone-wait-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-wait"
+          /><span>等待（減少動態效果）</span></a
+        ><a class="shot" href="phone.html?show=wait8"
+          ><img
+            src="shots/phone-wait8-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-wait8"
+          /><span>8 秒後</span></a
+        ><a class="shot" href="phone.html?show=wait20"
+          ><img
+            src="shots/phone-wait20-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-wait20"
+          /><span>20 秒後</span></a
+        ><a class="shot" href="phone.html?show=stopped"
+          ><img
+            src="shots/phone-stopped-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-stopped"
+          /><span>按了停止</span></a
+        >
+      </div>
+      <div style="height: 16px"></div>
+      <div class="page">
+        <a class="shot" href="mac.html?show=wait8"
+          ><img src="shots/mac-wait8-light.jpg" alt="" loading="lazy" data-shot="mac-wait8" /><span
+            >8 秒後</span
+          ></a
+        ><a class="shot" href="mac.html?show=wait20"
+          ><img
+            src="shots/mac-wait20-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-wait20"
+          /><span>20 秒後</span></a
+        ><a class="shot" href="mac.html?show=stopped"
+          ><img
+            src="shots/mac-stopped-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-stopped"
+          /><span>按了停止</span></a
+        >
+      </div>
+      <h2>2. 失敗與重試</h2>
+      <p class="note">
+        一句話，一個「重试」。點了在原地變回等待，再變成答案，你的問題只出現一次。只有問的作品已經改過時，才多問一句。原因、步驟和模型放在「查看技术细节」：iPhone
+        長按回覆，Mac 移到回覆上按「⋯」。
+      </p>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=failed"
+          ><img
+            src="shots/phone-failed-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-failed"
+          /><span>失敗</span></a
+        ><a class="shot" href="phone.html?show=stale2"
+          ><img
+            src="shots/phone-stale2-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-stale2"
+          /><span>作品改過了</span></a
+        ><a class="shot" href="phone.html?show=menu"
+          ><img
+            src="shots/phone-menu-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-menu"
+          /><span>長按回覆</span></a
+        ><a class="shot" href="phone.html?show=tech"
+          ><img
+            src="shots/phone-tech-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-tech"
+          /><span>技術細節</span></a
+        >
+      </div>
+      <div style="height: 16px"></div>
+      <div class="page">
+        <a class="shot" href="mac.html?show=failed"
+          ><img
+            src="shots/mac-failed-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-failed"
+          /><span>失敗</span></a
+        ><a class="shot" href="mac.html?show=stale2"
+          ><img
+            src="shots/mac-stale2-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-stale2"
+          /><span>作品改過了</span></a
+        ><a class="shot" href="mac.html?show=tech"
+          ><img src="shots/mac-tech-light.jpg" alt="" loading="lazy" data-shot="mac-tech" /><span
+            >技術細節</span
+          ></a
+        >
+      </div>
+      <h2>3. 卡片</h2>
+      <p class="note">
+        先一句直接回答，再最多一種卡片。下一步最多 3 個，只留在最新的回答下面，沒有就不顯示。
+      </p>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=today"
+          ><img
+            src="shots/phone-today-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-today"
+          /><span>今天發了幾個</span></a
+        ><a class="shot" href="phone.html?show=detail"
+          ><img
+            src="shots/phone-detail-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-detail"
+          /><span>點開：平台資料</span></a
+        ><a class="shot" href="phone.html?show=one"
+          ><img src="shots/phone-one-light.jpg" alt="" loading="lazy" data-shot="phone-one" /><span
+            >只有一件</span
+          ></a
+        ><a class="shot" href="phone.html?show=todo"
+          ><img
+            src="shots/phone-todo-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-todo"
+          /><span>很多件：先 5 件</span></a
+        >
+      </div>
+      <div style="height: 16px"></div>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=all"
+          ><img src="shots/phone-all-light.jpg" alt="" loading="lazy" data-shot="phone-all" /><span
+            >看全部</span
+          ></a
+        ><a class="shot" href="phone.html?show=week"
+          ><img
+            src="shots/phone-week-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-week"
+          /><span>分組</span></a
+        ><a class="shot" href="phone.html?show=oldest"
+          ><img
+            src="shots/phone-oldest-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-oldest"
+          /><span>哪個項目最久沒更新</span></a
+        ><a class="shot" href="phone.html?show=missing"
+          ><img
+            src="shots/phone-missing-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-missing"
+          /><span>還缺什麼</span></a
+        >
+      </div>
+      <div style="height: 16px"></div>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=choose"
+          ><img
+            src="shots/phone-choose-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-choose"
+          /><span>問得不清楚</span></a
+        ><a class="shot" href="phone.html?show=empty"
+          ><img
+            src="shots/phone-empty-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-empty"
+          /><span>沒有結果</span></a
+        ><a class="shot" href="phone.html?show=long"
+          ><img
+            src="shots/phone-long-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-long"
+          /><span>長文字不用卡片</span></a
+        ><a class="shot" href="phone.html?show=used"
+          ><img
+            src="shots/phone-used-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-used"
+          /><span>參考的記憶</span></a
+        >
+      </div>
+      <div style="height: 16px"></div>
+      <div class="page">
+        <a class="shot" href="mac.html?show=today"
+          ><img src="shots/mac-today-light.jpg" alt="" loading="lazy" data-shot="mac-today" /><span
+            >今天發了幾個</span
+          ></a
+        ><a class="shot" href="mac.html?show=detail"
+          ><img
+            src="shots/mac-detail-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-detail"
+          /><span>原地展開平台資料</span></a
+        ><a class="shot" href="mac.html?show=week"
+          ><img src="shots/mac-week-light.jpg" alt="" loading="lazy" data-shot="mac-week" /><span
+            >分組</span
+          ></a
+        >
+      </div>
+      <h2>4. 要你點頭的事</h2>
+      <p class="note">記憶和提醒用同一種卡。記憶的字句與規則照已核准的 PT-20261217-001。</p>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=memory"
+          ><img
+            src="shots/phone-memory-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-memory"
+          /><span>記住</span></a
+        ><a class="shot" href="phone.html?show=settled"
+          ><img
+            src="shots/phone-settled-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-settled"
+          /><span>已記住</span></a
+        ><a class="shot" href="phone.html?show=remind"
+          ><img
+            src="shots/phone-remind-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-remind"
+          /><span>提醒</span></a
+        ><a class="shot" href="phone.html?show=reminded"
+          ><img
+            src="shots/phone-reminded-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-reminded"
+          /><span>提醒已設定</span></a
+        >
+      </div>
+      <div style="height: 16px"></div>
+      <div class="page">
+        <a class="shot" href="mac.html?show=memory"
+          ><img
+            src="shots/mac-memory-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-memory"
+          /><span>記住</span></a
+        ><a class="shot" href="mac.html?show=remind"
+          ><img
+            src="shots/mac-remind-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-remind"
+          /><span>提醒</span></a
+        ><a class="shot" href="mac.html?show=choose"
+          ><img
+            src="shots/mac-choose-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-choose"
+          /><span>選是哪一件</span></a
+        >
+      </div>
+      <h2>每種卡片什麼時候用、要什麼欄位</h2>
+      <p class="note">
+        模型只選查什麼、用哪種卡。數字、標題、時間和狀態都由 Mac 從資料庫填；第一句裡的數字也用 Mac
+        算好的值。欄位名稱是建議，由後端定案。
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>卡片</th>
+            <th>何時用</th>
+            <th>需要的欄位</th>
+            <th>點了會怎樣</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>作品清單 <code>works</code></td>
+            <td>答案是幾件作品。1 件用大卡；超過 5 件先列 5 件</td>
+            <td>
+              <code>total</code>、<code>items[]</code>：<code
+                >id, title, type, status, cover, project, published_at, updated_at</code
+              >
+            </td>
+            <td>平台資料</td>
+          </tr>
+          <tr>
+            <td>分組 <code>groups</code></td>
+            <td>問數量分布，例如這週各項目。0 的不回傳</td>
+            <td><code>total</code>、<code>rows[]</code>：<code>id, name, count, work_ids</code></td>
+            <td>列出那一組的作品</td>
+          </tr>
+          <tr>
+            <td>項目時間 <code>dates</code></td>
+            <td>問最久、最近更新的項目</td>
+            <td><code>rows[]</code>：<code>id, name, last_at, work_ids</code></td>
+            <td>列出那個項目的作品</td>
+          </tr>
+          <tr>
+            <td>平台資料 <code>platforms</code></td>
+            <td>問一件作品的標題、標籤、還缺什麼；點開作品也用它</td>
+            <td>
+              <code>work_id</code>、<code>platforms[]</code>：<code
+                >platform, title, summary, tags[], missing[]</code
+              >
+            </td>
+            <td>複製單項或全部、打開作品</td>
+          </tr>
+          <tr>
+            <td>選項 <code>choices</code></td>
+            <td>符合的作品不只一件，而答案只能是一件</td>
+            <td><code>items[]</code>，同作品清單</td>
+            <td>選的作品 <code>id</code> 接著問下去</td>
+          </tr>
+          <tr>
+            <td>確認 <code>confirmation</code></td>
+            <td>記憶、提醒</td>
+            <td>
+              現有的 <code>kind, summary, expires_at</code>，加上
+              <code>scope, rule, next_run_at</code>
+            </td>
+            <td>確認、更改、取消</td>
+          </tr>
+          <tr>
+            <td>不用卡片</td>
+            <td>長文字、建議、沒有結果</td>
+            <td><code>reply</code></td>
+            <td>—</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="note" style="margin-top: 14px">每則回覆另外需要：</p>
+      <table>
+        <thead>
+          <tr>
+            <th>欄位</th>
+            <th>用途</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>next[]</code></td>
+            <td>最多 3 句，點了就送出。沒有就給空陣列</td>
+          </tr>
+          <tr>
+            <td><code>range_start, range_end</code></td>
+            <td>問「今天」「這週」時實際查的範圍，依使用者的時區</td>
+          </tr>
+          <tr>
+            <td><code>undated_count</code></td>
+            <td>符合條件、但沒有發布時間記錄的件數；大於 0 時在回答裡說明</td>
+          </tr>
+          <tr>
+            <td><code>can_retry, target_changed</code></td>
+            <td>重試在原本那則上進行；作品改過時才要再問</td>
+          </tr>
+          <tr>
+            <td><code>started_at</code></td>
+            <td>重新打開頁面時，8 秒和 20 秒照實際經過的時間算</td>
+          </tr>
+        </tbody>
+      </table>
+      <h2>和現在不同的地方</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>現在</th>
+            <th>改成</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>等待時顯示「处理交办 · 执行中」和紅色停止</td>
+            <td>Bot 的動畫；停止移到送出按鈕的位置</td>
+          </tr>
+          <tr>
+            <td>「失败／处理交办 · 失败 · 模型名／供應商…」</td>
+            <td>「这次没能回答」加「重试」；原因放進技術細節</td>
+          </tr>
+          <tr>
+            <td>「核对重试目标」再按確認，問題重複一次</td>
+            <td>直接重試；只有作品改過才問</td>
+          </tr>
+          <tr>
+            <td>「共 4 件作品／文章 2 · 图片 0…」</td>
+            <td>一句回答加作品卡片；0 不顯示</td>
+          </tr>
+          <tr>
+            <td>作品列只有標題和類型</td>
+            <td>加上封面、項目、標為已發布的時間，點開有平台資料</td>
+          </tr>
+          <tr>
+            <td>Mac 每則都列步驟，標題旁有 LoopX</td>
+            <td>收進「⋯」裡的技術細節</td>
+          </tr>
+          <tr>
+            <td>時間下面沒有訊息也顯示</td>
+            <td>沒有內容就不顯示</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="note" style="margin-top: 14px">
+        保留不變：長按選單、複製回覆、選取文字、撤回與刪除、參考了幾條記憶、模型與記憶選擇、選作品。原型的長按選單只畫了複製和技術細節。
+      </p>
+      <h2>限制</h2>
+      <ul>
+        <li>
+          系統只知道作品何時標為已發布，所以寫「标为已发布」，不寫發到哪個平台，也不顯示播放量或連結。
+        </li>
+        <li>iPhone 是照 App 的尺寸和截圖手繪，沒有在模擬器或真機對照。</li>
+      </ul>
+      <h2>文字長度</h2>
+      <p class="note">
+        網址加 <code>&amp;lang=zh-Hant</code> 或
+        <code>&amp;lang=en</code> 可看繁體、英文。只有介面文字會換語言，問答和日期維持簡體。
+      </p>
+      <div class="states">
+        <a href="phone.html?show=wait20&amp;lang=en">iPhone 英文 · 等待</a
+        ><a href="phone.html?show=detail&amp;lang=en">iPhone 英文 · 平台資料</a
+        ><a href="phone.html?show=memory&amp;lang=en">iPhone 英文 · 記住</a
+        ><a href="mac.html?show=detail&amp;lang=en">Mac 英文 · 平台資料</a
+        ><a href="phone.html?show=reminded&amp;lang=zh-Hant">iPhone 繁體 · 提醒</a>
+      </div>
+    </div>
+    <script>
+      const set = (t) => {
+        document.documentElement.dataset.theme = t;
+        document
+          .querySelectorAll('[data-t]')
+          .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.t === t)));
+        document
+          .querySelectorAll('[data-shot]')
+          .forEach((i) => (i.src = `shots/${i.dataset.shot}-${t}.jpg`));
+        document.querySelectorAll('a.shot').forEach((a) => {
+          const u = new URL(a.href);
+          if (t === 'dark') u.searchParams.set('theme', 'dark');
+          else u.searchParams.delete('theme');
+          a.href = u.href;
+        });
+      };
+      document
+        .querySelectorAll('[data-t]')
+        .forEach((b) => b.addEventListener('click', () => set(b.dataset.t)));
+      set('light');
+    </script>
+  </body>
+</html>

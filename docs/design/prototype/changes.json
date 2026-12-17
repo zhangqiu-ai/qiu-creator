@@ -6741,6 +6741,48 @@
         "NOT_VERIFIED iPhone 是照元件程式碼和既有截圖手繪，沒有在模擬器逐張對照",
         "NOT_VERIFIED 真機、VoiceOver、iPad 版面"
       ]
+    },
+    {
+      "id": "PT-20261217-002",
+      "title": "Bot 的回覆：等待動畫、原地重試、卡片式內容",
+      "date": "2026-12-17",
+      "status": "pending_user",
+      "model": "claude-opus-5-5",
+      "session": "qc-prototype",
+      "requestedBy": "開發總監",
+      "tasks": ["QC-286"],
+      "pages": [
+        "docs/design/prototype/html/bot/index.html",
+        "docs/design/prototype/html/bot/phone.html",
+        "docs/design/prototype/html/bot/mac.html"
+      ],
+      "generated": ["docs/design/prototype/html/bot/shots/*（tools/bot-shots.mjs）"],
+      "scope": "只動原型與工具，不改產品程式。全部是合成資料。編號為暫定，由總監確認。",
+      "openQuestions": [
+        "等待動畫用「Bot 自己」還是「一道光」；推薦「Bot 自己」",
+        "iPhone 點作品卡片先看平台資料，還是直接進作品；推薦先看平台資料"
+      ],
+      "userDecisions": [],
+      "evidence": "docs/evidence/qc286/README.md",
+      "libraryCheck": {
+        "commit": "40f2fed",
+        "used": [
+          "cases/kubai-999-028-layout-shift（concept）",
+          "cases/pi-generative-ui-progressive-widget-render",
+          "cases/beam-orbs-labeled-ai-waiting-feedback（concept）",
+          "cases/nowdex-error-recovery-next-action（concept）",
+          "cases/mono-bookkeeping-conversation-cards",
+          "cases/openbot-daily-brief-action-summary",
+          "cases/kubai-999-020-choice-controls（concept）",
+          "cases/kubai-999-022-empty-states（concept）",
+          "patterns/waiting-feedback"
+        ]
+      },
+      "notVerified": [
+        "NOT_VERIFIED 等待時間和 AI 回答都是示意",
+        "NOT_VERIFIED iPhone 是照元件程式碼和既有截圖手繪，沒有在模擬器逐張對照",
+        "NOT_VERIFIED 真機、VoiceOver、iPad 版面"
+      ]
     }
   ]
 }
