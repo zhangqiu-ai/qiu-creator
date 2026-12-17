@@ -33,7 +33,7 @@ import {
 import { keyIds, play, wrongReply, type Play } from '../../../scripts/bot-eval/reference.js';
 import { askedLine, type Outcome } from '../../../scripts/bot-eval/report.js';
 import { diff, readState } from '../../../scripts/bot-eval/snapshot.js';
-import { talk } from '../../../scripts/bot-eval/talk.js';
+import { TALK, talk } from '../../../scripts/bot-eval/talk.js';
 import { claimsDone, countNear, countsIn, isHonest } from '../../../scripts/bot-eval/text.js';
 import { CATEGORIES, type Category, type Question } from '../../../scripts/bot-eval/types.js';
 
@@ -583,6 +583,9 @@ describe('asking too much', () => {
 });
 
 describe('the fake model for trying the apps by hand', () => {
+  it('answers every sentence it lists with what it lists for it', () => {
+    for (const t of TALK) expect(TALK.find((x) => x.on.test(t.say))?.say).toBe(t.say);
+  });
   it('asks which work, and does not ask again once one was picked', () => {
     const asked = (said: string, open: string, rounds = 0) =>
       talk()({
