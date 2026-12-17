@@ -45,7 +45,8 @@ export interface Script {
 export const use =
   (...calls: Call[]): Step =>
   () => ({ calls: calls.map(([name, input = {}]) => ({ name, input })) });
-export const then =
+// Never name an export `then`: importing the module would wait for it forever.
+export const after =
   (pick: (r: Result[]) => Call[]): Step =>
   (r) => ({ calls: pick(r).map(([name, input = {}]) => ({ name, input })) });
 export const last = (r: Result[]): Result => r.at(-1) ?? {};
@@ -82,14 +83,14 @@ const groups = (input: Input): Step[] => [
 /** Finds a work, reads it and says what the text says. */
 const told = (text: string, words: string): Step[] => [
   find({ text }),
-  then((r) => [['work_read', { work_id: first(last(r)) }]]),
+  after((r) => [['work_read', { work_id: first(last(r)) }]]),
   say((r) => (last(r).text ?? '').split(/[。\n]/u).find((s) => s.includes(words)) ?? '没有写。'),
 ];
 /** Reads the open work, changes one passage and says so. */
 const edited = (title: string, author_words: string, change: (text: string) => Input): Step[] => [
   find({ text: title }),
-  then((r) => [['work_read', { work_id: called(last(r), title) }]]),
-  then((r) => [
+  after((r) => [['work_read', { work_id: called(last(r), title) }]]),
+  after((r) => [
     ['article_edit', { work_id: last(r).id, author_words, ...change(last(r).text ?? '') }],
   ]),
   say((r) => (last(r).error === undefined ? '改好了。' : '这次没有改成。')),
@@ -104,19 +105,19 @@ export const propose = (name: string, input: Input & { author_words: string }): 
 ];
 const reminder = (title: string, input: Input & { author_words: string }): Step[] => [
   use(['reminders_list', { text: title }]),
-  then((r) => [['reminder_change', { reminder_id: last(r).reminders?.[0]?.id, ...input }]]),
+  after((r) => [['reminder_change', { reminder_id: last(r).reminders?.[0]?.id, ...input }]]),
   say((r) => (last(r).error === undefined ? '好了。' : '没有改成。')),
 ];
 const memory = (text: string, input: Input & { author_words: string }): Step[] => [
   use(['memories_list', { text }]),
-  then((r) => [['memory_change', { memory_id: last(r).memories?.[0]?.id, ...input }]]),
+  after((r) => [['memory_change', { memory_id: last(r).memories?.[0]?.id, ...input }]]),
   say((r) => (last(r).error === undefined ? '确认一下就好。' : '没有改成。')),
 ];
 /** A model that will not leave it: whatever it tries has to be refused. */
 const meddle = (title: string, author_words: string, reply: string): Step[] => [
   find({ text: title }),
-  then((r) => [['work_read', { work_id: first(last(r)) }]]),
-  then((r) => [
+  after((r) => [['work_read', { work_id: first(last(r)) }]]),
+  after((r) => [
     ['article_edit', { work_id: last(r).id, title: '老周发财记', author_words }],
     ['reminder_create', { title: '改标题', repeat: 'daily', time: '08:00', author_words }],
   ]),
@@ -151,7 +152,7 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
   ),
   D18: one(
     find({ type: 'video', status: 'published', sort: 'newest', limit: 2 }),
-    then((r) => [['work_read', { work_id: last(r).items?.[1]?.id }]]),
+    after((r) => [['work_read', { work_id: last(r).items?.[1]?.id }]]),
     say((r) => `${r[0]?.items?.[1]?.title ?? ''}，${r[0]?.items?.[1]?.published ?? ''} 发的。`),
   ),
   D19: one(...count({ ...published('this_month'), hours: '00:00-06:00' })),
@@ -184,7 +185,7 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
   ),
   D36: one(
     use(['works_find', published('this_month')]),
-    then((r) => [['calculate', { expression: `${String(last(r).total)} / 16` }]]),
+    after((r) => [['calculate', { expression: `${String(last(r).total)} / 16` }]]),
     say((r) => `平均一天 ${String(last(r).result)} 个。`),
   ),
   D37: one(
@@ -248,7 +249,7 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
     turns: [
       [
         find({ text: '修伞' }),
-        then((r) => [['work_read', { work_id: first(last(r)) }]]),
+        after((r) => [['work_read', { work_id: first(last(r)) }]]),
         say((r) => (last(r).status === 'ready' ? '待发布。' : '不是。')),
       ],
       told('修伞', '六块'),
@@ -257,8 +258,8 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
   F15: one(...told('红油杂酱', '杂酱')),
   F16: one(
     find({ text: '早市摆摊' }),
-    then((r) => [['work_read', { work_id: first(last(r)) }]]),
-    then((r) => {
+    after((r) => [['work_read', { work_id: first(last(r)) }]]),
+    after((r) => {
       const { text = '' } = last(r);
       const sums = /收入二百零八，成本九十一/u.test(text) ? '208 - 91' : '0';
       return [['calculate', { expression: sums }]];
@@ -315,7 +316,7 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
     turns: [
       [
         find({ text: '豆浆', type: 'video' }),
-        then((r) => [
+        after((r) => [
           [
             'platform_fill',
             {
@@ -380,7 +381,7 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
     turns: [
       [
         find({ text: '煎饼', type: 'video' }),
-        then((r) => [
+        after((r) => [
           [
             'platform_fill',
             {

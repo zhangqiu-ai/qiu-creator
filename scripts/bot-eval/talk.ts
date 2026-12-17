@@ -8,7 +8,7 @@ import {
   published,
   say,
   SCRIPTS,
-  then,
+  after,
   use,
   type Result,
   type Step,
@@ -56,8 +56,8 @@ const cardOf = (tool: string, text: string, kind?: string): Step[] => [
 /** Shortens the article: its first paragraph stays. */
 const shorten = (said: string): Step[] => [
   find({ text: TRY.edit }),
-  then((r) => [['work_read', { work_id: last(r).items?.[0]?.id }]]),
-  then((r) => [
+  after((r) => [['work_read', { work_id: last(r).items?.[0]?.id }]]),
+  after((r) => [
     [
       'article_edit',
       {
@@ -147,7 +147,7 @@ export const TALK: { say: string; shows: string; on: RegExp; steps: (said: strin
     on: /《(?:河边拍到的灯|巷口的猫|一碗豆花的早晨)》.*缺/u,
     steps: (said) => [
       find({ text: /《(.+?)》/u.exec(said)?.[1] }),
-      then((r) => [['platform_check', { work_id: last(r).items?.[0]?.id }]]),
+      after((r) => [['platform_check', { work_id: last(r).items?.[0]?.id }]]),
       say(() => '缺的都列在下面。', [card(2, { kind: 'platforms' })]),
     ],
   },
