@@ -30,5 +30,6 @@ export * from './conversation.js';
 export * from './devices.js';
 export * from './relay.js';
 export * from './bot.js';
+export * from './bot-cards.js';
 export * from './memory.js';
 export * from './reminders.js';

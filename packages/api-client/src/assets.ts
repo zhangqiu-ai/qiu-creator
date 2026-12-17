@@ -2,6 +2,8 @@ import {
   ThumbnailFrameResponseSchema,
   type ThumbnailFrameResponse,
   AssetRecordSchema,
+  BOT_STREAM_EVENT,
+  BotStreamEventSchema,
   AssetReferencesSchema,
   AssetSearchIndexStatusSchema,
   SemanticModelStatusSchema,
@@ -24,6 +26,7 @@ import {
   UploadAssetResponseSchema,
   WorkAssetListResponseSchema,
   type AssetRecord,
+  type BotStreamEvent,
   type AssetReferences,
   type AssetSearchIndexStatus,
   type SemanticModelStatus,
@@ -178,6 +181,8 @@ export interface SubscribeOptions {
   signal?: AbortSignal;
   /** Throw when nothing arrives for this long, heartbeats included. Default: wait forever. */
   idleTimeoutMs?: number;
+  /** Ask for the Bot's reply as it is written (QC-285); give each to `applyBotStream`. */
+  onBotStream?: (event: BotStreamEvent) => void;
 }
 
 /** `promise`, or an error when it takes longer than `ms`. */
@@ -200,7 +205,8 @@ export interface CreatorHubEventsApi {
   /**
    * Read the SSE change stream until it ends or `signal` aborts. Uses fetch
    * (not `EventSource`) so the bearer token travels in a header. No automatic
-   * reconnect: on return, reconnect with the last `seq` you processed.
+   * reconnect: on return, reconnect with the last `seq` you processed. Events
+   * this app does not know are left out.
    */
   subscribe(onEvent: (event: ChangeEvent) => void, options?: SubscribeOptions): Promise<void>;
 }
@@ -506,7 +512,9 @@ export function createEventsApi(ctx: Ctx): CreatorHubEventsApi {
         accept: 'text/event-stream',
       };
       if (options.lastEventId !== undefined) headers['last-event-id'] = String(options.lastEventId);
-      const res = await ctx.doFetch(`${ctx.baseUrl}${EVENTS_PATH}`, {
+      const { onBotStream } = options;
+      const path = onBotStream ? `${EVENTS_PATH}?bot_stream=1` : EVENTS_PATH;
+      const res = await ctx.doFetch(`${ctx.baseUrl}${path}`, {
         headers,
         signal: options.signal,
       });
@@ -522,7 +530,16 @@ export function createEventsApi(ctx: Ctx): CreatorHubEventsApi {
           buffer += decoder.decode(value, { stream: true });
           const parsed = parseSseChunk(buffer);
           buffer = parsed.rest;
-          for (const e of parsed.events) onEvent(ChangeEventSchema.parse(JSON.parse(e.data)));
+          for (const e of parsed.events) {
+            const data = safeJson(e.data);
+            if (e.event === BOT_STREAM_EVENT) {
+              const stream = BotStreamEventSchema.safeParse(data);
+              if (stream.success) onBotStream?.(stream.data);
+              continue;
+            }
+            const change = ChangeEventSchema.safeParse(data);
+            if (change.success) onEvent(change.data);
+          }
         }
       } catch (err) {
         if (options.signal?.aborted) return;
