@@ -88,7 +88,7 @@ export function BotCards({ cards, host, actions, picked, source }: BotCardsProps
               <PlainRow key={item.id} icon="history" title={item.title}>
                 {[
                   item.when,
-                  item.active ? nextRun(item.when, item.next_at) : t('botReply.reminderOff'),
+                  item.active ? nextRun(item.once, item.next_at) : t('botReply.reminderOff'),
                 ]
                   .filter(Boolean)
                   .join(' · ')}

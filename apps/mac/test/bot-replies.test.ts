@@ -284,10 +284,11 @@ describe('the Bot replies', () => {
 
   it('gives the next time only of a reminder that repeats', () => {
     const next = '2026-12-18T01:00:00.000Z';
-    expect(nextRun('每天 20:00', next)).toContain('下次');
-    expect(nextRun('every Mon at 09:00', next)).toContain('下次');
-    expect(nextRun('明天 09:00，只提醒一次', next)).toBe('');
-    expect(nextRun('tomorrow at 09:00, once', next)).toBe('');
+    expect(nextRun(false, next)).toContain('下次');
+    expect(nextRun(true, next)).toBe('');
+    expect(nextRun(undefined, next)).toBe('');
+    expect(nextRun(false, null)).toBe('');
+    expect(turn(botReplies.reminders)).toContain('下次');
     expect(turn(botReplies.done)).not.toContain('下次');
   });
 

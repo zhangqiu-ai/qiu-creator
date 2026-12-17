@@ -25,12 +25,9 @@ export function clock(iso: string, now = new Date()): string {
 }
 
 /**
- * The next time of something that repeats, '' for what happens once: `when` says that time
- * already. The contract has no field for it, so this goes by how the service words a schedule
- * (U+6BCF, "each", or "every").
+ * The next time of a reminder that repeats. '' for one that rings once, whose `when` says that time
+ * already, and for an older reply, which does not say which it is.
  */
-export function nextRun(when: string | null, next: string | null): string {
-  return next !== null && when !== null && /^(?:\u6BCF|every\b)/iu.test(when)
-    ? t('botReply.nextRun', { time: dayAndTime(next) })
-    : '';
+export function nextRun(once: boolean | undefined, next: string | null): string {
+  return once === false && next !== null ? t('botReply.nextRun', { time: dayAndTime(next) }) : '';
 }

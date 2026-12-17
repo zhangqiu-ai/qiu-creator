@@ -154,7 +154,7 @@ export function ConfirmationCard({
           {card.when !== null &&
             row(
               t('botReply.when'),
-              [card.when, nextRun(card.when, card.next_run_at)].filter(Boolean).join(' · '),
+              [card.when, nextRun(card.once, card.next_run_at)].filter(Boolean).join(' · '),
             )}
           {card.effects.length > 0 &&
             row(
