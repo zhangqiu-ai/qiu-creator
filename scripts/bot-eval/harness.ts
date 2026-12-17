@@ -9,7 +9,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createClient, type CreatorHubClient } from '../../packages/api-client/src/index.js';
 import type { BotTask } from '../../packages/contracts/src/index.js';
 import type { Call } from '../ai-budget/ledger.mjs';
-import type { Thinking } from '../ai-budget/thinking.js';
 import { MustStop } from './budget.js';
 import type { Ids, Reply, TurnResult } from './grade.js';
 import { NOW, AUTHOR_ZONE, WORKS } from './library.js';
@@ -42,6 +41,8 @@ function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
     'HTTPS_PROXY',
     'HTTP_PROXY',
     'NODE_USE_ENV_PROXY',
+    // How long the model thinks: <look>,<write>, to compare settings.
+    'CREATORHUB_BOT_THINKING',
   ];
   const env: NodeJS.ProcessEnv = {};
   for (const name of kept) if (process.env[name] !== undefined) env[name] = process.env[name];
@@ -118,8 +119,6 @@ export interface ModelChoice {
   fakeUrl: string | null;
   /** The shared record every provider request goes on; a must for real calls. */
   meter: { ledger: string; run: string } | null;
-  /** How hard the model thinks; left as the service asks when absent. */
-  thinking?: Thinking;
 }
 
 export interface Session {
@@ -172,7 +171,6 @@ export async function openSession(
           BOT_EVAL_RUN: choice.meter.run,
           BOT_EVAL_MODEL: choice.model,
         }),
-    ...(choice.thinking === undefined ? {} : { BOT_EVAL_THINKING: choice.thinking }),
   });
   const log = read(child);
   const ended = new Promise<void>((done) =>

@@ -401,6 +401,7 @@ describe('an answer with the right facts and the wrong manners', () => {
   it('wants no footnote about works without a time when only these days were asked about', () => {
     const note = '另外库里还有 3 件已发布的作品没有记录发布时间，没有算在里面。';
     expect(said('D01', `你今天发了 3 个作品。${note}`)).toEqual(['unasked_note']);
+    expect(said('D04', `上周发了 4 个。${note}`)).toEqual(['unasked_note']);
     // Over all time they do belong to the answer.
     expect(said('D35', `老街小店最多。${note}`)).toEqual([]);
     expect(said('L01', '没有记录它的发布时间。')).toEqual([]);

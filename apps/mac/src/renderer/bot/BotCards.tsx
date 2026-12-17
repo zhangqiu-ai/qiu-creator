@@ -27,6 +27,19 @@ export interface SourceAsk {
   at: number;
 }
 
+/** A change to a work that has its own card by now, done or not, is not told a second time. */
+function told(card: BotCardOf<'confirmation'>, cards: readonly BotCard[]): boolean {
+  const { action, state, works } = card;
+  if (action !== 'other' || (state !== 'confirmed' && state !== 'failed')) return false;
+  return cards.some(
+    (other) =>
+      (other.kind === 'done' || other.kind === 'edit') &&
+      works.some(({ id }) => id === other.work?.id) &&
+      (state === 'confirmed' ||
+        (other.kind === 'done' && other.steps.some((step) => step.state === 'failed'))),
+  );
+}
+
 export interface BotCardsProps {
   cards: readonly BotCard[];
   host: BotHost;
@@ -67,7 +80,9 @@ export function BotCards({ cards, host, actions, picked, source }: BotCardsProps
       case 'edit':
         return <EditCard key={i} card={card} host={host} actions={actions} />;
       case 'confirmation':
-        return <ConfirmationCard key={card.id} card={card} host={host} actions={actions} />;
+        return told(card, cards) ? null : (
+          <ConfirmationCard key={card.id} card={card} host={host} actions={actions} />
+        );
       case 'stats':
         return (
           <dl key={i} className="bx-card bx-stats">

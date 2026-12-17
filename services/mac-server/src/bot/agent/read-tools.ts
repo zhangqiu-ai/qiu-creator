@@ -23,6 +23,7 @@ import {
   rangeFor,
   rowsOf,
   rowOf,
+  type Found,
 } from './find.js';
 import { checkedField, descriptionOn, hasDescription, platformsFor } from './platform-text.js';
 import { clockOf, RANGE_HELP, weekdayOf } from './time.js';
@@ -33,7 +34,9 @@ const SHOWN = 20;
 /** Characters of a text at once. */
 const TEXT = 30_000;
 const name = z.string().trim().min(1).max(200);
-const date = z.string().trim().min(1).max(40).describe(RANGE_HELP);
+const date = z.string().trim().min(1).max(40);
+/** Told in full once; the other tools point there. */
+const SAME_RANGE = '寫法同 works_find 的 date.in';
 const workId = z.uuid().describe('作品 id，只能用工具或對話裡給過的');
 
 const when = (iso: string | null, ctx: ToolContext): string | null =>
@@ -48,6 +51,23 @@ export function workOf(id: string, ctx: ToolContext) {
         : '沒有這件作品。先用 works_find 找，不要自己寫 id。',
     );
   return ctx.works.get(id);
+}
+
+/** A day or a week ago a publish time was always recorded. */
+const RECENT_MS = 8 * 86_400_000;
+/**
+ * Whether the works without a publish time could belong to the answer. They
+ * were published before times were recorded, so not in a range that begins
+ * after the first record, nor in one that is about these days (QC-289).
+ */
+function couldBeIn({ range, undated }: Found, ctx: ToolContext): boolean {
+  if (range === null || undated.length === 0) return undated.length > 0;
+  const start = Date.parse(range.start);
+  if (start > ctx.now - RECENT_MS) return false;
+  const first = ctx.works
+    .dated()
+    .flatMap((w) => (w.published_at === null ? [] : [Date.parse(w.published_at)]));
+  return first.length === 0 || start < Math.min(...first);
 }
 
 const find = tool({
@@ -70,7 +90,12 @@ const find = tool({
       'drafting 草稿、in_review 審閱中、ready 待發布（可以發的）、published 已發布',
     ),
     tag: name.optional(),
-    date: z.strictObject({ of: z.enum(['published', 'created', 'updated']), in: date }).optional(),
+    date: z
+      .strictObject({
+        of: z.enum(['published', 'created', 'updated']),
+        in: date.describe(RANGE_HELP),
+      })
+      .optional(),
     hours: z.string().optional().describe('一天裡的時段，例如 00:00-06:00；要和 date 一起用'),
     has_cover: z.boolean().optional(),
     platform: z
@@ -130,7 +155,7 @@ const find = tool({
         { kind: 'choices', items: rows },
       );
     }
-    const undated = found.undated.length;
+    const undated = couldBeIn(found, ctx) ? found.undated.length : 0;
     const dateless =
       group_by !== undefined && isDated(group_by)
         ? (groups?.find((g) => g.id === null)?.count ?? 0)
@@ -154,7 +179,10 @@ const find = tool({
           status: w.status,
           projects: w.project_ids.flatMap((id) => names.get(id) ?? []),
           ...(w.status === 'published'
-            ? { published: when(w.published_at, ctx) ?? '沒有記錄' }
+            ? {
+                published:
+                  when(w.published_at, ctx) ?? ctx.t('沒有記錄', '没有记录', 'not recorded'),
+              }
             : {}),
           created: when(w.created_at, ctx),
           updated: when(w.updated_at, ctx),
@@ -168,13 +196,13 @@ const find = tool({
         ...(undated > 0
           ? {
               published_without_record: undated,
-              note: `另有 ${String(undated)} 件已發布，但沒有發布時間的記錄，沒算進 total。回答時要說明。`,
+              note: `另有 ${String(undated)} 件已發布，但沒有發布時間的記錄，沒算進 total。可能正好在這段時間裡，回答時順帶說一句。`,
             }
           : {}),
         ...(dateless > 0
           ? {
               without_date: dateless,
-              date_note: `其中 ${String(dateless)} 件沒有發布時間，另成一組。回答時要說明件數。`,
+              date_note: `其中 ${String(dateless)} 件沒有發布時間，另成一組。回答時順帶說一句。`,
             }
           : {}),
         ...(found.inapplicable > 0
@@ -234,7 +262,11 @@ const read = tool({
         created: when(work.created_at, ctx),
         updated: when(work.updated_at, ctx),
         ...(work.status === 'published'
-          ? { published: when(dates?.published_at ?? null, ctx) ?? '沒有記錄' }
+          ? {
+              published:
+                when(dates?.published_at ?? null, ctx) ??
+                ctx.t('沒有記錄', '没有记录', 'not recorded'),
+            }
           : {}),
         chars: countChars(work.markdown),
         versions: ctx.works.revisions(work.id).length,
@@ -410,7 +442,8 @@ const projects = tool({
           ...(p.description ? { description: p.description } : {}),
           works: p.work_count,
           by_status: summary.by_status,
-          last_updated: when(summary.last_updated_at, ctx) ?? '還沒有作品',
+          last_updated:
+            when(summary.last_updated_at, ctx) ?? ctx.t('還沒有作品', '还没有作品', 'no works yet'),
           groups: groups.map((g) => ({
             name: g.name,
             series: g.ordered,
@@ -458,7 +491,7 @@ const assets = tool({
     text: name.optional(),
     kind: AssetKindSchema.optional(),
     project: name.optional(),
-    added: date.optional().describe(`加入素材庫的時間。${RANGE_HELP}`),
+    added: date.optional().describe(`加入素材庫的時間，${SAME_RANGE}`),
     used: z.boolean().optional().describe('true 有作品用到，false 還沒用過'),
     limit: z.int().min(1).max(SHOWN).default(10),
   }),
@@ -617,7 +650,7 @@ const time = tool({
   level: 'read',
   covers: [],
   description: '現在的時間，或一段日期從哪天到哪天、有幾天。日期不要自己推算。',
-  schema: z.strictObject({ range: date.optional() }),
+  schema: z.strictObject({ range: date.optional().describe(SAME_RANGE) }),
   run: ({ range: wanted }, ctx) => {
     const day = (ms: number): string =>
       `${clockOf(ms, ctx.zone)} ${DAYS[weekdayOf(ms, ctx.zone)] ?? ''}`;

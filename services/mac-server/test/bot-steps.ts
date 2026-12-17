@@ -31,15 +31,14 @@ export const call = (name: string, input: Record<string, unknown> = {}) => ({
 export const uses = (...calls: CallInput[]): FakeReply =>
   streamed('openai', { chunks: [], calls: calls.map(([name, input]) => call(name, input)) });
 
-/** Answers, with cards (`reply_cards`) when given. */
+/** Answers, with a last line for the Mac (`§§`, reply.ts) when given. */
 export const says = (
   text: string,
   cards?: Record<string, unknown>,
   script: Partial<StreamScript> = {},
 ): FakeReply =>
   streamed('openai', {
-    chunks: [text],
-    ...(cards === undefined ? {} : { calls: [{ name: 'reply_cards', input: cards }] }),
+    chunks: cards === undefined ? [text] : [text, `\n\n§§${JSON.stringify(cards)}`],
     ...script,
   });
 

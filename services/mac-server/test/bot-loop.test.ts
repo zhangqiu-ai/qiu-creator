@@ -82,18 +82,22 @@ describe('a turn of several steps', () => {
         ['works_find', { date: { of: 'published', in: '最近' } }],
         ['works_find', { project: '沒有的項目' }],
         ['works_find', { hours: '00:00-06:00' }],
+        ['works_find', { date: { of: 'published', in: '2020-01-01..' } }],
         ['works_find', { date: { of: 'published', in: 'today' } }],
       ),
-      says('今天發了 1 件，另有 1 件沒有發布時間的記錄。', { cards: [{ from: 'r5' }] }),
+      says('今天發了 1 件。', { cards: [{ from: 'r6' }] }),
     );
     const t = await ask(s, '今天發了幾件');
-    const [today, hours, project, span, unknown] = results(fake.seen[1]);
+    const [today, ever, hours, project, span, unknown] = results(fake.seen[1]);
     expect(unknown?.['error']).toContain('published_after');
     expect(span?.['error']).toContain('看不懂日期「最近」');
     expect(project?.['error']).toContain('沒有叫「沒有的項目」的項目');
     expect(hours?.['error']).toContain('date');
-    expect(today).toMatchObject({ total: 1, published_without_record: 1 });
-    expect(t).toMatchObject({ undated_count: 1, cards: [{ kind: 'works', total: 1 }] });
+    expect(ever).toMatchObject({ total: 1, published_without_record: 1 });
+    // It was published before times were written down, so not today: nothing to say (QC-289).
+    expect(today).toMatchObject({ total: 1 });
+    expect(today).not.toHaveProperty('published_without_record');
+    expect(t).toMatchObject({ undated_count: 0, cards: [{ kind: 'works', total: 1 }] });
   });
 
   it.each(PROVIDERS)('works the same with %s, and gives it its thinking back', async (provider) => {
@@ -499,6 +503,40 @@ describe('taking back', () => {
     expect(await status(s.client.bot.undo(t.id, { change_id }))).toBe(409);
     expect(await text()).toBe('我自己改的。');
     expect((await s.client.bot.get(t.id)).cards).toMatchObject([{ change: { can_undo: false } }]);
+  });
+
+  it('names the work as it is called after taking its title back', async () => {
+    const { s, fake } = await start();
+    const work = await s.client.works.create({ title: '河流', markdown: '河水向東。' });
+    const author_words = '標題改成大河，正文的向東改成向西';
+    fake.script(
+      'openai',
+      uses(['work_read', { work_id: work.id }]),
+      uses([
+        'article_edit',
+        {
+          work_id: work.id,
+          title: '大河',
+          edits: [{ find: '向東', replace: '向西' }],
+          author_words,
+        },
+      ]),
+      says('改好了。'),
+    );
+    const t = await ask(s, author_words, { work_id: work.id });
+    const [card] = t.cards ?? [];
+    expect(card).toMatchObject({ kind: 'edit', work: { title: '大河' } });
+    const change_id = card?.kind === 'edit' ? card.change.id : '';
+    const named = async (redo: boolean) => {
+      const { cards } = await s.client.bot.undo(t.id, { change_id, redo });
+      const [shown] = cards ?? [];
+      return [
+        shown?.kind === 'edit' ? shown.work.title : null,
+        (await s.client.works.get(work.id)).title,
+      ];
+    };
+    expect(await named(false)).toEqual(['河流', '河流']);
+    expect(await named(true)).toEqual(['大河', '大河']);
   });
 
   it('puts a new article in the trash and back', async () => {

@@ -601,6 +601,16 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+.bx-changes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0 4px;
+  padding: 0;
+  list-style: none;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
 .bx-ask dl {
   display: flex;
   flex-direction: column;
@@ -699,11 +709,11 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.bx-diff del {
+:is(.bx-diff, .bx-changes) del {
   color: var(--qc-ink2);
   text-decoration-color: var(--qc-ink3);
 }
-.bx-diff ins {
+:is(.bx-diff, .bx-changes) ins {
   padding-block: 1px;
   border-radius: 3px;
   background: var(--bx-new);

@@ -21,7 +21,7 @@ import {
 } from '@qiu-creator/contracts';
 import type { z } from 'zod';
 import type { AiChatAnswer } from '../ai/ai-service.js';
-import { outputLimit, type AiToolResult } from '../ai/provider.js';
+import { outputLimit } from '../ai/provider.js';
 import type { Ceiling } from '../ai/spending.js';
 import { runAs } from '../auth/actor-context.js';
 import { ALL_SCOPES, type Principal, type TokenService } from '../auth/token-service.js';
@@ -31,9 +31,13 @@ import { reportedMemories } from '../memory/prompt.js';
 import type { Turn } from '../memory/service.js';
 import type { WorkTrash } from '../works/work-trash.js';
 import { bare } from './agent/authorize.js';
-import { editCard, fitting, picked, REPLY_TOOL, replyInput } from './agent/cards.js';
+import { editCard, fitting, picked } from './agent/cards.js';
 import { platformName, rowOf, rowsOf } from './agent/find.js';
 import { chatTools, opening } from './agent/instructions.js';
+import { ANSWER, MAX_STEPS, turnLimit } from './agent/limit.js';
+import { parted, suggestions, visible } from './agent/reply.js';
+import { aroundQuotes, explained, phrase, wording } from './agent/script.js';
+import { THINKING, writes, type Thinking } from './agent/thinking.js';
 import {
   FRESH,
   unpack,
@@ -76,16 +80,12 @@ interface Dependencies extends Services {
   feed: ChangeFeed;
   home: string;
   restoring: () => boolean;
+  /** How long the model thinks; THINKING when not given. */
+  thinking?: Thinking;
 }
 
-/** Times the model is asked in one attempt, and calls it can make. */
-const MAX_STEPS = 8;
+/** Calls the model can make in one attempt. */
 const MAX_CALLS = 20;
-/**
- * The most one attempt may spend, whatever it is asked. Steps usually cost a
- * few cents; this stops a loop that does not. Tokens where no price is known.
- */
-const TURN_LIMIT: Ceiling = { usd: 3, tokens: 600_000 };
 /** Earlier turns a request starts with. */
 const HISTORY = 6;
 /** How long a confirmation card can be answered. */
@@ -158,6 +158,9 @@ interface Live {
   id: string;
   attempt: number;
   prefix: string;
+  /** Everything written so far. */
+  written: string;
+  /** What of it is for the author (reply.ts). */
   text: string;
 }
 
@@ -194,13 +197,17 @@ export class BotService {
       text: (job, delta) => {
         const live = this.live.get(job);
         if (!live) return;
+        live.written += delta;
+        const text = visible(live.written);
+        const more = text.slice(live.text.length);
+        if (more === '') return;
         const offset = live.prefix.length + live.text.length;
-        live.text += delta;
-        this.emit({ type: 'delta', task_id: live.id, attempt: live.attempt, offset, text: delta });
+        live.text = text;
+        this.emit({ type: 'delta', task_id: live.id, attempt: live.attempt, offset, text: more });
       },
-      toolStarted: (job, name) => {
+      toolStarted: (job) => {
         // What is said before a tool is not the answer.
-        if (name !== REPLY_TOOL) this.unsay(job);
+        this.unsay(job);
       },
     };
   }
@@ -229,12 +236,15 @@ export class BotService {
       id: r.task.id,
       attempt: r.task.attempt ?? 1,
       prefix: r.prefix ?? '',
+      written: '',
       text: '',
     });
   }
   private unsay(job: string) {
     const live = this.live.get(job);
-    if (!live || live.text === '') return;
+    if (!live) return;
+    live.written = '';
+    if (live.text === '') return;
     live.text = '';
     this.emit({ type: 'replace', task_id: live.id, attempt: live.attempt, text: live.prefix });
   }
@@ -804,7 +814,8 @@ export class BotService {
         throw CONFLICT('This turn cannot be tried again as it is');
       const changed = this.targetChanged(r);
       if (changed !== null) {
-        if (!input.use_latest)
+        // A step done again starts from the latest text, and its card said that it changed.
+        if (!input.use_latest && input.change_id === undefined)
           throw CONFLICT('The work changed since', { current_revision: changed });
         forget(r);
         r.revision = changed;
@@ -842,6 +853,7 @@ export class BotService {
       r.tools = [];
       r.before = r.count - r.calls.length;
       r.fails = {};
+      const say = phrase(wording(spoken(r.input)));
       const answered = r.log.at(-1)?.role === 'assistant';
       if (record === undefined && (r.calls.some((c) => c.approved !== undefined) || answered)) {
         // The yes was for that one time. Whatever is left is asked about again.
@@ -853,9 +865,9 @@ export class BotService {
         forget(r);
         r.redo = {
           change: record.change.id,
-          note: `（系統：其他都處理過了，作者只要你重做沒成功的這一步：${record.change.label}${
+          note: say`（系統：其他都處理過了，作者只要你重做沒成功的這一步：${record.change.label}${
             record.work === null ? '' : `《${record.work.title}》（id ${record.work.id}）`
-          }。先用 work_read 讀最新內容，再照作者原來的要求改；其他不要做。）`,
+          }。先用 work_read 讀最新內容，再照作者原來的要求改；其他不要做。前面的回覆還在，作者看得到，只說這一步的結果，不要重複。）`,
         };
         r.prefix = task.reply === '' ? '' : `${task.reply}\n\n`;
         r.phase = 'model';
@@ -880,7 +892,7 @@ export class BotService {
             { role: 'assistant', text: partial },
             {
               role: 'user',
-              text: '（剛才停在這裡。從停下的地方接著寫，不要重複已經寫過的，也不要重新開頭。）',
+              text: say`（剛才停在這裡。從停下的地方接著寫，不要重複已經寫過的，也不要重新開頭。）`,
             },
           );
         }
@@ -950,6 +962,10 @@ export class BotService {
       record.change.state = input.redo ? 'done' : 'undone';
       if ('proposal' in record) record.proposal.undo = next;
       else record.undo = next;
+      // Its title may have gone back with the text.
+      if (next.kind === 'text')
+        for (const c of now.changes)
+          if (c.work?.id === next.work_id) c.work = rowOf(next.work_id, this.deps);
       if (next.kind === 'text' && now.task.work_id === next.work_id) {
         now.revision = next.after;
         now.seen = Object.fromEntries(
@@ -1201,16 +1217,24 @@ export class BotService {
   /** What this attempt can still spend. */
   private left(r: Run): Ceiling {
     const { ai } = this.deps;
-    return r.paid.reduce<Ceiling>((left, id) => {
-      const job = this.jobExists(id) ? ai.get(id) : null;
-      return {
-        usd: Math.max(0, left.usd - (job?.cost_usd ?? 0)),
-        tokens: Math.max(
-          0,
-          left.tokens - (job?.usage?.input_tokens ?? 0) - (job?.usage?.output_tokens ?? 0),
-        ),
-      };
-    }, TURN_LIMIT);
+    const provider = this.provider(r);
+    const model =
+      r.choice?.model ??
+      (r.choice?.provider === undefined ? r.input.model : undefined) ??
+      ai.providerStatus(provider).text_model;
+    return r.paid.reduce<Ceiling>(
+      (left, id) => {
+        const job = this.jobExists(id) ? ai.get(id) : null;
+        return {
+          usd: Math.max(0, left.usd - (job?.cost_usd ?? 0)),
+          tokens: Math.max(
+            0,
+            left.tokens - (job?.usage?.input_tokens ?? 0) - (job?.usage?.output_tokens ?? 0),
+          ),
+        };
+      },
+      turnLimit(ai.price(model, provider)),
+    );
   }
   private principal(r: Run): Principal {
     if (r.actor === 'owner') return { id: 'owner', kind: 'owner', scopes: ALL_SCOPES };
@@ -1483,8 +1507,11 @@ export class BotService {
 
   /** The next question to the model, with everything that came before it. */
   private ask(r: Run) {
-    const { ai, memory } = this.deps;
+    const { ai, memory, thinking = THINKING } = this.deps;
     const turn = this.turn(r);
+    const lang = spoken(r.input);
+    const to = wording(lang);
+    const say = phrase(to);
     if (r.opening === undefined) {
       const ctx = this.context(r);
       const { items } = memory.notes(turn);
@@ -1505,7 +1532,7 @@ export class BotService {
     if (more.length > 0)
       r.log.push({
         role: 'user',
-        text: `（作者補充，是同一個要求的一部分）${more.map((j) => j.text).join('\n')}`,
+        text: say`（作者補充，是同一個要求的一部分）${more.map((j) => j.text).join('\n')}`,
       });
     // Not kept in the log: it only holds for this attempt.
     const closing: State['log'] =
@@ -1513,16 +1540,22 @@ export class BotService {
         ? [
             {
               role: 'user',
-              text: '（系統：不能再用工具了。用現有的結果直接回答；沒做完的照實說。）',
+              text: to('（系統：不能再用工具了。用現有的結果直接回答；沒做完的照實說。）'),
             },
           ]
         : [];
     const provider = this.provider(r);
+    const writing = writes([r.task.text, ...r.joins.map((j) => j.text)].join('\n'), {
+      read: Object.keys(r.seen).length > 0,
+      written: r.tools.some((x) => x.status === 'succeeded' && WHAT[x.name] !== undefined),
+    });
+    const effort = writing ? thinking.write : thinking.look;
     const step = {
       system: r.opening.system,
       context: r.opening.context,
       messages: fitted([...r.opening.messages, ...r.log, ...closing]),
-      tools: chatTools(this.tools(r), r.memories.length > 0),
+      tools: chatTools(this.tools(r), lang),
+      ...(effort === null ? {} : { effort }),
     };
     const job = ai.submitChatStep(
       {
@@ -1532,7 +1565,7 @@ export class BotService {
       },
       step,
       // A relay's model is unknown, and many refuse more.
-      outputLimit(provider, provider === 'new-api' ? 8192 : 16_000),
+      outputLimit(provider, provider === 'new-api' ? 8192 : ANSWER),
       this.left(r),
     );
     memory.attach(turn, job.id, r.memories, r.read);
@@ -1569,15 +1602,11 @@ export class BotService {
   }
 
   private heard(r: Run, job: AiJobRecord, { calls, raw, cut }: AiChatAnswer) {
-    const text = (job.result?.text ?? '').trim();
+    const { text, wish, whole } = parted(job.result?.text ?? '');
+    const to = wording(spoken(r.input));
     r.job = null;
     r.log.push({ role: 'assistant', text, calls, raw });
-    const asked = calls.filter((c) => c.name !== REPLY_TOOL);
-    const cards = calls.findLast((c) => c.name === REPLY_TOOL);
-    if (cards) r.reply = replyInput(cards.input);
-    const note = (content: string): AiToolResult[] =>
-      calls.map((c) => ({ id: c.id, name: c.name, content, failed: false }));
-    if (asked.length > 0) {
+    if (calls.length > 0) {
       if (r.last || r.jobs.length >= MAX_STEPS) {
         this.finish(r, this.unfinished(r));
         return;
@@ -1589,14 +1618,14 @@ export class BotService {
       r.phase = 'tools';
       return;
     }
+    if (wish !== null) r.reply = wish;
     const again = (why: string): void => {
-      if (calls.length > 0) r.log.push({ role: 'tool', results: note(why) });
-      else if (why !== '') r.log.push({ role: 'user', text: why });
+      if (why !== '') r.log.push({ role: 'user', text: to(why) });
       this.ask(r);
     };
     const full = r.jobs.length >= MAX_STEPS;
     if (r.joins.some((j) => !j.taken) && !full) {
-      again(calls.length > 0 ? '作者又補充了要求，先處理，再重新回覆。' : '');
+      again('');
       return;
     }
     if (text === '') {
@@ -1605,7 +1634,7 @@ export class BotService {
         return;
       }
       r.nudged = true;
-      again('（系統：卡片記下了。現在寫出給作者看的回覆文字。）');
+      again('（系統：還沒有回覆文字。現在寫出給作者看的回覆。）');
       return;
     }
     // A watch that goes on is something done too.
@@ -1619,26 +1648,37 @@ export class BotService {
       return;
     }
     const t = said(r);
-    const missing = cut
-      ? t(
-          '（回答太長，到這裡被截斷了。）',
-          '（回答太长，到这里被截断了。）',
-          '(The answer was too long and was cut off here.)',
-        )
-      : claims
-        ? r.proposals.some((p) => p.card.state === 'pending')
-          ? t(
-              '核對：還沒有改動任何東西，要你在下面的卡片按確認才會做。',
-              '核对：还没有改动任何东西，要你在下面的卡片按确认才会做。',
-              'To be exact: nothing was changed yet. It is done once you confirm the card below.',
-            )
-          : t(
-              '核對：這次實際上沒有改動任何東西。',
-              '核对：这次实际上没有改动任何东西。',
-              'To be exact: nothing was changed this time.',
-            )
-        : '';
-    this.finish(r, paragraphs(`${r.prefix ?? ''}${text}`, missing));
+    const missing =
+      cut && !whole
+        ? t(
+            '（回答太長，到這裡被截斷了。）',
+            '（回答太长，到这里被截断了。）',
+            '(The answer was too long and was cut off here.)',
+          )
+        : claims
+          ? r.proposals.some((p) => p.card.state === 'pending')
+            ? t(
+                '核對：還沒有改動任何東西，要你在下面的卡片按確認才會做。',
+                '核对：还没有改动任何东西，要你在下面的卡片按确认才会做。',
+                'To be exact: nothing was changed yet. It is done once you confirm the card below.',
+              )
+            : t(
+                '核對：這次實際上沒有改動任何東西。',
+                '核对：这次实际上没有改动任何东西。',
+                'To be exact: nothing was changed this time.',
+              )
+          : '';
+    const prefix = r.prefix ?? '';
+    // Done again: what the reply already says is not said twice.
+    const before = prefix.split(/\n{2,}/u).map((p) => p.trim());
+    const rest =
+      r.redo === undefined
+        ? text
+        : text
+            .split(/\n{2,}/u)
+            .filter((p) => !before.includes(p.trim()))
+            .join('\n\n');
+    this.finish(r, paragraphs(`${prefix}${rest}`.trimEnd(), missing));
   }
   /** When the model runs out of steps or words: what there is, and no more. */
   private unfinished(r: Run): string {
@@ -1672,13 +1712,20 @@ export class BotService {
       redone?.change.state === 'failed' && !r.proposals.some((p) => p.card.state === 'pending');
     if (again) r.broken = true;
     task.reply = again ? paragraphs(reply, this.stillFailed(r, redone)) : reply;
-    const next = (r.reply?.next ?? []).map((n) => n.trim().slice(0, 60)).filter(Boolean);
-    if (next.length > 0) task.next = [...new Set(next)].slice(0, 3);
     const results = new Map(r.results);
     const shown = picked(r.reply?.cards ?? [], results);
     if (r.redo === undefined || shown.length > 0) r.shown = shown;
-    if (r.shown?.length === 0 && !r.changes.length && !r.proposals.length)
-      r.shown = fitting(reply, results);
+    // Nothing picked, or nothing that is there; an empty list means no card.
+    if (
+      r.shown?.length === 0 &&
+      r.reply?.cards?.length !== 0 &&
+      !r.changes.length &&
+      !r.proposals.length
+    )
+      r.shown = fitting(reply, results, r.sentWork);
+    this.compose(r);
+    const next = suggestions(r.reply?.next ?? [], task.cards ?? [], task.text);
+    if (next.length > 0) task.next = next;
     task.details = this.details(r);
     if (r.watch) r.said = task.reply;
     r.phase = 'wait';
@@ -1793,8 +1840,6 @@ export class BotService {
     const tool = this.tools(r).find((t) => t.name === call.name);
     const key = keyOf(call.name, call.input);
     try {
-      if (call.name === REPLY_TOOL)
-        throw new ToolError('先看其他工具的結果，最後和回覆文字一起再呼叫一次。');
       if (tool === undefined) throw new ToolError(`沒有「${call.name}」這個工具。`);
       if (Number(c.ref.slice(1)) - r.before > MAX_CALLS && c.approved === undefined)
         throw new ToolError('這次用的工具太多了，沒有執行。用現有的結果回答。');
@@ -1949,20 +1994,19 @@ export class BotService {
     else if (outcome.done?.length && outcome.done.every((d) => d.change.state === 'failed'))
       c.why = outcome.done.map((d) => d.change.label).join(t('、', '、', ', '));
     r.job = null;
+    const to = wording(spoken(r.input));
     c.content = failed
-      ? outcome.message
-      : JSON.stringify({ ref: c.ref, ...(outcome.data as object) });
+      ? aroundQuotes(to)(outcome.message)
+      : JSON.stringify({ ref: c.ref, ...explained(outcome.data as object, to) });
     const label = tool?.label(t) ?? c.call.name;
-    if (c.call.name !== REPLY_TOOL) {
-      r.tools.push({
-        name: c.call.name,
-        label,
-        status: failed ? 'failed' : 'succeeded',
-        detail: (failed ? outcome.message : (outcome.detail ?? '')).slice(0, 300),
-      });
-      // A look-up that has to be asked for differently is not news to the author.
-      if (!failed) step(r, label, outcome.detail ?? '');
-    }
+    r.tools.push({
+      name: c.call.name,
+      label,
+      status: failed ? 'failed' : 'succeeded',
+      detail: (failed ? outcome.message : (outcome.detail ?? '')).slice(0, 300),
+    });
+    // A look-up that has to be asked for differently is not news to the author.
+    if (!failed) step(r, label, outcome.detail ?? '');
     if (failed) {
       const n = (r.fails[key] = (r.fails[key] ?? 0) + 1);
       if (n > 2) r.last = true;
@@ -2146,7 +2190,20 @@ export class BotService {
         const p = now.proposals.find((x) => x.card.id === confirmed.approved);
         const why = now.calls.flatMap((c) => c.why ?? []).join(t('；', '；', '; '));
         if (p && why !== '') {
+          const broken = now.broken;
           this.notDone(now, p, why, why, why);
+          // The answer stands: what was not done is a step of its own, tried again by itself.
+          const alone = now.calls.every(
+            (c) =>
+              c.why === undefined ||
+              now.changes.some(
+                (x) =>
+                  x.change.state === 'failed' &&
+                  x.again?.name === c.call.name &&
+                  x.work?.id === (c.call.input as { work_id?: string }).work_id,
+              ),
+          );
+          if (alone && broken !== true) delete now.broken;
         } else if (p) p.card.outcome = t('照你說的做了', '照你说的做了', 'Done');
         now.calls = [];
         now.phase = 'wait';

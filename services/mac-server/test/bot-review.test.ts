@@ -463,3 +463,37 @@ describe('filling in a platform', () => {
     expect(row?.state).toContain('ceiling');
   });
 });
+
+describe('the words of a card', () => {
+  const subject = async (before: string, after: string) => {
+    const { s, fake } = await start();
+    const work = await s.client.works.create({ title: '河流', markdown: before });
+    const words = '改短一點，我先看看';
+    fake.script(
+      'openai',
+      uses(['work_read', { work_id: work.id }]),
+      uses([
+        'article_edit',
+        { work_id: work.id, markdown: after, author_words: words, author_wants: 'see_first' },
+      ]),
+      says('打算這樣改。'),
+    );
+    const t = await ask(s, words, { work_id: work.id });
+    const card = t.cards?.find((c) => c.kind === 'confirmation');
+    return card?.kind === 'confirmation' ? (card.subject ?? '') : '';
+  };
+  it('end with a sentence, not with the first word of the next paragraph', async () => {
+    const gone = `${'她把舊傘骨一根一根捆好，'.repeat(9)}從來沒有丟過。`;
+    expect(gone.length).toBeGreaterThan(100);
+    const shown = await subject(['開頭。', gone, '補上的一段也要刪掉。'].join('\n\n'), '開頭。');
+    expect(shown).toContain('從來沒有丟過。…」');
+    expect(shown).not.toContain('補');
+  });
+  it('do not reach into the sentences beside the change', async () => {
+    const shown = await subject(
+      '街口有家店。他說：第一句。第二句。補上的。',
+      '街口有家店。他說：第一句，第二句。補上的。',
+    );
+    expect(shown).toBe('「他說：第一句。第二句。」\n→「他說：第一句，第二句。」');
+  });
+});

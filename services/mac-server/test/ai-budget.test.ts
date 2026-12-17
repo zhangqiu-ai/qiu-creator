@@ -13,7 +13,6 @@ import {
   type Ledger,
 } from '../../../scripts/ai-budget/ledger.mjs';
 import { metered, mostUsd, SEARCH_USD, usageOf } from '../../../scripts/ai-budget/meter.js';
-import { thinkingAs, withThinking } from '../../../scripts/ai-budget/thinking.js';
 import type { AIProvider } from '../src/ai/provider.js';
 import { AnthropicProvider } from '../src/ai/providers/anthropic.js';
 import { GeminiProvider } from '../src/ai/providers/gemini.js';
@@ -215,36 +214,13 @@ describe('the meter, through the real provider adapters', () => {
     expect(ledger.refused('r')).not.toBeNull();
   });
 
-  it("sends the chosen level of thinking in the provider's words, and times the call", async () => {
-    const { ledger, fake, provider } = await setUp('openai');
-    globalThis.fetch = thinkingAs(globalThis.fetch, 'low');
+  it('times each call', async () => {
+    const { ledger, provider } = await setUp('openai');
     await provider.generateText(request('gpt-5-mini'), 'fake-key');
     await settled(ledger);
-    expect(fake.seen[0]?.body).toMatchObject({ reasoning: { effort: 'low' } });
     const [call] = ledger.calls('r');
     expect(call).toMatchObject({ state: 'paid', input: 1200, output: 300, cached: null });
     expect(call?.ms).toBeGreaterThanOrEqual(call?.firstMs ?? Infinity);
-
-    const url = new URL(
-      'https://generativelanguage.googleapis.com/v1beta/models/m:generateContent',
-    );
-    const sent = withThinking(
-      url,
-      JSON.stringify({
-        generationConfig: {
-          maxOutputTokens: 9,
-          thinkingConfig: { thinkingBudget: 5, includeThoughts: false },
-        },
-      }),
-      'medium',
-    );
-    expect(JSON.parse(sent ?? '')).toEqual({
-      generationConfig: {
-        maxOutputTokens: 9,
-        thinkingConfig: { includeThoughts: false, thinkingLevel: 'MEDIUM' },
-      },
-    });
-    expect(withThinking(new URL('https://api.anthropic.com/v1/messages'), '{}', 'low')).toBeNull();
   });
 
   it('keeps a ledger from before calls were timed', () => {

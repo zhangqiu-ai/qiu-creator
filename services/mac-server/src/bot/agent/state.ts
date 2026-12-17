@@ -15,7 +15,7 @@ import {
 } from '@qiu-creator/contracts';
 import type { AiChatMessage, AiToolCall } from '../../ai/provider.js';
 import type { Pending } from '../tools.js';
-import type { ReplyInput } from './cards.js';
+import type { Wish } from './reply.js';
 import type { Opening } from './instructions.js';
 import type { Undo, Watch } from './tool.js';
 
@@ -99,7 +99,7 @@ export interface State {
   seen: Record<string, string>;
   memories: { id: string; revision: number }[];
   read: MemoryUse[];
-  reply?: ReplyInput;
+  reply?: Wish;
   /** The cards of results under the reply. */
   shown?: BotCard[];
   /** The text an attempt goes on from (`continue`). */

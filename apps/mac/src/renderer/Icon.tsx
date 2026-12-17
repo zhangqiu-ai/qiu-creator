@@ -13,6 +13,7 @@ export type IconName =
   | 'grid'
   | 'list'
   | 'back'
+  | 'edit'
   | 'history'
   | 'close'
   | 'alert'
@@ -148,6 +149,7 @@ const PATHS: Readonly<Record<IconName, readonly string[]>> = {
   grid: ['M4 4h7v7H4Z', 'M13 4h7v7h-7Z', 'M4 13h7v7H4Z', 'M13 13h7v7h-7Z'],
   list: ['M8 6h12', 'M8 12h12', 'M8 18h12', 'M4 6h.01', 'M4 12h.01', 'M4 18h.01'],
   back: ['M15 5l-7 7 7 7'],
+  edit: ['M4 20l1-4.2L16.2 4.6a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.2 19z', 'M14.2 6.6l3.2 3.2'],
   history: ['M3.5 12a8.5 8.5 0 1 0 2.5-6', 'M3.5 4v4h4', 'M12 7.5V12l3 2'],
   close: ['M6 6l12 12', 'M18 6 6 18'],
   alert: ['M12 3.5 2.5 20h19Z', 'M12 10v4.5', 'M12 17.5h.01'],

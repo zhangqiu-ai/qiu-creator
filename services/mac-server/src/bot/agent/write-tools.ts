@@ -25,6 +25,7 @@ import {
   type ReminderPending,
 } from '../reminder-tools.js';
 import { PLATFORM_NAMES, platformName, projectOf } from './find.js';
+import { sentences } from './passages.js';
 import { countChars, workOf } from './read-tools.js';
 import { timeWords } from './authorize.js';
 import { missingOn, platformsFor } from './platform-text.js';
@@ -244,8 +245,10 @@ const excerpt = (text: string): string => {
 };
 /** What stays the same beside a change, so that it can be found. */
 const BESIDE = 12;
-const sentences = (text: string): string[] =>
-  text.match(/[^。！？!?\n]*(?:[。！？!?]+|\n|$)/gu) ?? [];
+const ENDS = /[。！？!?\n]/u;
+/** Whether a sentence ends right before `at`. */
+const ended = (text: readonly string[], at: number): boolean =>
+  ENDS.test(text[at - 1] ?? '') && !/[。！？!?]/u.test(text[at] ?? '');
 /** The two texts around where they differ. `cut`: there is more of it than is shown. */
 function around(before: string, after: string): { old: string; next: string; cut: boolean } {
   const [a, b] = [Array.from(before), Array.from(after)];
@@ -257,12 +260,24 @@ function around(before: string, after: string): { old: string; next: string; cut
     a[a.length - 1 - tail] === b[b.length - 1 - tail]
   )
     tail++;
-  const from = Math.max(0, head - BESIDE);
+  let from = Math.max(0, head - BESIDE);
+  // Up to the sentences beside it, not into them.
+  for (let at = from + 1; at <= head; at++) if (ended(a, at)) from = at;
+  let beside = Math.min(BESIDE, tail);
+  for (let n = beside; n >= 0; n--)
+    if ([a, b].every((text) => ended(text, text.length - tail + n))) beside = n;
   let cut = false;
   const part = (text: string[]): string => {
     const end = text.length - tail;
-    const to = Math.min(text.length, end + BESIDE, from + EXCERPT);
+    let to = Math.min(text.length, end + beside, from + EXCERPT);
     if (to < end) cut = true;
+    // The last whole sentence that fits.
+    if (to < end)
+      for (let at = to; at > head; at--)
+        if (ended(text, at)) {
+          to = at;
+          break;
+        }
     const shown = text.slice(from, to).join('').trim().replace(/\s+/gu, ' ');
     return shown === '' || end === 0
       ? shown

@@ -216,6 +216,10 @@ function toRaw(content: readonly Anthropic.Beta.BetaContentBlock[]) {
   );
 }
 
+/** Take `output_config.effort` (platform.claude.com, effort, 2026-12-17). */
+const EFFORT_MODELS =
+  /^claude-(?:(?:fable|mythos)-5|opus-(?:4-[5-8]|5)|sonnet-(?:4-6|5)|haiku-5-5)(?:-|$)/u;
+
 /**
  * QC-208 頁間: one streamed turn. The work (`context`) is its own system block
  * with `cache_control`, so later turns of the conversation read it from the
@@ -240,10 +244,18 @@ async function streamChat(
         model: req.model,
         max_tokens: req.maxOutputTokens,
         system: [
-          { type: 'text', text: req.system },
+          // The same for every turn of a tool loop, unlike the context after it.
+          {
+            type: 'text',
+            text: req.system,
+            ...(req.loop === true ? { cache_control: { type: 'ephemeral' as const } } : {}),
+          },
           { type: 'text', text: req.context, cache_control: { type: 'ephemeral' } },
         ],
         messages: toMessages(req.messages, req.loop),
+        ...(req.effort !== undefined && EFFORT_MODELS.test(req.model)
+          ? { output_config: { effort: req.effort } }
+          : {}),
         ...(req.tools === undefined
           ? {}
           : {

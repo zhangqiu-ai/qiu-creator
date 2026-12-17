@@ -21,6 +21,7 @@ import type { WorkService } from '../../works/work-service.js';
 import type { Lang } from '../reminder-tools.js';
 import type { Pending } from '../tools.js';
 import type { Kind } from './authorize.js';
+import type { Wording } from './script.js';
 
 /** What the tools work with. Everything runs inside the Mac service; none goes through HTTP. */
 export interface Services {
@@ -235,11 +236,33 @@ export function tool<S extends z.ZodType>(definition: Tool<S>): Tool {
   };
 }
 
-/** JSON Schema for the model. */
-export function schemaOf(t: Tool): Record<string, unknown> {
-  const schema: Record<string, unknown> = z.toJSONSchema(t.schema, { io: 'input' });
-  delete schema.$schema;
-  return schema;
+/**
+ * What a model gains nothing from; `run` still checks all of it. Ids are always
+ * copied, and what their form is costs more than the rest of the field.
+ */
+const LEFT_OUT: ReadonlySet<string> = new Set(['minLength', 'maxLength', '$schema']);
+
+function lean(node: unknown, to: Wording): unknown {
+  if (Array.isArray(node)) return node.map((n: unknown) => lean(n, to));
+  if (typeof node !== 'object' || node === null) return node;
+  const given = node as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(given).flatMap(([key, value]) => {
+      // `properties` holds names, which may be any of these words.
+      if (key === 'properties' && typeof value === 'object' && value !== null)
+        return [[key, Object.fromEntries(Object.entries(value).map(([k, v]) => [k, lean(v, to)]))]];
+      if (LEFT_OUT.has(key)) return [];
+      if (key === 'pattern' && given['format'] === 'uuid') return [];
+      if (key === 'maximum' && value === Number.MAX_SAFE_INTEGER) return [];
+      if (key === 'description' && typeof value === 'string') return [[key, to(value)]];
+      return [[key, lean(value, to)]];
+    }),
+  );
+}
+
+/** JSON Schema for the model, explained in the author's script. */
+export function schemaOf(t: Tool, to: Wording): Record<string, unknown> {
+  return lean(z.toJSONSchema(t.schema, { io: 'input' }), to) as Record<string, unknown>;
 }
 
 /** The problem of an input in words a model can act on. */

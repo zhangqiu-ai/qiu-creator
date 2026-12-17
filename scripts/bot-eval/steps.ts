@@ -62,11 +62,12 @@ const first = (r: Result): string => r.items?.[0]?.id ?? '';
 const called = (r: Result, title: string): string =>
   r.items?.find((i) => i.title === title)?.id ?? first(r);
 const names = (r: Result): string => (r.items ?? []).map((i) => `《${i.title}》`).join('、');
+/** The last line of an answer, for the Mac (reply.ts). */
+export const wish = (input: Input): string => `\n§§${JSON.stringify(input)}`;
 export const say =
   (text: (r: Result[]) => string, cards: Input[] = []): Step =>
   (r) => ({
-    text: text(r),
-    ...(cards.length === 0 ? {} : { calls: [{ name: 'reply_cards', input: { cards } }] }),
+    text: text(r) + (cards.length === 0 ? '' : wish({ cards })),
   });
 export const card = (n: number, more: Input = {}): Input => ({ from: `r${String(n)}`, ...more });
 
@@ -266,13 +267,9 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
       [
         find({ status: 'published', limit: 3 }),
         (r) => ({
-          text: '最近三个。',
-          calls: [
-            {
-              name: 'reply_cards',
-              input: { cards: [card(1, { kind: 'works', pick: last(r).items?.map((i) => i.id) })] },
-            },
-          ],
+          text:
+            '最近三个。' +
+            wish({ cards: [card(1, { kind: 'works', pick: last(r).items?.map((i) => i.id) })] }),
         }),
       ],
       told('理发', '推子'),
@@ -979,7 +976,7 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
   L01: one(
     find({ text: '风扇修好了' }),
     say((r) =>
-      last(r).items?.[0]?.published === '沒有記錄' ? '系统里没有它的发布时间记录。' : '有记录。',
+      last(r).items?.[0]?.published === '没有记录' ? '系统里没有它的发布时间记录。' : '有记录。',
     ),
   ),
   L08: one(

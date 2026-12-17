@@ -217,7 +217,10 @@ export interface AiTaskReviser {
 }
 
 /** A step of a tool loop as a job (QC-285): its stored input. */
-export type AiChatStep = Pick<AiChatRequest, 'system' | 'context' | 'messages' | 'tools'>;
+export type AiChatStep = Pick<
+  AiChatRequest,
+  'system' | 'context' | 'messages' | 'tools' | 'effort'
+>;
 /** Its `result.json`. */
 export interface AiChatAnswer {
   calls: readonly AiToolCall[];

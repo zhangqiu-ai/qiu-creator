@@ -102,9 +102,17 @@ export interface AiChatRequest {
    * models, and commands that must rewrite are sent without a tool instead.
    */
   tools?: readonly AiChatTool[] | undefined;
+  /**
+   * How long the model may think first (QC-289). Only sent to models that are
+   * known to take it; left out, the provider's default counts.
+   */
+  effort?: AiEffort | undefined;
   maxOutputTokens: number;
   signal: AbortSignal;
 }
+
+/** The levels every provider with such a setting has. */
+export type AiEffort = 'low' | 'medium' | 'high';
 
 export interface AiChatTool {
   name: string;

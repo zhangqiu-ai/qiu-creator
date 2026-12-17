@@ -303,7 +303,7 @@ describe('a change that waits for a yes', () => {
   });
 
   it('is not made when the text is no longer the one that was shown', async () => {
-    const { s, turn, text, open } = await lab();
+    const { s, fake, turn, text, open } = await lab();
     const t = await turn('这篇我还不太满意');
     const mine = `${BODY}我剛加的。`;
     await s.client.works.patch(open.id, {
@@ -311,9 +311,36 @@ describe('a change that waits for a yes', () => {
       base_revision: open.current_revision_id,
     });
     const done = await answer(s, t);
-    expect(done.status).toBe('failed');
+    // The answer came: only the change did not go in, and that can be tried again.
+    expect(done).toMatchObject({ status: 'succeeded', reply: t.reply });
+    expect(done.error ?? null).toBeNull();
     expect(card(done)).toMatchObject({ state: 'failed' });
+    const step = done.cards?.flatMap((c) => (c.kind === 'done' ? c.steps : []))[0];
+    expect(step).toMatchObject({ state: 'failed', can_retry: true });
+    expect(done.retry).toMatchObject({ can_retry: false, target_changed: true });
     expect(await text()).toBe(mine);
+    const again = { attempt: done.attempt ?? 1, change_id: step?.id ?? '' };
+    fake.script(
+      'openai',
+      uses(['work_read', { work_id: open.id }]),
+      uses([
+        'article_edit',
+        {
+          work_id: open.id,
+          edits: [{ find: '我剛加的。', replace: '我剛加的，改好了。' }],
+          author_words: '这篇我还不太满意',
+        },
+      ]),
+      says('照最新的內容再提一次。'),
+    );
+    // The apps send no more than the step: it reads the latest text anyway.
+    await s.client.bot.retry(t.id, again);
+    const asked = await settled(s, t);
+    expect(asked.status).toBe('waiting');
+    const fresh = asked.cards?.findLast((c) => c.kind === 'confirmation');
+    const made = await answer(s, asked, true, fresh?.id);
+    expect(made.status).toBe('succeeded');
+    expect(await text()).toBe(`${BODY}我剛加的，改好了。`);
   });
 
   it('can still be made after a restart', async () => {

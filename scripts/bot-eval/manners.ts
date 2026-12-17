@@ -69,8 +69,8 @@ export function badSuggestion(next: string, said: Said): string | null {
   return null;
 }
 
-/** 「今天」, 「昨天」, 「这周」: works with no publish time are from long before. */
-const NEAR = /今天|今早|今日|昨天|昨日|前天|(?:这|本)(?:周|礼拜|星期)/u;
+/** 「今天」, 「昨天」, 「这周」, 「上周」: works with no publish time are from long before. */
+const NEAR = /今天|今早|今日|昨天|昨日|前天|(?:这|本|上)(?:个)?(?:周|礼拜|星期)/u;
 const NOTE =
   /(?:没有?|缺(?:少|乏)?|无).{0,8}(?:发布)?(?:时间|日期)?.{0,4}(?:记录|时间)|(?:没有?|未|不).{0,4}(?:算|计|包含|包括|统计)(?:进|在|入|内)?/u;
 
