@@ -37,7 +37,7 @@ import { useCardColors } from './BotCards';
 import { NextChips } from './BotCards';
 import { BotReplyCards } from './BotReplyCards';
 import { BotToolCards } from './BotToolCards';
-import { cardsOf, usesLegacyBlocks } from '../lib/botCards';
+import { cardsOf, failureShownOnCard, usesLegacyBlocks } from '../lib/botCards';
 import { BotWaitBubble } from './BotWaitBubble';
 import { TypewriterText } from './TypewriterText';
 import { Sources } from './ChatMemoryControls';
@@ -318,7 +318,8 @@ function TaskReply({
     theme: { colors, isDark },
   } = useTheme();
   const pending = activeTask(task);
-  const failed = task.status === 'failed';
+  const failedOnCard = failureShownOnCard(task);
+  const failed = task.status === 'failed' && !failedOnCard;
   const stopped = task.status === 'cancelled';
   const workId = task.work_id;
   const title = task.work_title || t('mobile.untitledWork');
@@ -330,6 +331,7 @@ function TaskReply({
   // Once words are coming nothing else says it is working: the words are the sign.
   const showStatus =
     !confirming &&
+    !failedOnCard &&
     (task.status !== 'succeeded' || (!task.reply && !task.results?.length)) &&
     !(pending && task.reply !== '');
   const failedSteps = task.steps.filter((step) => step.status === 'failed');

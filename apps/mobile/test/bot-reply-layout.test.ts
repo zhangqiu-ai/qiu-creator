@@ -32,3 +32,101 @@ void describe('Bot reply layout details', () => {
     assert.match(cards, /props\.onSkip !== undefined && \(/u);
   });
 });
+
+void describe('Reminder once flag', async () => {
+  const { withOnce } = await import('../src/i18n/botReply.ts');
+  void it('says 只提醒一次 only for an explicit true', () => {
+    assert.match(withOnce('明天 15:00', true), /明天 15:00 · /u);
+    assert.equal(withOnce('每天 20:00', false), '每天 20:00');
+    assert.equal(withOnce('每天 20:00', undefined), '每天 20:00');
+  });
+  void it('does not say it twice', () => {
+    const once = withOnce('明天', true);
+    assert.equal(withOnce(once, true), once);
+  });
+});
+
+void describe('Change confirmation text', async () => {
+  const { parseChanges } = await import('../src/lib/botCards.ts');
+  void it('splits places and notes', () => {
+    const parsed = parseChanges(
+      '「旧一」\n→「新一」\n「旧二」\n→「新二」\n其中 1 处较长，只列出开头\n另外还有 4 处没有列出',
+    );
+    assert.equal(parsed?.places.length, 2);
+    assert.equal(parsed.places[0], '「旧一」\n→「新一」');
+    assert.deepEqual(parsed.notes, ['其中 1 处较长，只列出开头', '另外还有 4 处没有列出']);
+  });
+  void it('takes removals and title changes as places', () => {
+    assert.equal(parseChanges('删掉「这一句。」')?.places.length, 1);
+    assert.equal(parseChanges('《旧标题》→《新标题》')?.places.length, 1);
+  });
+  void it('is null for plain text', () => {
+    assert.equal(parseChanges('标题不超过 18 字'), null);
+  });
+});
+
+void describe('Change text by character', async () => {
+  const { changeParts, awaitsConfirmation, failureShownOnCard } =
+    await import('../src/lib/botCards.ts');
+  void it('marks only the characters that changed, in one run of text', () => {
+    const parts = changeParts('「先说街口的早点店，天没亮」\n→「先说街口的早点铺，天没亮」');
+    assert.deepEqual(parts, [
+      { op: 'same', text: '先说街口的早点' },
+      { op: 'removed', text: '店' },
+      { op: 'added', text: '铺' },
+      { op: 'same', text: '，天没亮' },
+    ]);
+  });
+  void it('handles several changes and a plain insertion', () => {
+    const parts = changeParts('「店里的店」\n→「铺里的铺」');
+    assert.equal(parts?.filter((p) => p.op === 'removed').length, 2);
+    assert.equal(parts.map((p) => (p.op === 'removed' ? '' : p.text)).join(''), '铺里的铺');
+    assert.equal(parts.map((p) => (p.op === 'added' ? '' : p.text)).join(''), '店里的店');
+    assert.deepEqual(changeParts('「甲乙」\n→「甲丙乙」'), [
+      { op: 'same', text: '甲' },
+      { op: 'added', text: '丙' },
+      { op: 'same', text: '乙' },
+    ]);
+  });
+  void it('leaves other shapes alone', () => {
+    assert.equal(changeParts('删掉「这一句。」'), null);
+    assert.equal(changeParts('《旧》→《新》'), null);
+  });
+  void it('waiting for a confirmation is not working', () => {
+    assert.equal(
+      awaitsConfirmation({
+        status: 'waiting',
+        cards: [{ kind: 'confirmation', state: 'pending' }],
+      }),
+      true,
+    );
+    assert.equal(awaitsConfirmation({ status: 'waiting', confirmation: { id: 'c' } }), true);
+    assert.equal(
+      awaitsConfirmation({
+        status: 'running',
+        cards: [{ kind: 'confirmation', state: 'pending' }],
+      }),
+      false,
+    );
+    assert.equal(
+      awaitsConfirmation({
+        status: 'waiting',
+        cards: [{ kind: 'confirmation', state: 'confirmed' }],
+      }),
+      false,
+    );
+  });
+  void it('a failed confirmation with an answer is told on the card only', () => {
+    const base = {
+      status: 'failed',
+      reply: '打算这样改',
+      steps: [{ status: 'succeeded' }],
+      cards: [{ kind: 'confirmation', state: 'failed' }],
+    };
+    assert.equal(failureShownOnCard(base), true);
+    assert.equal(failureShownOnCard({ ...base, reply: '' }), false);
+    assert.equal(failureShownOnCard({ ...base, steps: [{ status: 'failed' }] }), false);
+    assert.equal(failureShownOnCard({ ...base, cards: [] }), false);
+    assert.equal(failureShownOnCard({ ...base, status: 'succeeded' }), false);
+  });
+});

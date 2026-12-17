@@ -2,13 +2,14 @@ import type { BotCard, BotChange, BotTask, BotWork } from '@qiu-creator/contract
 import React, { useCallback, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { t } from '../i18n';
-import { br } from '../i18n/botReply';
+import { br, withOnce } from '../i18n/botReply';
 import { splitFrontMatter } from '../lib/markdown';
 import {
   cardsOf,
   confirmationPhase,
   didState,
   editActions,
+  parseChanges,
   panelFromCard,
   panelFromViews,
   stepActions,
@@ -144,6 +145,11 @@ export function BotReplyCards(props: {
     setSheet(null);
   }, []);
   if (cards.length === 0) return null;
+  const changeWorkIds = new Set<string>();
+  for (const card of cards) {
+    if (card.kind === 'edit') changeWorkIds.add(card.work.id);
+    else if (card.kind === 'done' && card.work !== null) changeWorkIds.add(card.work.id);
+  }
   return (
     <View style={styles.stack}>
       {cards.map((card, index) => (
@@ -169,6 +175,7 @@ export function BotReplyCards(props: {
           busy={busy}
           onMark={(work) => void mark(work)}
           onUnmark={(work) => void unmark(work)}
+          changeWorkIds={changeWorkIds}
         />
       ))}
       {sheet?.kind === 'panel' && (
@@ -231,6 +238,8 @@ function CardView(props: {
   busy: string | null;
   onMark: (work: BotWork) => void;
   onUnmark: (work: BotWork) => void;
+  /** Works whose change (applied, undone or failed) is a card of this reply. */
+  changeWorkIds: ReadonlySet<string>;
 }): React.JSX.Element | null {
   const { card, handlers } = props;
   switch (card.kind) {
@@ -270,7 +279,11 @@ function CardView(props: {
       return (
         <ListCard
           icon="bell"
-          rows={card.items.map((r) => ({ key: r.id, title: r.title, sub: r.when }))}
+          rows={card.items.map((r) => ({
+            key: r.id,
+            title: r.title,
+            sub: withOnce(r.when, r.once),
+          }))}
         />
       );
     case 'memories':
@@ -338,7 +351,13 @@ function CardView(props: {
         />
       );
     case 'confirmation':
-      return <ConfirmationView card={card} handlers={handlers} />;
+      return (
+        <ConfirmationView
+          card={card}
+          handlers={handlers}
+          hasChangeCard={props.changeWorkIds.has(card.works[0]?.id ?? '')}
+        />
+      );
     case 'unknown':
       return null;
   }
@@ -347,36 +366,61 @@ function CardView(props: {
 function ConfirmationView(props: {
   card: Extract<BotCard, { kind: 'confirmation' }>;
   handlers: BotCardHandlers;
+  /** The reply already carries the change (or its failure) of this work as its own card. */
+  hasChangeCard: boolean;
 }): React.JSX.Element | null {
   const { card, handlers } = props;
   const c = useCardColors();
   const phase = confirmationPhase(card, Date.now());
   if (phase === 'replaced') return null;
+  // A change to a work: the places read 「old」→「new」, one block each, under the work's title.
+  const parsed =
+    card.action === 'other' && card.subject !== null && card.works.length > 0
+      ? parseChanges(card.subject)
+      : null;
+  const changes = parsed?.places ?? [];
+  const notes = parsed?.notes ?? [];
+  const plainEffects = card.effects;
   const rows = [
-    ...(card.works.length > 0
-      ? [
-          {
-            label: br('confirmObject'),
-            value:
-              card.works
-                .slice(0, 2)
-                .map((w) => w.title)
-                .join('、') + (card.works_total > 2 ? ' +' + String(card.works_total - 2) : ''),
-          },
-        ]
-      : card.subject !== null
-        ? [{ label: br('confirmObject'), value: card.subject }]
-        : []),
-    ...(card.when !== null ? [{ label: br('confirmWhen'), value: card.when }] : []),
-    ...(card.effects.length > 0
-      ? [{ label: br('confirmEffect'), value: card.effects.join('\n') }]
+    ...(parsed !== null
+      ? []
+      : card.works.length > 0
+        ? [
+            {
+              label: br('confirmObject'),
+              value:
+                card.works
+                  .slice(0, 2)
+                  .map((w) => w.title)
+                  .join('、') + (card.works_total > 2 ? ' +' + String(card.works_total - 2) : ''),
+            },
+          ]
+        : card.subject !== null
+          ? [{ label: br('confirmObject'), value: card.subject }]
+          : []),
+    ...(card.when !== null
+      ? [{ label: br('confirmWhen'), value: withOnce(card.when, card.once) }]
       : []),
-    {
-      label: br('confirmCost'),
-      value: card.cost_max_usd === null ? br('free') : '$' + String(card.cost_max_usd),
-    },
+    ...(plainEffects.length > 0
+      ? [{ label: br('confirmEffect'), value: plainEffects.join('\n') }]
+      : []),
+    // A change to a work costs nothing; the row is for what does cost.
+    ...(parsed !== null && card.cost_max_usd === null
+      ? []
+      : [
+          {
+            label: br('confirmCost'),
+            value: card.cost_max_usd === null ? br('free') : '$' + String(card.cost_max_usd),
+          },
+        ]),
   ];
-  const what = card.subject ?? card.works[0]?.title ?? card.question;
+  const what =
+    parsed !== null
+      ? card.works
+          .slice(0, 2)
+          .map((w) => w.title)
+          .join('、') + (card.works_total > 2 ? ' +' + String(card.works_total - 2) : '')
+      : (card.subject ?? card.works[0]?.title ?? card.question);
   if (phase === 'pending' || phase === 'expired') {
     return (
       <ConfirmCard
@@ -384,6 +428,8 @@ function ConfirmationView(props: {
         head={card.question}
         what={what}
         rows={rows.filter((row) => row.value !== what)}
+        changes={changes}
+        notes={notes}
         main={card.confirm_label}
         expired={phase === 'expired'}
         onMain={() => {
@@ -403,8 +449,14 @@ function ConfirmationView(props: {
         ? br('skipped')
         : (card.outcome ?? br('confirmFailed'));
   const done = phase === 'confirmed';
+  // The change card (with take back and its own failure) says it all: no second line about it.
+  if (parsed !== null && props.hasChangeCard && (done || phase === 'failed')) return null;
   // What was set stays readable: the same card, marked done, with change and take back.
-  if (done && (card.subject !== null || card.works.length > 0)) {
+  // A change to a work puts its own card (with 撤銷) in the reply: this one keeps only the result.
+  if (
+    done &&
+    (parsed === null ? card.subject !== null || card.works.length > 0 : card.change !== null)
+  ) {
     const undo = card.change?.can_undo === true ? card.change : null;
     return (
       <ConfirmCard
@@ -412,16 +464,29 @@ function ConfirmationView(props: {
         head={text}
         what={what}
         rows={rows.filter((row) => row.value !== what)}
+        changes={changes}
+        notes={notes}
         main={card.confirm_label}
         done
-        skipLabel={card.action === 'reminder' ? br('cancelReminder') : br('undo')}
+        skipLabel={
+          card.action === 'reminder'
+            ? br('cancelReminder')
+            : undo?.state === 'undone'
+              ? br('redo')
+              : br('undo')
+        }
+        editLabel={parsed !== null ? br('openWork') : undefined}
         onMain={() => undefined}
-        onEdit={handlers.onEditConfirmation}
+        onEdit={() => {
+          const first = card.works[0];
+          if (parsed !== null && first !== undefined) handlers.onOpenWork(first.id);
+          else handlers.onEditConfirmation();
+        }}
         onSkip={
           undo === null
             ? undefined
             : () => {
-                if (handlers.online) handlers.onUndo(undo, false);
+                if (handlers.online) handlers.onUndo(undo, undo.state === 'undone');
               }
         }
       />
@@ -430,11 +495,15 @@ function ConfirmationView(props: {
   return (
     <View style={[styles.result, { borderColor: c.line, backgroundColor: c.surface }]}>
       <SymbolIcon
-        name={done ? 'checkmark.circle' : 'minus.circle'}
+        name={
+          done ? 'checkmark.circle' : phase === 'failed' ? 'exclamationmark.circle' : 'minus.circle'
+        }
         size={16}
         color={done ? c.good : c.ink2}
       />
-      <Text style={[styles.resultText, { color: done ? c.good : c.ink2 }]}>{text}</Text>
+      <Text style={[styles.resultText, { color: done ? c.good : c.ink2 }]}>
+        {parsed !== null ? what + ' · ' + text : text}
+      </Text>
       {done && card.change?.can_undo === true && (
         <Pressable
           accessibilityRole="button"

@@ -5,7 +5,7 @@
 // Nothing real is touched: the home is a folder of its own under the temp
 // folder, made anew at every start; the port is never the installed app's; AI
 // goes to the local fake only, and no key is read.
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,7 +14,7 @@ import type { CreatorHubClient } from '../../packages/api-client/src/index.js';
 import { sceneBytes } from '../../services/mac-server/test/fixtures.js';
 import { FakeModel } from './fake-model.js';
 import { openSession, seedLibrary, type ModelChoice, type Place } from './harness.js';
-import { CUTS, FAILS, TALK, talk, TRY } from './talk.js';
+import { CUTS, FAILS, LATE, STREET_TEXT, TALK, talk, TRY } from './talk.js';
 
 const { values } = parseArgs({
   options: {
@@ -74,7 +74,7 @@ async function fill(client: CreatorHubClient, day: 'today' | 'yesterday'): Promi
   const ids: string[] = [];
   if (day === 'yesterday') {
     ids.push(
-      await article('菜市场收摊以后', PARAGRAPHS.slice(2), ['菜市场.jpg', 60]),
+      await article(TRY.late, PARAGRAPHS.slice(2), ['菜市场.jpg', 60]),
       await album('傍晚的天桥', '站了十分钟，天换了三种颜色。', [['天桥.jpg', 10]]),
     );
   } else {
@@ -94,6 +94,7 @@ async function fill(client: CreatorHubClient, day: 'today' | 'yesterday'): Promi
     );
     // Not published: one to change, and one without a description.
     await article(TRY.edit, PARAGRAPHS);
+    await article(TRY.long, STREET_TEXT);
     await album(TRY.bare, '', [['巷口的猫.jpg', 30]]);
   }
   for (const id of ids) await publish(id);
@@ -128,6 +129,18 @@ const open = (place: Pick<Place, 'now' | 'port'>) =>
 const past = await open({ now: new Date(Date.now() - 86_400_000).toISOString() });
 await fill(past.client, 'yesterday');
 await past.close();
+// Asked 18 minutes ago: the card has two of its 20 minutes left.
+const before = await open({ now: new Date(Date.now() - 18 * 60_000).toISOString() });
+const { id: late } = await before.client.bot.send({
+  text: LATE,
+  idempotency_key: randomUUID(),
+  provider: choice.provider,
+});
+for (let n = 0; (await before.client.bot.get(late)).status !== 'waiting'; n++) {
+  if (n === 100) throw new Error('the card that runs out was not made');
+  await new Promise((resolve) => setTimeout(resolve, 100));
+}
+await before.close();
 const session = await open({ now: null, port });
 await fill(session.client, 'today');
 
@@ -146,6 +159,14 @@ console.log(
     ...TALK.map((t) => line(t.say, t.shows)),
     line(FAILS, '沒有回應；6 秒後按重試就會成功'),
     line(CUTS, '沒說完就中斷'),
+    '',
+    '確認時作品已經變過（卡片會變成失敗並說明原因）：',
+    `  1. 說「把《${TRY.edit}》改短一点，我先看看」，等卡片出現，先不要按。`,
+    `  2. 打開《${TRY.edit}》，隨便加幾個字，等它存好。`,
+    '  3. 回到卡片按「就這樣改」。原稿會保留你剛加的字。',
+    '',
+    `過期的卡：啟動時已經有一張，說的是「${LATE}」。`,
+    '  啟動後約兩分鐘過期：之前看到的是待確認，之後變成過期。要再看一次就重新啟動。',
     '',
     '按 Ctrl+C 結束，資料會刪掉。',
   ].join('\n'),

@@ -93,6 +93,7 @@ import { CHAT_METRICS, chatPalette } from '../theme/chatPalette';
 import { useTheme } from '../theme/theme';
 import { type FocusSignal, whileFocused } from '../lib/focusSignal';
 import { useFocusSignal } from '../components/useFocusSignal';
+import { awaitsConfirmation } from '../lib/botCards';
 import { GlassHeaderMenu, type GlassMenuAnchor } from '../components/GlassHeaderMenu';
 import {
   headerMenuItems,
@@ -1729,7 +1730,9 @@ function AssistantSession({
 
   // The reply being worked on: the composer's right end becomes Stop for it.
   const sharedRunning = shared
-    ? feed.tasks.findLast((task) => activeTask(task) && !task.confirmation)
+    ? feed.tasks.findLast(
+        (task) => activeTask(task) && !task.confirmation && !awaitsConfirmation(task),
+      )
     : undefined;
   // Words typed while it works are one more wish for the same reply (the stop button turns into send).
   const joinable = shared && !homeJob && sharedRunning !== undefined;

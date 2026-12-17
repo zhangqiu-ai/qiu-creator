@@ -25,6 +25,8 @@ export const TRY = {
   album: '河边拍到的灯',
   bare: '巷口的猫',
   video: '一碗豆花的早晨',
+  long: '一条街的门牌',
+  late: '菜市场收摊以后',
 } as const;
 
 const LONG = Array.from(
@@ -32,6 +34,24 @@ const LONG = Array.from(
   (_, i) =>
     `第${String(i + 1)}点，先把要说的那件事写清楚，再补上当时看到的、听到的细节。读的人跟着你走一遍，自然就明白了。`,
 ).join('\n\n');
+
+/** One change too long to show whole, and more places than a card lists. */
+const STREET = {
+  long: [
+    '先说街口的早点店',
+    '，天没亮就有人在里面揉面，蒸汽从门缝里往外冒，路过的人都要放慢脚步闻一闻'.repeat(4),
+    '。再说它旁边的杂货店。',
+  ].join(''),
+  short: ['米', '布', '茶', '灯', '花', '鞋', '伞', '书', '糖'].map(
+    (name, i) => `${String(i + 2)}号是一家${name}店，门口总放着一张凳子。`,
+  ),
+};
+export const STREET_TEXT = [STREET.long, ...STREET.short];
+/** 「店」 becomes 「铺」 everywhere. */
+const renamed = (text: string): string => text.replaceAll('店', '铺');
+
+/** The card that is made before the service starts, and runs out soon after (serve.ts). */
+export const LATE = `把《${TRY.late}》改短一点，我先看看`;
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 /** Three in the afternoon tomorrow, where this runs. */
@@ -53,6 +73,32 @@ const cardOf = (tool: string, text: string, kind?: string): Step[] => [
   use([tool]),
   say(() => text, [card(1, kind === undefined ? {} : { kind })]),
 ];
+/** What they want to see first: a card, nothing written. */
+const proposed = (said: string, text: string, change: (text: string) => string): Step[] => [
+  find({ text }),
+  after((r) => [['work_read', { work_id: last(r).items?.[0]?.id }]]),
+  after((r) => [
+    [
+      'article_edit',
+      {
+        work_id: last(r).id,
+        markdown: change(last(r).text ?? ''),
+        author_words: said,
+        author_wants: 'see_first',
+      },
+    ],
+  ]),
+  say((r) =>
+    last(r).error === undefined
+      ? '打算这样改，还没有写进去。你看一下卡片，确认了我再改。'
+      : '这次没有改成，原稿没有动。',
+  ),
+];
+const two = (text: string): string =>
+  text
+    .split(/\n{2,}/u)
+    .slice(0, 2)
+    .join('\n\n');
 /** Shortens the article: its first paragraph stays. */
 const shorten = (said: string): Step[] => [
   find({ text: TRY.edit }),
@@ -62,10 +108,7 @@ const shorten = (said: string): Step[] => [
       'article_edit',
       {
         work_id: last(r).id,
-        markdown: (last(r).text ?? '')
-          .split(/\n{2,}/u)
-          .slice(0, 2)
-          .join('\n\n'),
+        markdown: two(last(r).text ?? ''),
         author_words: said,
       },
     ],
@@ -103,6 +146,24 @@ export const TALK: { say: string; shows: string; on: RegExp; steps: (said: strin
     shows: '说四十秒左右：按停止，再按继续',
     on: /很长/u,
     steps: () => [say(() => LONG)],
+  },
+  {
+    say: '把《一条街的门牌》里的“店”都改成“铺”，我先看看',
+    shows: '确认卡：改动很多，“其中 1 处较长”“另外还有 4 处没有列出”',
+    on: /《一条街的门牌》/u,
+    steps: (said) => proposed(said, TRY.long, renamed),
+  },
+  {
+    say: '把《雨天修伞》改短一点，我先看看',
+    shows: '确认卡（单篇）：先看再改；确认前改一下这篇，再按就会失败，步骤在下面',
+    on: /改短.*先看看/u,
+    steps: (said) => proposed(said, /《(.+?)》/u.exec(said)?.[1] ?? TRY.edit, two),
+  },
+  {
+    say: '把《老周面馆》改短，《凉皮店的辣油》标题改成「先别放芝麻」',
+    shows: '两张确认卡，一篇一张，各自确认',
+    on: /《老周面馆》.*《凉皮店的辣油》/u,
+    steps: () => SCRIPTS['M39']?.turns[0] ?? [],
   },
   {
     say: '把《雨天修伞》改短一点',

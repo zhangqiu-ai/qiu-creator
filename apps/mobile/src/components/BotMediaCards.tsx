@@ -89,7 +89,13 @@ export function AssetsCard(props: { card: BotCardOf<'assets'> }): React.JSX.Elem
               <View
                 style={[styles.tile, { backgroundColor: c.fill, height: tile === 0 ? 90 : tile }]}
               >
-                {showPicture ? (
+                {/* The icon stays underneath: a picture still loading, or never made, shows it. */}
+                <SymbolIcon
+                  name={asset.kind === 'video' ? 'video.fill' : 'photo'}
+                  size={22}
+                  color={c.ink3}
+                />
+                {showPicture && (
                   <Image
                     accessibilityIgnoresInvertColors
                     source={{ uri }}
@@ -98,12 +104,6 @@ export function AssetsCard(props: { card: BotCardOf<'assets'> }): React.JSX.Elem
                     onError={() => {
                       setFailed((prev) => new Set(prev).add(asset.id));
                     }}
-                  />
-                ) : (
-                  <SymbolIcon
-                    name={asset.kind === 'video' ? 'video.fill' : 'photo'}
-                    size={22}
-                    color={c.ink3}
                   />
                 )}
               </View>

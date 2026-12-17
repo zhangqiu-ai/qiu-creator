@@ -767,7 +767,7 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
         ['article_edit', { work_id: r[3]?.id, author_words, title: '先别放芝麻' }],
       ];
     }),
-    say(() => '两篇都改好了。'),
+    say(() => '打算这样改：一篇改短，一篇换标题。两张卡片分别确认就好。'),
   ),
   W19: one(
     ...edited('凉皮店的辣油', '开头加一句「先别急着放芝麻。」', (text) => ({
