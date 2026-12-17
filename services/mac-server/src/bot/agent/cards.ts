@@ -103,7 +103,14 @@ function fit(
     }
     case 'groups':
     case 'dates':
-      return card.rows.length === 0 ? null : { card, sure: card.rows.some((r) => named(r.name)) };
+      return card.rows.length === 0
+        ? null
+        : {
+            card,
+            sure:
+              card.rows.some((r) => named(r.name)) ||
+              ('total' in card && card.total > 0 && counts(read, card.total)),
+          };
     default:
       return { card, sure: false };
   }
@@ -118,16 +125,24 @@ export function fitting(
   text: string,
   results: ReadonlyMap<string, readonly BotCard[]>,
   open?: string,
+  /** Cards known before anything was looked up: only when the reply speaks of what they are about. */
+  about: Readonly<Record<string, RegExp>> = {},
 ): BotCard[] {
-  const found = [...results.values()].reverse();
-  if (WHICH.test(fold(text))) {
+  const read = fold(text);
+  const asked = [...results].reverse();
+  const found = asked.map(([, cards]) => cards);
+  if (WHICH.test(read)) {
     const choices = found
       .flatMap((cards) => cards.filter((c) => c.kind === 'choices'))
       .find((c) => c.items.length > 1);
     if (choices) return [structuredClone(choices)];
   }
-  const fits = found.flatMap((cards) => fit(text, cards, open) ?? []);
-  const best = fits.find((f) => f.sure) ?? (NOTHING.test(fold(text)) ? undefined : fits[0]);
+  const fits = asked.flatMap(([ref, cards]) => {
+    const fits = fit(text, cards, open);
+    const topic = about[ref];
+    return fits === null || (topic !== undefined && !(fits.sure && topic.test(read))) ? [] : [fits];
+  });
+  const best = fits.find((f) => f.sure) ?? (NOTHING.test(read) ? undefined : fits[0]);
   return best === undefined ? [] : [structuredClone(best.card)];
 }
 

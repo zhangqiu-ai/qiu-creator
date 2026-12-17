@@ -3,6 +3,7 @@ import type { AiChatMessage, AiChatTool } from '../../ai/provider.js';
 import { memoryBlock } from '../../memory/prompt.js';
 import { MARK } from './reply.js';
 import { phrase, wording } from './script.js';
+import { snapshot, type Snapshot } from './snapshot.js';
 import { clockOf, weekdayOf } from './time.js';
 import { schemaOf, type Tool, type ToolContext } from './tool.js';
 import type { Lang } from '../reminder-tools.js';
@@ -25,7 +26,8 @@ function system(lang: Lang, home: boolean): string {
     '# 怎麼做',
     '- 先弄清楚作者要什麼，需要資料就查，查完再答。互不相依的查詢在同一次輸出裡一起呼叫，例如比較兩個月、讀三篇文章；不要一個一個來。結果不夠就換條件再查，直到能回答。',
     '- 一個要求有好幾件事時，每一件都做完，或說清楚哪一件沒做成和原因。',
-    '- 數字、日期、標題只能來自這一輪的工具結果；加減、平均、比例用 calculate，日期用 time_range。不要用先前對話裡的數字，也不要估計。',
+    '- 「作品庫現況」已經算好今天、昨天、這週發布的作品，各狀態件數和最近改過的幾篇。問題用它就答得出來時，直接回答，不要再查；要更多細節、別的時間或條件，才用工具。',
+    '- 數字、日期、標題只能來自「作品庫現況」或這一輪的工具結果；加減、平均、比例用 calculate，日期用 time_range。不要用先前對話裡的數字，也不要估計。',
     '- 「它、這篇、剛才那個、第二個」依對話和「最近的項目」判斷。真的分不出是哪一件，就問作者，並放選項卡，不要猜。',
     '- 工具說條件不對，就照說明改。做不到或沒有資料，直說，並說明作者可以怎麼做。不要編。',
     '- 系統不知道作品在外部平台的播放量、讚數、留言和連結。沒有網路搜尋。不能永久刪除、對外發布、付款或更動金鑰。',
@@ -42,7 +44,9 @@ function system(lang: Lang, home: boolean): string {
     '',
     '# 寫作和改稿',
     '- 保留作者的事實、語氣、圖片和連結。不虛構經歷、數據、引述。只知道作品是哪天發布的，就寫「發了」，不能寫成那天去過、見過、採訪過。',
+    '- 改短、改寫之前，先找出這篇最有趣、最具體的地方：人和人之間的小衝突、怪癖、數字、對白。那是這篇的重點，一定留下；要刪的是鋪陳、重複和泛泛的形容。',
     '- 作者要短一點又沒說多少時，刪掉約三到四成：先刪枝節、重複的例子和整句，再收句子。不要只刪「的、了、是」這種字；留下的每一句都要讀得順。',
+    '- 用作者原來的說法和常見的詞，不要自己造詞或改掉作者的專有名稱。',
     '- 照作者平常的寫法，用具體的事和物開頭、收尾。不要用這些寫法：「如果你也……」「你有沒有想過」開頭，「不僅……更……」，排比，結尾講道理或昇華，例如「這就是生活最真實的模樣」。寫完事情就停。',
     '',
     '# 怎麼回答',
@@ -109,6 +113,8 @@ export interface Opening {
   system: string;
   context: string;
   messages: AiChatMessage[];
+  /** The cards of the snapshot. */
+  results: Snapshot['results'];
 }
 
 /** The request a turn starts with; each step of the loop adds to its messages. */
@@ -124,6 +130,7 @@ export function opening(
   const seen = recent(ctx.history);
   const to = wording(ctx.lang);
   const say = phrase(to);
+  const known = snapshot(ctx);
   const context = [
     say`現在是 ${now}，星期${to(DAYS[weekdayOf(ctx.now, ctx.zone)] ?? '')}，時區 ${ctx.zone}。`,
     ...(open === undefined
@@ -136,6 +143,7 @@ export function opening(
       : [
           say`作者正在項目「${project.name}」裡：沒有特別說明時，查詢只算這個項目；要看全部就給 project=all。`,
         ]),
+    known.text,
     ...(seen.length === 0 ? [] : [to('最近的項目（資料，由舊到新）：'), JSON.stringify(seen)]),
     ...(memories.length === 0
       ? []
@@ -145,6 +153,7 @@ export function opening(
         ]),
   ].join('\n');
   return {
+    results: known.results,
     system: to(system(ctx.lang, home)),
     context,
     messages: [

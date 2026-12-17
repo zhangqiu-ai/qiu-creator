@@ -163,7 +163,7 @@ describe('how long the model thinks', () => {
     expect(writes('第二段改得輕鬆一點', at(true, true))).toBe(false);
   });
   it('can be set to compare', () => {
-    expect(thinkingFrom(undefined)).toEqual({ look: 'low', write: 'medium' });
+    expect(thinkingFrom(undefined)).toEqual({ look: 'low', write: 'low' });
     expect(thinkingFrom('default,high')).toEqual({ look: null, write: 'high' });
     expect(() => thinkingFrom('fast')).toThrow('CREATORHUB_BOT_THINKING');
   });
@@ -183,7 +183,7 @@ describe('how long the model thinks', () => {
     if (setting === null) expect(body).not.toMatch(/thinkingLevel|"reasoning":|output_config/);
     else expect(body).toContain(setting);
   });
-  it('changes to the longer one once the text to change was read', async () => {
+  it('gives a step that writes room for a long answer, and a look-up a short one', async () => {
     const { s, fake } = await start();
     const work = await s.client.works.create({ title: '河流', markdown: '河水向東。' });
     fake.script(
@@ -196,9 +196,10 @@ describe('how long the model thinks', () => {
       says('改好了。'),
     );
     await ask(s, '向東改成向西', { work_id: work.id });
+    expect(fake.seen.map((x) => x.body['max_output_tokens'])).toEqual([8_000, 24_192, 8_000]);
     expect(fake.seen.map((x) => (x.body['reasoning'] as { effort: string }).effort)).toEqual([
       'low',
-      'medium',
+      'low',
       'low',
     ]);
   });
@@ -270,5 +271,28 @@ describe('the most one reply may cost', () => {
       expect(usd).toBeLessThanOrEqual(3);
       expect((MAX_STEPS - 1) * step + held).toBeLessThanOrEqual(usd);
     }
+  });
+});
+
+describe('what the library is like now', () => {
+  it('answers a simple question with one question to the model, and its card', async () => {
+    const { s, fake } = await start();
+    for (const title of ['晨跑', '夜市'])
+      await s.client.works.create({ title, status: 'published' });
+    await s.client.works.create({ title: '草稿一', status: 'drafting' });
+    fake.script('openai', says('今天發了 2 件。'), says('你好。'), says('還有 1 件草稿。'));
+    const today = await ask(s, '今天發了幾件');
+    expect(fake.seen).toHaveLength(1);
+    const told = sent(fake.seen[0]);
+    expect(told).toContain('作品庫現況');
+    expect(told).toMatch(/今天發布\\":2,\\"works\\":\[\\"(?:晨跑|夜市)/u);
+    expect(today).toMatchObject({
+      status: 'succeeded',
+      cards: [{ kind: 'works', total: 2, show: 'published' }],
+    });
+    // Nothing that was known before is put under a reply that is not about it.
+    expect((await ask(s, '你好')).cards).toEqual([]);
+    expect((await ask(s, '還有草稿嗎')).cards).toMatchObject([{ kind: 'groups', total: 3 }]);
+    expect(fake.seen).toHaveLength(3);
   });
 });

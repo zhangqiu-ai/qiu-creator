@@ -13,7 +13,7 @@ pnpm eval:bot --real --confirm --out <資料夾>              # 小樣本跑過�
 pnpm eval:bot --rehearse --confirm --only D01 --ledger <另一本帳>   # 假模型走一遍真實流程
 ```
 
-比較思考程度時，在前面加 `CREATORHUB_BOT_THINKING=<查詢>,<寫作>`，例如 `low,medium`（預設）、`default,default`（不設定，和之前一樣）或 `medium,medium`：
+比較思考程度時，在前面加 `CREATORHUB_BOT_THINKING=<查詢>,<寫作>`，例如 `low,low`（預設）、`low,medium`、`default,default`（不設定，和之前一樣）或 `medium,medium`：
 
 ```sh
 CREATORHUB_BOT_THINKING=default,default pnpm eval:bot --real --sample --confirm --out <資料夾>
