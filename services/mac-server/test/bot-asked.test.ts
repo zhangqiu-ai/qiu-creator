@@ -15,6 +15,12 @@ type Order = Parameters<typeof asked>[1];
 
 describe('an order', () => {
   it.each<[string, Order]>([
+    ['把两个老周不是一个人那段删了', 'edit'],
+    ['接着往下写一段', 'edit'],
+    ['就在这篇里写，主题是地铁里卖花的人', 'edit'],
+    ['写一段一百五十字左右的长段落，讲夜市收摊', 'create'],
+    ['写周报那个提醒提前一小时', 'reminder'],
+    ['练习写开头的提醒先停几天', 'stop'],
     ['把不需要的段落删掉', 'edit'],
     ['把为什么早起那一段改短', 'edit'],
     ['不要动标题，短一点就好', 'edit'],
@@ -56,6 +62,13 @@ describe('an order', () => {
     expect(asked(words, kind).asked).toBe('clear');
   });
   it.each<[string, Order]>([
+    ['把那段删了之后会不会更顺', 'edit'],
+    ['把那段删了吗', 'edit'],
+    ['昨天把那段删了', 'edit'],
+    ['这篇后面没写', 'edit'],
+    ['我把第二段删了', 'edit'],
+    ['用第二个', 'edit'],
+    ['提醒停几天比较好', 'stop'],
     ['这篇写了什么？', 'edit'],
     ['我这周更新了几篇？', 'edit'],
     ['帮我列一下这周发的作品', 'edit'],

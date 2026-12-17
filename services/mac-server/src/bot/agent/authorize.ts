@@ -32,7 +32,7 @@ const unquoted = (text: string): string =>
 const VERB: Readonly<Record<Order, string>> = {
   create:
     '起草|草拟|创作|新建|创建|建立|建|生成|写成|写|拟|存成|存|复制|合成|合并成|拆成|draft|write|create|make',
-  edit: '改写|重写|改(?!天|日|革)|写成|写得|写短|写长|换成|换|删除|删|去掉|去除|去|拿掉|划掉|加上|加(?!油|班)|添|插入|压缩|缩|补充|补|续写|接着写|扩写|扩|润色|精简|简化|翻译|译|更正|修正|修改|修|调整|合并|挪|移|统一|展开|延长|替换|优化|叫|rewrite|shorten|lengthen|expand|edit|change|fix|translate|polish|trim|cut|delete|remove|replace|add|make|tighten',
+  edit: '改写|重写|改(?!天|日|革)|写成|写得|写短|写长|换成|换|删除|删|去掉|去除|去|拿掉|划掉|加上|加(?!油|班)|添|插入|压缩|缩|补充|补|续写|接着写|扩写|扩|润色|精简|简化|翻译|译|更正|修正|修改|修|调整|合并|挪|移|统一|展开|延长|替换|优化|叫|(?<=[里下后面头尾间])写|rewrite|shorten|lengthen|expand|edit|change|fix|translate|polish|trim|cut|delete|remove|replace|add|make|tighten',
   fill: '补齐|补全|补上|补|填|写|加|生成|起|想|弄|准备|做|配|选|换|更新|fill|write|add|prepare|complete',
   watch:
     '盯|追踪|跟踪|跟进|监看|监控|留意|看着|检查|核对|查|check|watch|track|monitor|keep an eye on',
@@ -43,7 +43,7 @@ const VERB: Readonly<Record<Order, string>> = {
 /** What the clause (for `fill`, the message) has to be about. */
 const ABOUT: Readonly<Partial<Record<Order, RegExp>>> = {
   create:
-    /篇|文章|短文|草稿|稿|作品|文案|故事|长文|日记|周报|回顾|article|draft|post|story|essay|piece/u,
+    /篇|[一两几\d]段|文章|短文|草稿|稿|作品|文案|故事|长文|日记|周报|回顾|article|draft|post|story|essay|piece/u,
   fill: /描述|摘要|简介|标签|标题|封面|资料|小红书|公众号|抖音|视频号|平台|description|summary|tags?|title|cover|platform/u,
 };
 /** An edit writes the text and the title, nothing else of a work. */
@@ -60,12 +60,12 @@ const POLITE_TAIL = /(?:好吗|好么|行吗|可以吗|好不好|行不行|吧|�
 const NOT =
   /^(?:千万)?(?:不要|不用|不必|不准|不许|不需要|无需|别(?!的|人|名)|勿|禁止|先不|暂时不|暂不|don't|do not|never|no need to)/u;
 const NOT_BEFORE_VERB =
-  /(?:不要|不用|不必|不准|先不|暂时不|暂不|不|(?<![特分类个级区性告识])别|勿)(?:再)?$/u;
+  /(?:不要|不用|不必|不准|先不|暂时不|暂不|不|(?<![特分类个级区性告识])别|勿|没)(?:再|想)?$/u;
 /** A wish said as a double negative. */
 const DONT_MISS =
   /(?:不要|别|不能|don't|do not)\s*(?:让我)?\s*(?:忘了?记?|错过|漏了?|forget(?: to)?|miss)/gu;
 const ASKING =
-  /如何|怎么|怎样|什么|哪|谁|多少|几(?![句段行点张个篇条]|个字)|为啥|有没有|好不好|行不行|是不是|是否|该不该|要不要|应不应该|会不会|需不需要|比较好|合不合适|\b(?:how|why|what|which|who|should|whether)\b/u;
+  /如何|怎么|怎样|什么|哪|谁|多少|几(?![句段行点张个篇条天周次]|个字|小时|分钟)|为啥|有没有|好不好|行不行|是不是|是否|该不该|要不要|应不应该|会不会|需不需要|比较好|合不合适|\b(?:how|why|what|which|who|should|whether)\b/u;
 const IF = /^(?:要是|如果|假如|假设|若是|倘若|比如|万一|\bif\b|suppose|say\b|what if)/u;
 const ASKED = /[?？]\s*$|[吗呢么][。.!！\s]*$/u;
 /** Tells of something instead of asking for it. */
@@ -76,7 +76,7 @@ const SUBJECT =
   /我|咱|(?<!其)他|她|它们|谁|大家|有人|别人|编辑|昨天|上次|之前|刚才|已经|被|应该|是不是|为什么|改天|写的|改的|\bi\b|\bwe\b|\bhe\b|\bshe\b|\bthey\b/u;
 /** What follows the verb when the thing to change is said first: 「標題改成…」. */
 const COMPLEMENT =
-  /^(?:成|为|到|得|掉|短|长|好|简|口语|正式|活泼|全|齐|上|进|回|一下|一点|一些|点|些|两|几|个|[一二三]?[句段个]|「|:|：|to\b|$)/u;
+  /^(?:成|为|到|得|掉|短|长|好|简|口语|正式|活泼|全|齐|上|进|回|一下|一点|一些|点|些|个|[\d半几两一二三四五六七八九十]+(?:个|分|小|天|周|点|句|段|半|倍|次)|[句段]|「|:|：|to\b|$)/u;
 const DEGREE =
   /^(?:再|更|稍微|稍|还要|整体|全文)*.{1,8}(?:一点|一些|点儿?|些)(?:就好|就行|即可|吧)?$|^(?:shorter|longer|simpler|more \w+)$/u;
 const LOOK_ONLY =
@@ -128,7 +128,8 @@ function orders(clause: string, kind: Order, words: string): boolean {
     const found = [...taken.matchAll(new RegExp(verb, 'gu'))].findLast((m) => m.index > 0);
     if (found === undefined) return false;
     const rest = taken.slice(found.index + found[0].length);
-    return !NOT_BEFORE_VERB.test(taken.slice(0, found.index)) && fine(rest);
+    // 「把那段刪了」 asks for it; 「刪了之後…」 tells of it.
+    return !NOT_BEFORE_VERB.test(taken.slice(0, found.index)) && (rest === '了' || fine(rest));
   }
   const first = new RegExp(
     `^(?:重新|再|稍微|适当|全部|整体|一起|继续|持续)*(?:${verb})(?<rest>.*)$`,
