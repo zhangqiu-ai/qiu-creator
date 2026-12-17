@@ -119,7 +119,12 @@ export function ConfirmationCard({
         {card.outcome ?? t('botReply.skipped')}
       </p>
     );
-  const changes = card.subject?.includes('\n') ? proposed(card.subject) : null;
+  // One change to a work, or a list of them; else a name or a sentence.
+  const changes =
+    card.subject !== null &&
+    (card.subject.includes('\n') || (card.action === 'other' && works.length > 0))
+      ? proposed(card.subject)
+      : null;
   const undone = change?.state === 'undone';
   const head = {
     pending: card.question,

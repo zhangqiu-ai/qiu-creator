@@ -79,8 +79,9 @@ qiuge-design `40f2fed`，關鍵字：逐字、串流、streaming、思考中，�
 
 取消後也改用服務的原話（「好，這次不做，什麼都沒動。」），中途停下時才看得到已經做了哪些。
 
-- 真服務走過：待確認、取消、確認、撤銷、確認前作品已被改過、用最新內容重試、被新卡取代；寬 1180 與 760。觸發句和 18 段的測試文章是臨時加在 `scripts/bot-eval/` 的，沒有提交。
-- 過期只用 e2e 驗過（真服務要等到期），包括按鈕有焦點時自己過期。
-- 測試：Mac 單元 868／868；`creator-bot-replies`＋`creator-bot-confirmation` 一般、動效各 12／12（負載 6.80），v1 的 `creator-bot-replies` 9／9；型別、eslint、prettier 通過。
+- 真服務走過：待確認、取消、確認、撤銷、確認前作品已被改過、用最新內容重試、被新卡取代；寬 1180 與 760。
+- 又用後端的測試服務（`qc285-serve-cards`，`f22a4b85`）走過五句：單篇先看再改、一次兩篇出兩張卡（先確認一張、再取消另一張）、改動列不完、確認時作品已變、真的等到過期。按鈕有焦點時自己過期只用 e2e 驗過。
+- 這一輪多修一處：只有一處改動時，處理完也收起並寫出作品名（原本整句留著，過期和失敗時看不出是哪一篇）。
+- 測試：Mac 單元 869／869；`creator-bot-replies`＋`creator-bot-confirmation` 一般、動效各 12／12（負載 9.47），v1 的 `creator-bot-replies` 9／9；型別、eslint、prettier 通過。
 - 設計參考庫 `40f2fed`，關鍵字 確認、approval、diff、改動、改動前後。採用 `cases/codex-change-proposal-comparison-table/case.md`（`concept`，一處改動一列，原句和新句放在一起）、`cases/peek-ui-component-gallery/case.md`（`concept`，對象、影響、費用和按鈕集中在同一張）、`cases/agent-ui-copy-essential-information/case.md`（`concept`，做完後不重複說明）。窄版沒有用表格，維持單欄。
 - `NOT_VERIFIED`：真模型、VoiceOver、打包版。

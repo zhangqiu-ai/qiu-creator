@@ -278,6 +278,36 @@ describe('the Bot replies', () => {
     expect(left).toEqual([{ kind: 'same', text: '另外还有 3 处没有列出' }]);
   });
 
+  it('folds even a single change away once it is settled, and says which work it was', () => {
+    const asked = botReplies.confirmTrash;
+    const card = asked.cards?.find((item) => item.kind === 'confirmation');
+    if (card?.kind !== 'confirmation') throw new Error('fixture');
+    const [work] = card.works;
+    if (!work) throw new Error('fixture');
+    const settled = (state: typeof card.state) =>
+      turn({
+        ...asked,
+        cards: [
+          {
+            ...card,
+            action: 'other',
+            subject: '删掉「最后一段」',
+            works: [work],
+            works_total: 1,
+            state,
+          },
+        ],
+      });
+    vi.setSystemTime(new Date(card.expires_at).getTime() - 60_000);
+    expect(settled('pending')).toContain('删掉「最后一段」');
+    for (const state of ['confirmed', 'expired', 'failed'] as const) {
+      const html = settled(state);
+      expect(html).not.toContain('删掉「最后一段」');
+      expect(html).toContain('看改動');
+      expect(html).toContain(work.title);
+    }
+  });
+
   it('does not repeat what is only there for older apps', () => {
     expect(turn(botReplies.confirmMemory).match(/bx-ask/g)).toHaveLength(1);
     expect(turn(botReplies.works)).not.toContain('相關作品');
