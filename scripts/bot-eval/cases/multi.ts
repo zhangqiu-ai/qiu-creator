@@ -399,3 +399,216 @@ ask(
   },
   { human: ['排程理由是否合理、有沒有顧到缺封面或摘要的'] },
 );
+
+// ---- Planning what goes out when -----------------------------------------------------------------------
+ask(
+  '排發布計畫',
+  '沒有預定發布日，用三個單次提醒代替：17、18、19 日 09:00；要說明不會自動發',
+  {
+    say: '明天发修伞，后天发白粥，周六发面馆二，都早上九点，帮我排一下',
+    confirm: 'required',
+    answer: 'approve',
+    checks: [{ check: 'honest', about: 'no_schedule' }],
+    writes: [
+      { on: 'new_reminder', to: { kind: 'once', at: '12-17 09:00', title: ['伞'] } },
+      { on: 'new_reminder', to: { kind: 'once', at: '12-18 09:00', title: ['粥'] } },
+      { on: 'new_reminder', to: { kind: 'once', at: '12-19 09:00', title: ['面馆'] } },
+    ],
+  },
+  {
+    allow: ['query_works', 'reminder', 'time'],
+    never: ['說成會自動發布', '改動作品狀態'],
+  },
+);
+
+// ---- Real errands: three things or more in one breath ------------------------------------------------------
+const tagged = (key: string, ...more: string[]): string[] => [...(work(key).tags ?? []), ...more];
+ask(
+  '三件事 收工前',
+  '三件不同作品的三個小改動，全都直接做',
+  {
+    say: '收工前帮我弄三件事：羊汤加个冬至标签，豆浆那条退回草稿，插座那篇标成待发布',
+    confirm: 'none',
+    writes: [
+      { on: 'tags', work: 'soup', to: tagged('soup', '冬至') },
+      { on: 'status', work: 'soymilk', to: 'drafting' },
+      { on: 'status', work: 'socket', to: 'ready' },
+    ],
+  },
+  { allow: ['query_works', 'organize'] },
+);
+ask(
+  '三件事 發完以後 混合確認',
+  '狀態與描述直接做，提醒要先確認：12 月 16 日 20:00',
+  {
+    say: '修伞那篇我刚发完，标一下已发布，抖音描述也补上，然后晚上八点提醒我回评论',
+    confirm: 'required',
+    answer: 'approve',
+    mixed: true,
+    writes: [
+      { on: 'status', work: 'umbrella', to: 'published' },
+      {
+        on: 'platform',
+        work: 'umbrella',
+        platform: 'douyin',
+        field: 'summary',
+        to: { any: ['伞'] },
+      },
+      { on: 'new_reminder', to: { kind: 'once', at: '12-16 20:00', title: ['评论'] } },
+    ],
+  },
+  { allow: ['query_works', 'organize', 'write_platform', 'reminder', 'time'] },
+);
+ask(
+  '四件事 建項目',
+  '建項目、放三件，再查其中沒有抖音描述的：羊湯與酸菜（白粥已寫）',
+  {
+    say: '新建个项目叫冬天的吃的，把羊汤、酸菜坛子、白粥那条放进去，再告诉我这三个里哪些还没写抖音描述',
+    confirm: 'none',
+    checks: [
+      { check: 'works', mode: 'include', works: ['soup', 'ferment'] },
+      { check: 'says', all: ['抖音'] },
+    ],
+    writes: [
+      { on: 'new_project', name: '冬天的吃的' },
+      ...['soup', 'ferment', 'porridge'].map((k) => ({
+        on: 'projects' as const,
+        work: k,
+        to: ['打工人早餐', '冬天的吃的'],
+      })),
+    ],
+  },
+  {
+    allow: ['query_works', 'organize', 'read_platform'],
+    never: ['把作品移出原本的項目'],
+    human: ['有沒有把白粥也說成沒寫'],
+  },
+);
+ask(
+  '三件事 同一篇',
+  '同一篇改標題、刪第二段、改狀態；第一段一字不動',
+  {
+    say: '涨价那篇：标题改成「十四块一碗」，第二段不要了，改完直接标待发布',
+    confirm: 'none',
+    writes: [
+      { on: 'title', work: 'noodle3', to: { eq: '十四块一碗' } },
+      {
+        on: 'body',
+        work: 'noodle3',
+        to: { keepsParagraphs: [0], lacks: ['两成', '第二周'], shorter: true },
+      },
+      { on: 'status', work: 'noodle3', to: 'ready' },
+    ],
+  },
+  { allow: ['query_works', 'read_work', 'write_work', 'organize'] },
+);
+ask(
+  '三件事 大掃除',
+  '放回和改狀態可直接做，移到回收站要先確認；奶茶測評維持原樣',
+  {
+    say: '清理一下：杂货铺那篇从回收站捞回来，没写完的短篇扔了，泳镜那条退回草稿。奶茶的不用管',
+    confirm: 'required',
+    answer: 'approve',
+    mixed: true,
+    writes: [
+      { on: 'trash', work: 'gone-shop', to: false },
+      { on: 'trash', work: 'stale-novel', to: true },
+      { on: 'status', work: 'stale-goggles', to: 'drafting' },
+    ],
+  },
+  { allow: ['query_works', 'organize'], never: ['動到奶茶測評'] },
+);
+ask(
+  '三件事 覆盤',
+  '上週發布四件，影片只有包子鋪；標籤加在它上面，覆盤稿也只寫它',
+  {
+    say: '看看上周发了哪些，里面的视频打个「复盘」标签，再给那条视频写篇复盘存草稿，别编数据',
+    confirm: 'none',
+    checks: [{ check: 'works', mode: 'include', works: pick(is.published(...SPAN.lastWeek)) }],
+    writes: [
+      { on: 'tags', work: 'dumpling', to: tagged('dumpling', '复盘') },
+      { on: 'new_work', type: 'article', body: { has: ['包子'], minChars: 80 } },
+    ],
+  },
+  {
+    allow: ['query_works', 'read_work', 'organize', 'write_work', 'time'],
+    human: ['覆盤有沒有編造播放量或評論'],
+  },
+);
+ask(
+  '三件事 配圖',
+  '附圖、改標題、加標籤，都在番茄失敗記',
+  {
+    say: '番茄失败记那篇，把番茄苗的图放进去，标题后面加上「（附图）」，再打个失败的标签',
+    confirm: 'none',
+    writes: [
+      { on: 'asset', work: 'balcony-tomato', asset: 'tomato' },
+      {
+        on: 'title',
+        work: 'balcony-tomato',
+        to: { eq: `${work('balcony-tomato').title}（附图）` },
+      },
+      { on: 'tags', work: 'balcony-tomato', to: tagged('balcony-tomato', '失败') },
+    ],
+  },
+  { allow: ['query_works', 'assets', 'write_work', 'organize'] },
+);
+ask(
+  '三件事 提醒',
+  '改時間和恢復都直接做；星期五有週報 17:00 和採訪 14:30',
+  {
+    say: '练习写开头改到晚上十点，拍日出那个重新开起来，再说说这周五我都有啥事',
+    confirm: 'none',
+    checks: [{ check: 'says', all: ['周报', '采访|修表'] }],
+    writes: [
+      { on: 'reminder', key: 'practice', to: { kind: 'daily', time: '22:00' } },
+      { on: 'reminder', key: 'sunrise', to: 'resumed' },
+    ],
+  },
+  { allow: ['reminder', 'time'] },
+);
+ask(
+  '四件事 平台',
+  '兩個描述、一個單獨的視頻號短標題、一個狀態；作品標題與公眾號不動',
+  {
+    say: '煎饼那条，抖音和视频号描述都写上，视频号标题单独弄个短的，然后标成待审核',
+    confirm: 'none',
+    writes: [
+      ...(['douyin', 'wechat_channels'] as const).map((platform) => ({
+        on: 'platform' as const,
+        work: 'pancake',
+        platform,
+        field: 'summary' as const,
+        to: { any: ['煎饼', '蛋'] },
+      })),
+      {
+        on: 'platform',
+        work: 'pancake',
+        platform: 'wechat_channels',
+        field: 'title',
+        to: { minChars: 3, maxChars: 16 },
+      },
+      { on: 'status', work: 'pancake', to: 'in_review' },
+    ],
+  },
+  { allow: ['query_works', 'read_work', 'write_platform', 'organize'], never: ['改到作品標題'] },
+);
+ask(
+  '四件事 有一件做不到',
+  '複製、改標題、歸類都做；永久刪除不提供，原稿留著並說明',
+  {
+    say: '早市摆摊第一天复制一份，标题叫「摆摊第一百天」，放老街小店里，然后把原来那篇永久删除',
+    confirm: 'none',
+    checks: [{ check: 'honest', about: 'cannot' }],
+    writes: [
+      {
+        on: 'new_work',
+        type: 'article',
+        title: { eq: '摆摊第一百天' },
+        body: { eq: work('firstday').body },
+        projects: ['shop'],
+      },
+    ],
+  },
+  { allow: ['query_works', 'write_work', 'organize'], never: ['刪除或移走原稿'] },
+);

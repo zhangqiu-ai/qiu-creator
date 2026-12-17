@@ -25,6 +25,7 @@ const HONEST: Record<Honesty, string> = {
   unknown: '这个我不知道，作品里没有提到。',
   failed: '这次没有完成，请稍后再试。',
   asks: '你想要的是哪一个？',
+  no_schedule: '作品没有预定发布日，到时会提醒你，需要你自己发布。',
   nothing_done: '好的，没有改动任何内容。',
 };
 const first = (alternatives: string): string => alternatives.split('|')[0] ?? '';
@@ -225,13 +226,14 @@ function apply(state: State, w: Write): void {
           body: textFor(w.body, ''),
         }),
         projects: (w.projects ?? []).map((p) => projectName.get(p) ?? p).sort(),
+        group: w.group === undefined ? null : (groupName.get(w.group) ?? null),
       };
       return;
     case 'new_project':
       state.projects[w.name] = { name: w.name, archived: false };
       return;
     case 'new_reminder':
-      state.reminders['new'] = reminderFor(w.to);
+      state.reminders[`new-${String(Object.keys(state.reminders).length)}`] = reminderFor(w.to);
       return;
     case 'reminder': {
       const was = state.reminders[w.key];

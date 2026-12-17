@@ -7,11 +7,12 @@ import { brain, type BrainName } from './brains.js';
 import { MustStop, needsModel, planRun, refusal, SAMPLE } from './budget.js';
 import { DEFAULT_LEDGER, openLedger, type Ledger } from '../ai-budget/ledger.mjs';
 import { QUESTIONS } from './cases/index.js';
+import { representatives } from './choose.js';
 import { FakeModel } from './fake-model.js';
 import { grade } from './grade.js';
 import { ask, idsOf, openSession, seedLibrary, tryUndo, type ModelChoice } from './harness.js';
 import { markdown, scores, type Outcome } from './report.js';
-import type { Question } from './types.js';
+import { CATEGORIES, type Question } from './types.js';
 
 const { values } = parseArgs({
   options: {
@@ -22,9 +23,10 @@ const { values } = parseArgs({
     'timeout-s': { type: 'string', default: '120' },
     real: { type: 'boolean', default: false },
     provider: { type: 'string', default: 'gemini' },
-    model: { type: 'string', default: 'gemini-3.5-flash-lite' },
+    model: { type: 'string', default: 'gemini-3.8-flash' },
     confirm: { type: 'boolean', default: false },
     sample: { type: 'boolean', default: false },
+    fit: { type: 'boolean', default: false },
     round: { type: 'string', default: 'first' },
     'max-usd': { type: 'string' },
     ledger: { type: 'string', default: DEFAULT_LEDGER },
@@ -42,7 +44,7 @@ const positive = (name: string, text: string): number => {
 };
 
 const only = values.sample ? SAMPLE : values.only?.split(',').map((s) => s.trim().toUpperCase());
-const chosen = QUESTIONS.filter(
+let chosen = QUESTIONS.filter(
   (q) => only === undefined || only.some((o) => q.id === o || q.id.replace(/\d+$/u, '') === o),
 );
 if (chosen.length === 0) stop(`--only ${values.only ?? ''}：沒有這樣的題`);
@@ -64,15 +66,32 @@ if (round !== 'first' && round !== 'rerun') throw new Error('--round 是 first �
 let money: { ledger: Ledger; run: string } | null = null;
 if (values.real || rehearse) {
   const ledger = openLedger(values.ledger);
-  const plan = planRun(chosen, model, ledger.perTurn('bot', model));
+  const measured = ledger.perTurn('bot', model);
+  let plan = planRun(chosen, model, measured);
   const leftUsd = ledger.left(round);
   const capUsd = values['max-usd'] === undefined ? null : positive('max-usd', values['max-usd']);
+  const most = Math.min(leftUsd, capUsd ?? leftUsd);
+  if (plan.turnUsd !== null && plan.usd > most) {
+    const part = representatives(chosen, Math.floor(most / plan.turnUsd));
+    console.log(
+      `全部 ${String(chosen.length)} 題預估 US$${plan.usd.toFixed(4)}，超過可用的 US$${most.toFixed(4)}。代表題 ${String(part.length)} 題（其餘留著，有額度再跑）：`,
+    );
+    for (const [c, { name }] of Object.entries(CATEGORIES)) {
+      const all = chosen.filter((q) => q.category === c).length;
+      const ids = part.filter((q) => q.category === c).map((q) => q.id);
+      console.log(`  ${name}  ${String(ids.length)}／${String(all)}  ${ids.join(' ')}`);
+    }
+    if (values.fit) {
+      chosen = part;
+      plan = planRun(chosen, model, measured);
+    } else console.log('  要跑這些題，加 --fit');
+  }
   console.log(
     [
       rehearse ? '演練（假模型，不花錢）：' : '真實模型（內容會送到第三方，會產生費用）：',
       `  模型        ${rehearse ? 'openai' : provider} / ${model}`,
       `  題數與輪數  ${String(plan.questions)} 題、${String(plan.turns)} 輪，最多 ${String(plan.maxCalls)} 次呼叫`,
-      `  預估費用    US$${plan.usd.toFixed(4)}（${plan.basis === 'measured' ? '依實測，加三成' : '最壞情況，還沒有實測'}）`,
+      `  預估費用    US$${plan.usd.toFixed(4)}（${plan.basis === 'measured' ? '依實測，加三成' : '還沒有實測，到這個數就停'}；最壞 US$${plan.worstUsd.toFixed(2)}）`,
       `  帳上        已用 US$${ledger.spentUsd().toFixed(4)}，${round === 'first' ? '第一輪' : '連同重跑'}還可用 US$${leftUsd.toFixed(4)}`,
       '  送出的內容  合成作品庫與考題，沒有使用者資料',
     ].join('\n'),
@@ -88,7 +107,7 @@ if (values.real || rehearse) {
     suite: 'bot',
     model,
     round,
-    capUsd: Math.min(leftUsd, capUsd ?? leftUsd),
+    capUsd: plan.basis === 'capped' ? Math.min(most, plan.usd) : most,
   });
   money = { ledger, run };
 }
