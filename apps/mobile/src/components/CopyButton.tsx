@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { af } from '../i18n/aiFill';
-import { writeToClipboard } from '../lib/copyField';
+import { textAtPress, writeToClipboard } from '../lib/copyField';
 import { hapticSuccess } from '../lib/haptics';
 import { useTheme } from '../theme/theme';
 import { SymbolIcon } from './SymbolIcon';
@@ -12,12 +12,21 @@ const COPIED_MS = 1500;
 export interface CopyButtonProps {
   /** What goes on the clipboard; '' turns the button off. */
   text: string;
+  /**
+   * The text at the moment of the press, when what was rendered may be a keystroke behind (a tap
+   * straight after typing, or inside a pinyin composition). `text` still says whether the
+   * button is on.
+   */
+  read?: (() => string) | undefined;
   /** The words on the button. */
   label: string;
   /** What VoiceOver says, e.g. 「複製標題」. */
   accessibilityLabel: string;
   /** A filled, full-width button (複製全部) instead of the small one. */
   wide?: boolean;
+  /** With `wide`: the quiet tinted look and size of the small button, for a page that is not
+   *  about copying (the adapt page, where writing and AI come first). */
+  quiet?: boolean;
 }
 
 /**
@@ -40,8 +49,12 @@ export function CopyButton(props: CopyButtonProps): React.JSX.Element {
   useEffect(() => {
     setCopied(false);
   }, [props.text]);
+  const { text, read } = props;
   const press = useCallback(() => {
-    void writeToClipboard(props.text, Clipboard.setStringAsync).then((result) => {
+    const now = textAtPress(text, read);
+    // Nothing to copy any more (the field was emptied a moment ago): not an error.
+    if (now === '') return;
+    void writeToClipboard(now, Clipboard.setStringAsync).then((result) => {
       if (result === 'copied') {
         hapticSuccess();
         setCopied(true);
@@ -53,8 +66,9 @@ export function CopyButton(props: CopyButtonProps): React.JSX.Element {
         Alert.alert(af('copyFailed'));
       }
     });
-  }, [props.text]);
-  const tint = copied ? colors.ok : props.wide === true ? colors.onAccent : colors.accent;
+  }, [text, read]);
+  const filled = props.wide === true && props.quiet !== true;
+  const tint = copied ? colors.ok : filled ? colors.onAccent : colors.accent;
   return (
     <Pressable
       onPress={press}
@@ -63,12 +77,13 @@ export function CopyButton(props: CopyButtonProps): React.JSX.Element {
       accessibilityLabel={props.accessibilityLabel}
       accessibilityState={{ disabled: off }}
       accessibilityValue={copied ? { text: af('copyDone') } : {}}
-      hitSlop={props.wide === true ? 0 : { top: 4, bottom: 4, left: 6, right: 6 }}
+      hitSlop={filled ? 0 : { top: 4, bottom: 4, left: 6, right: 6 }}
       style={({ pressed }) => [
         styles.btn,
-        props.wide === true ? styles.wide : styles.small,
+        filled ? styles.wide : styles.small,
+        props.quiet === true && styles.quiet,
         {
-          backgroundColor: props.wide === true && !copied ? colors.accent : colors.accentSoft,
+          backgroundColor: filled && !copied ? colors.accent : colors.accentSoft,
           opacity: off ? 0.4 : pressed ? 0.7 : 1,
         },
       ]}
@@ -145,6 +160,7 @@ const styles = StyleSheet.create({
   wide: { alignSelf: 'stretch', marginTop: 4 },
   // 36pt to look at; the hit slop makes the touch area 44pt
   small: { minHeight: 36, borderRadius: 18 },
+  quiet: { alignSelf: 'flex-end' },
   text: { fontSize: 14, fontWeight: '600' },
   card: { borderRadius: 18, padding: 16, gap: 4 },
   cardTitle: { fontSize: 13, fontWeight: '600', marginBottom: 4 },

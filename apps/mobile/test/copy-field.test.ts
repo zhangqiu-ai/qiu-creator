@@ -2,7 +2,10 @@ import type { PublishCopy } from '@qiu-creator/contracts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  copySourceOf,
   copyTexts as copyTextsWith,
+  textAtPress,
+  usesWorkDescription,
   writeToClipboard,
   type CopySource,
 } from '../src/lib/copyField.ts';
@@ -37,14 +40,16 @@ void test('the shared format decides the text, the phone adds nothing', () => {
 void test('what is passed is what is on screen: typed text not yet saved, tags as typed', () => {
   seen.length = 0;
   copyTexts({ ...source, title: '刚打的标题', tags: ['半截'] });
-  assert.equal(seen[0].title, '刚打的标题');
-  assert.deepEqual(seen[0].tags, ['半截']);
+  const first = seen.at(-1);
+  assert.ok(first);
+  assert.equal(first.title, '刚打的标题');
+  assert.deepEqual(first.tags, ['半截']);
 });
 
 void test('a platform without a description passes no summary', () => {
   seen.length = 0;
   assert.equal(copyTexts({ title: 'T', summary: null, tags: ['x'] }).summary, '');
-  assert.equal(seen[0].summary, null);
+  assert.equal(seen.at(-1)?.summary, null);
 });
 
 void test("switching platform hands over that platform's values", () => {
@@ -84,4 +89,67 @@ void test('a refused or thrown write is a failure, and nothing is written for em
     'failed',
   );
   assert.equal(called, false);
+});
+
+// Which text each work type hands over, on every platform.
+const platforms = ['xiaohongshu', 'wechat_mp', 'douyin', 'wechat_channels'] as const;
+// Whether the platform has a description or summary field of its own (PLATFORM_LIMITS).
+const ownSummary = { xiaohongshu: false, wechat_mp: true, douyin: true, wechat_channels: true };
+
+const handed = (workType: 'article' | 'image' | 'video', platform: (typeof platforms)[number]) =>
+  copySourceOf({
+    workType,
+    platform,
+    platformHasSummary: ownSummary[platform],
+    title: '标题',
+    variantSummary: '平台摘要',
+    workDescription: '作品描述',
+    tags: ['a'],
+  }).summary;
+
+void test('a video or picture post on 小紅書 copies the work description; the other platforms their own', () => {
+  for (const workType of ['image', 'video'] as const) {
+    assert.equal(handed(workType, 'xiaohongshu'), '作品描述', workType);
+    for (const platform of ['wechat_mp', 'douyin', 'wechat_channels'] as const)
+      assert.equal(handed(workType, platform), '平台摘要', `${workType} ${platform}`);
+  }
+});
+
+void test('an article has no description on 小紅書 and keeps its summaries elsewhere', () => {
+  assert.equal(handed('article', 'xiaohongshu'), null);
+  for (const platform of ['wechat_mp', 'douyin', 'wechat_channels'] as const)
+    assert.equal(handed('article', platform), '平台摘要');
+});
+
+void test('only a video or picture post on 小紅書 takes the work description', () => {
+  const rows = [];
+  for (const workType of ['article', 'image', 'video'] as const)
+    for (const platform of platforms) rows.push(usesWorkDescription(workType, platform));
+  assert.equal(rows.filter(Boolean).length, 2);
+});
+
+void test('the title, tags and an empty description pass through unchanged', () => {
+  const source = copySourceOf({
+    workType: 'video',
+    platform: 'xiaohongshu',
+    platformHasSummary: false,
+    title: '未命名',
+    variantSummary: '',
+    workDescription: '',
+    tags: ['x', 'y'],
+  });
+  assert.deepEqual(source, { title: '未命名', summary: '', tags: ['x', 'y'] });
+});
+
+void test('a press copies what the field holds then, not the render a keystroke behind', () => {
+  // The render still has the old text; the field has the pinyin just typed.
+  assert.equal(
+    textAtPress('薄荷', () => '薄荷 ni hao'),
+    '薄荷 ni hao',
+  );
+  assert.equal(textAtPress('薄荷'), '薄荷');
+  assert.equal(
+    textAtPress('薄荷', () => ''),
+    '',
+  );
 });

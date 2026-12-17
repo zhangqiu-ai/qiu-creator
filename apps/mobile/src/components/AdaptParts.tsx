@@ -71,7 +71,7 @@ export function AdaptCard(props: {
   counter?: string | undefined;
   counterBad?: boolean | undefined;
   /** 複製 on the card: what it puts on the clipboard and what VoiceOver calls it. */
-  copy?: { text: string; accessibilityLabel: string } | undefined;
+  copy?: { text: string; read?: () => string; accessibilityLabel: string } | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
   const { theme } = useTheme();
@@ -99,6 +99,7 @@ export function AdaptCard(props: {
           {props.copy !== undefined && (
             <CopyButton
               text={props.copy.text}
+              read={props.copy.read}
               label={af('copyBtn')}
               accessibilityLabel={props.copy.accessibilityLabel}
             />

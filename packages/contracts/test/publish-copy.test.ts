@@ -68,4 +68,29 @@ describe('copying publish fields (QC-283)', () => {
     // Copying the tags alone still gives every one.
     expect(publishCopy({ title: '', summary: '#露營', tags: ['露營'] }).tags).toBe('#露營');
   });
+  it('what the phone hands over for a video on 小紅書: its own description, a placeholder name left out', () => {
+    // A video's text on 小紅書 is the work's description, which the phone passes as the summary.
+    expect(
+      publishCopy({ title: '薄荷修剪教程', summary: '三步剪出分枝 #薄荷', tags: ['薄荷', '阳台'] }),
+    ).toEqual({
+      title: '薄荷修剪教程',
+      summary: '三步剪出分枝 #薄荷',
+      tags: '#薄荷 #阳台',
+      all: '薄荷修剪教程\n\n三步剪出分枝 #薄荷\n\n#阳台',
+    });
+    // No description yet: the title and tags still copy, the description has nothing.
+    expect(publishCopy({ title: '薄荷修剪教程', summary: '', tags: ['薄荷'] })).toEqual({
+      title: '薄荷修剪教程',
+      summary: '',
+      tags: '#薄荷',
+      all: '薄荷修剪教程\n\n#薄荷',
+    });
+    // A work still named 「未命名」 copies no title; the description and tags remain.
+    expect(publishCopy({ title: '未命名', summary: '三步剪出分枝', tags: ['薄荷'] })).toEqual({
+      title: '',
+      summary: '三步剪出分枝',
+      tags: '#薄荷',
+      all: '三步剪出分枝\n\n#薄荷',
+    });
+  });
 });

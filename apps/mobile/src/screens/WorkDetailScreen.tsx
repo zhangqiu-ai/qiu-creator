@@ -108,7 +108,7 @@ import {
   adoptFailure,
   type DocLength,
 } from '../lib/aiFill';
-import { copyTexts } from '../lib/copyField';
+import { copySourceOf, copyTexts, usesWorkDescription } from '../lib/copyField';
 import { useAdaptAi } from '../lib/useAdaptAi';
 import {
   applyPlan,
@@ -381,6 +381,9 @@ export function WorkDetailScreen({
   useEffect(() => {
     setVariantSavedNote(null);
   }, [platform]);
+  // The text of the fields as typed this instant: 複製 reads it when pressed, because a tap a
+  // moment after a keystroke (or inside a pinyin composition) can land before the re-render.
+  const liveFields = useRef({ title: '', summary: '', tags: '', description: '' });
   const {
     variantTitle,
     setVariantTitle,
@@ -403,6 +406,25 @@ export function WorkDetailScreen({
     platform,
     hasSummary: (p) => PLATFORM_LIMITS[p].summaryMaxChars !== null,
   });
+
+  liveFields.current = {
+    title: variantTitle,
+    summary: variantSummary,
+    tags: variantTagsText,
+    description: bodyDraft,
+  };
+  const typeTitleLive = (next: string) => {
+    liveFields.current.title = next;
+    typeVariantTitle(next);
+  };
+  const typeSummaryLive = (next: string) => {
+    liveFields.current.summary = next;
+    typeVariantSummary(next);
+  };
+  const typeTagsLive = (next: string) => {
+    liveFields.current.tags = next;
+    typeVariantTagsText(next);
+  };
 
   const {
     aiSetup,
@@ -1472,22 +1494,29 @@ export function WorkDetailScreen({
   const limits = PLATFORM_LIMITS[platform];
   // What 複製 puts on the clipboard: the values on screen now (typed, saved or following the
   // work), for this platform. An image post's 小紅書 text is the work's own description.
-  const hasSummary =
-    (work.type === 'image' && platform === 'xiaohongshu') || limits.summaryMaxChars !== null;
-  const copies = copyTexts(
-    {
-      title: variantTitle,
-      summary: !hasSummary
-        ? null
-        : work.type === 'image' && platform === 'xiaohongshu'
-          ? bodyDraft
-          : variantSummary,
-      tags: parseTags(variantTagsText),
-    },
-    publishCopy,
-  );
-  const copyOf = (text: string, field: string): { text: string; accessibilityLabel: string } => ({
-    text,
+  const workText = usesWorkDescription(work.type, platform);
+  const hasSummary = workText || limits.summaryMaxChars !== null;
+  const copiesFrom = (fields: typeof liveFields.current) =>
+    copyTexts(
+      copySourceOf({
+        workType: work.type,
+        platform,
+        platformHasSummary: limits.summaryMaxChars !== null,
+        title: fields.title,
+        variantSummary: fields.summary,
+        workDescription: fields.description,
+        tags: parseTags(fields.tags),
+      }),
+      publishCopy,
+    );
+  // What the buttons show comes from this render; what a press copies is read again then.
+  const copies = copiesFrom(liveFields.current);
+  const copyOf = (
+    key: 'title' | 'summary' | 'tags',
+    field: string,
+  ): { text: string; read: () => string; accessibilityLabel: string } => ({
+    text: copies[key],
+    read: () => copiesFrom(liveFields.current)[key],
     accessibilityLabel: af('copyFieldLabel', { field }),
   });
   const latestPub = publications[0] ?? null;
@@ -2170,16 +2199,18 @@ export function WorkDetailScreen({
 
                 <CopyButton
                   text={copies.all}
+                  read={() => copiesFrom(liveFields.current).all}
                   label={af('copyAll')}
                   accessibilityLabel={af('copyAllLabel')}
                   wide
+                  quiet
                 />
 
                 {renderAiNotices()}
 
                 {/* Title */}
                 <AdaptCard
-                  copy={copyOf(copies.title, t('mobile.adaptTitleLabel'))}
+                  copy={copyOf('title', t('mobile.adaptTitleLabel'))}
                   label={t('mobile.adaptTitleLabel')}
                   counter={
                     limits.titleMaxChars !== null
@@ -2194,7 +2225,7 @@ export function WorkDetailScreen({
                   <TextInput
                     value={variantTitle}
                     key={inputEpoch.title}
-                    onChangeText={typeVariantTitle}
+                    onChangeText={typeTitleLive}
                     placeholder={t('mobile.adaptTitlePlaceholder')}
                     placeholderTextColor={colors.ink3}
                     style={[styles.formInput, styles.formInputTitle, { color: colors.ink }]}
@@ -2204,10 +2235,10 @@ export function WorkDetailScreen({
                   {renderAiBar('title')}
                 </AdaptCard>
 
-                {/* An image post's text on 小紅書 is the work's own description */}
-                {work.type === 'image' && platform === 'xiaohongshu' && (
+                {/* A picture post's or video's text on 小紅書 is the work's own description */}
+                {workText && (
                   <AdaptCard
-                    copy={copyOf(copies.summary, af('descLabel'))}
+                    copy={copyOf('summary', af('descLabel'))}
                     label={af('descLabel')}
                     counter={`${String(Array.from(bodyDraft).length)} / 1000`}
                     counterBad={Array.from(bodyDraft).length > 1000}
@@ -2217,6 +2248,7 @@ export function WorkDetailScreen({
                       value={bodyDraft}
                       onChangeText={(next) => {
                         descTypedRef.current = next;
+                        liveFields.current.description = next;
                         setBodyDraft(next);
                         setDirty(true);
                       }}
@@ -2225,14 +2257,14 @@ export function WorkDetailScreen({
                       style={[styles.formInputMultiline, { color: colors.ink }]}
                       multiline
                     />
-                    {renderDescriptionBar()}
+                    {work.type === 'image' && renderDescriptionBar()}
                   </AdaptCard>
                 )}
 
                 {limits.summaryMaxChars !== null && (
                   <AdaptCard
                     copy={copyOf(
-                      copies.summary,
+                      'summary',
                       platform === 'wechat_mp'
                         ? t('mobile.adaptWechatSummaryLabel')
                         : t('mobile.adaptSummaryLabel'),
@@ -2248,7 +2280,7 @@ export function WorkDetailScreen({
                     <TextInput
                       value={variantSummary}
                       key={inputEpoch.summary}
-                      onChangeText={typeVariantSummary}
+                      onChangeText={typeSummaryLive}
                       placeholder={t('mobile.adaptSummaryPlaceholder')}
                       placeholderTextColor={colors.ink3}
                       style={[styles.formInputMultiline, { color: colors.ink }]}
@@ -2260,7 +2292,7 @@ export function WorkDetailScreen({
 
                 {/* Tags */}
                 <AdaptCard
-                  copy={copyOf(copies.tags, t('mobile.adaptTagsLabel'))}
+                  copy={copyOf('tags', t('mobile.adaptTagsLabel'))}
                   label={t('mobile.adaptTagsLabel')}
                   counter={
                     limits.tagsMax !== null
@@ -2284,7 +2316,7 @@ export function WorkDetailScreen({
                     <TextInput
                       value={variantTagsText}
                       key={inputEpoch.tags}
-                      onChangeText={typeVariantTagsText}
+                      onChangeText={typeTagsLive}
                       onBlur={() => {
                         setTagsEditing(false);
                       }}
@@ -2488,8 +2520,9 @@ export function WorkDetailScreen({
                       ? [
                           {
                             key: 'summary',
-                            label:
-                              platform === 'wechat_mp'
+                            label: workText
+                              ? af('descLabel')
+                              : platform === 'wechat_mp'
                                 ? t('mobile.adaptWechatSummaryLabel')
                                 : t('mobile.adaptSummaryLabel'),
                             text: copies.summary,
