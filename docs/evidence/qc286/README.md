@@ -1,6 +1,6 @@
 # QC-286 Bot 回覆原型的證據
 
-- 原型：[說明與全部畫面](../../design/prototype/html/bot/index.html)。狀態：等待使用者核准。
+- 原型：[說明與全部畫面](../../design/prototype/html/bot/index.html)。狀態：使用者 2026-12-17 已核准。
 - 截圖、四段錄影和三張連續畫面在 `docs/design/prototype/html/bot/shots/`：iPhone 402 × 874、Mac 1440 × 900，淺色與深色，部分有繁體與英文。
 - Mac 的視窗沿用 QC-277 擷取的 App 畫面（`app-snapshots/mem-botsources.js`），只換對話內容。
 
