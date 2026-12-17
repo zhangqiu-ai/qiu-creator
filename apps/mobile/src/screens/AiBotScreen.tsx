@@ -2780,6 +2780,8 @@ function AssistantSession({
                 onChangeText={shared ? bot.setDraft : setDraft}
                 placeholder={shared ? inputHint : (sendingLabel ?? inputHint)}
                 placeholderTextColor={composerPlaceholderColor}
+                // The bar has a fixed height: past this the hint and the text overflow it.
+                maxFontSizeMultiplier={1.3}
                 multiline
                 maxLength={shared ? 16000 : 4000}
                 style={[

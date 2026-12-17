@@ -27,9 +27,9 @@ import {
   ListCard,
   SourcesCard,
   StatsCard,
-  WorkCard,
   WorksCard,
 } from './BotCards';
+import { AssetsCard, PlatformCard } from './BotMediaCards';
 import { PlatformSheet, type PanelState } from './PlatformSheet';
 import { SymbolIcon } from './SymbolIcon';
 import { WorkChangeSheet } from './WorkChangeSheet';
@@ -62,6 +62,8 @@ type Sheet =
 export function BotReplyCards(props: {
   task: BotTask;
   handlers: BotCardHandlers;
+  /** The `[n]` of the reply that was tapped last. */
+  cite?: { n: number; tick: number } | null;
 }): React.JSX.Element | null {
   const cards = cardsOf(props.task);
   const { handlers } = props;
@@ -150,6 +152,7 @@ export function BotReplyCards(props: {
           card={card}
           task={props.task}
           handlers={handlers}
+          cite={props.cite ?? null}
           picked={picked}
           onPicked={setPicked}
           onWork={openPanel}
@@ -217,6 +220,7 @@ function CardView(props: {
   card: BotCard;
   task: BotTask;
   handlers: BotCardHandlers;
+  cite: { n: number; tick: number } | null;
   picked: string | null;
   onPicked: (id: string) => void;
   onWork: (work: BotWork) => void;
@@ -246,7 +250,14 @@ function CardView(props: {
         />
       );
     case 'platforms':
-      return <WorkCard work={card.work} show="status" onPress={props.onWork} />;
+      return (
+        <PlatformCard
+          card={card}
+          onOpenWork={(work) => {
+            handlers.onOpenWork(work.id);
+          }}
+        />
+      );
     case 'stats':
       return <StatsCard card={card} />;
     case 'groups':
@@ -254,7 +265,7 @@ function CardView(props: {
     case 'dates':
       return <DatesCard card={card} onRow={props.onList} />;
     case 'assets':
-      return <ListCard icon="photo" rows={card.items.map((a) => ({ key: a.id, title: a.name }))} />;
+      return <AssetsCard card={card} />;
     case 'reminders':
       return (
         <ListCard
@@ -267,7 +278,7 @@ function CardView(props: {
         <ListCard icon="sparkles" rows={card.items.map((m) => ({ key: m.id, title: m.content }))} />
       );
     case 'sources':
-      return <SourcesCard card={card} />;
+      return <SourcesCard card={card} focus={props.cite} />;
     case 'brief':
       return (
         <BriefCard
@@ -366,12 +377,13 @@ function ConfirmationView(props: {
         value: card.cost_max_usd === null ? br('free') : '$' + String(card.cost_max_usd),
       },
     ];
+    const what = card.subject ?? card.works[0]?.title ?? card.question;
     return (
       <ConfirmCard
         action={card.action}
         head={card.question}
-        what={card.subject ?? card.works[0]?.title ?? card.question}
-        rows={rows}
+        what={what}
+        rows={rows.filter((row) => row.value !== what)}
         main={card.confirm_label}
         expired={phase === 'expired'}
         onMain={() => {

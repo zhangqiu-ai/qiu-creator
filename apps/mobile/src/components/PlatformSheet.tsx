@@ -1,5 +1,4 @@
-import { publishCopy } from '@qiu-creator/contracts';
-import React, { useState } from 'react';
+import React from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -10,29 +9,12 @@ import {
   View,
 } from 'react-native';
 import { br } from '../i18n/botReply';
-import { platformLabel } from '../lib/format';
-import { panelCopies, type PanelMissing, type PanelPlatform } from '../lib/botCards';
-import { hapticSelection } from '../lib/haptics';
+import { type PanelPlatform } from '../lib/botCards';
 import { useCardColors } from './BotCards';
-import { CopyButton } from './CopyButton';
-import { PlatformMark } from './PlatformMark';
+import { PlatformActions, PlatformFields, usePlatformView } from './PlatformData';
 
 export type PanelState =
   { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; platforms: readonly PanelPlatform[] };
-
-const MISSING = {
-  title: 'missingTitle',
-  summary: 'missingSummary',
-  tags: 'missingTags',
-  cover: 'missingCover',
-  body: 'missingBody',
-  images: 'missingImages',
-} as const satisfies Record<PanelMissing, string>;
-
-/** What a platform still lacks, in words: 「還缺標題、封面」. */
-export function missingText(missing: readonly PanelMissing[]): string {
-  return br('missing', { x: missing.map((key) => br(MISSING[key])).join('、') });
-}
 
 /**
  * Tapping a work on a Bot card opens its platform data first, in a sheet as tall as its content:
@@ -48,15 +30,8 @@ export function PlatformSheet(props: {
   onClose: () => void;
 }): React.JSX.Element {
   const c = useCardColors();
-  const [picked, setPicked] = useState<string | null>(null);
   const list = props.state.kind === 'ready' ? props.state.platforms : [];
-  const current = list.find((p) => p.platform === picked) ?? list[0];
-  const copies = current === undefined ? null : panelCopies(current, publishCopy);
-  const fields = [
-    { key: 'title', label: br('fieldTitle'), value: current?.title ?? '' },
-    { key: 'summary', label: br('fieldSummary'), value: current?.summary ?? '' },
-    { key: 'tags', label: br('fieldTags'), value: copies?.tags ?? '' },
-  ] as const;
+  const view = usePlatformView(list);
   return (
     <Modal visible transparent animationType="slide" onRequestClose={props.onClose}>
       <View style={styles.root}>
@@ -110,84 +85,15 @@ export function PlatformSheet(props: {
               contentContainerStyle={styles.body}
               showsVerticalScrollIndicator={false}
             >
-              <View style={styles.chips} accessibilityRole="tablist">
-                {list.map((p) => {
-                  const on = p.platform === current?.platform;
-                  return (
-                    <Pressable
-                      key={p.platform}
-                      accessibilityRole="tab"
-                      accessibilityState={{ selected: on }}
-                      onPress={() => {
-                        hapticSelection();
-                        setPicked(p.platform);
-                      }}
-                      style={[styles.chip, { backgroundColor: on ? c.ink : c.fill }]}
-                    >
-                      <PlatformMark platform={p.platform} size={20} />
-                      <Text style={[styles.chipText, { color: on ? c.surface : c.ink }]}>
-                        {platformLabel(p.platform)}
-                      </Text>
-                      {p.missing.length > 0 && (
-                        <View style={[styles.dot, { backgroundColor: c.warn }]} />
-                      )}
-                    </Pressable>
-                  );
-                })}
-              </View>
-              {current !== undefined && (
-                <Text
-                  style={[styles.status, { color: current.missing.length === 0 ? c.ink2 : c.warn }]}
-                >
-                  {current.missing.length === 0 ? br('allSet') : missingText(current.missing)}
-                </Text>
-              )}
-              {fields.map((field) => (
-                <View
-                  key={field.key}
-                  style={[styles.field, { borderTopColor: c.line, borderTopWidth: c.hair }]}
-                >
-                  <View style={styles.fieldHead}>
-                    <Text style={[styles.fieldLabel, { color: c.ink2 }]}>{field.label}</Text>
-                    <CopyButton
-                      text={copies?.[field.key] ?? ''}
-                      label={br('copy')}
-                      accessibilityLabel={br('copyField', { field: field.label })}
-                    />
-                  </View>
-                  <Text
-                    selectable
-                    style={[styles.value, { color: field.value === '' ? c.ink3 : c.ink }]}
-                  >
-                    {field.value === '' ? br('panelEmpty') : field.value}
-                  </Text>
-                </View>
-              ))}
+              <PlatformFields list={list} view={view} />
             </ScrollView>
           )}
           <View style={styles.footer}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={props.onOpenWork}
-              style={({ pressed }) => [
-                styles.footerBtn,
-                { backgroundColor: c.fill, opacity: pressed ? 0.7 : 1 },
-              ]}
-            >
-              <Text style={[styles.footerText, { color: c.ink }]}>{br('openWork')}</Text>
-            </Pressable>
-            {props.state.kind === 'ready' && (
-              <View style={styles.footerBtnWide}>
-                <CopyButton
-                  wide
-                  dark
-                  tall
-                  text={copies?.all ?? ''}
-                  label={br('copyAll')}
-                  accessibilityLabel={br('copyAll')}
-                />
-              </View>
-            )}
+            <PlatformActions
+              view={view}
+              onOpenWork={props.onOpenWork}
+              copyReady={props.state.kind === 'ready'}
+            />
           </View>
         </View>
       </View>
@@ -220,36 +126,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 2 },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderRadius: 22,
-  },
-  chipText: { fontSize: 16, fontWeight: '500' },
-  dot: { width: 6, height: 6, borderRadius: 3 },
-  status: { fontSize: 13, marginBottom: 6 },
-  field: { paddingTop: 12, paddingBottom: 14, gap: 6 },
-  fieldHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  fieldLabel: { fontSize: 14 },
-  value: { fontSize: 18, lineHeight: 28 },
-  footer: {
-    flexDirection: 'row',
-    gap: 10,
-    paddingHorizontal: 20,
-    paddingBottom: 28,
-    paddingTop: 10,
-  },
-  footerBtn: {
-    flex: 1,
-    minHeight: 50,
-    borderRadius: 25,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  footerBtnWide: { flex: 1.3 },
+  status: { fontSize: 13 },
+  footer: { paddingHorizontal: 20, paddingBottom: 28 },
   footerText: { fontSize: 17, fontWeight: '600' },
 });

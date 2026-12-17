@@ -1,12 +1,12 @@
 import type { BotCardOf, BotChange, BotWork } from '@qiu-creator/contracts';
 import { Image } from 'expo-image';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Linking, PixelRatio, Pressable, StyleSheet, Text, View } from 'react-native';
-import { formatWhen, getLocale } from '../i18n';
+import { getLocale } from '../i18n';
 import { br } from '../i18n/botReply';
 import { visibleWorks, type DidAction, type DidState } from '../lib/botCards';
 import { workStatusLabel, workTypeLabel } from '../lib/format';
-import { whenClock } from '../lib/whenClock';
+import { whenClock, whenDays } from '../lib/whenClock';
 import { useTheme } from '../theme/theme';
 import { SymbolIcon } from './SymbolIcon';
 import { useWorkCover } from './useWorkCover';
@@ -33,7 +33,7 @@ const KIND_ICON = {
   mixed: 'photo.on.rectangle.angled',
 } as const;
 
-function Card(props: { children: React.ReactNode; label?: string }): React.JSX.Element {
+export function Card(props: { children: React.ReactNode; label?: string }): React.JSX.Element {
   const c = useCardColors();
   return (
     <View
@@ -179,7 +179,7 @@ export function WorksCard(props: {
   const [expanded, setExpanded] = useState(false);
   const { shown, canExpand } = visibleWorks(props.works, expanded);
   const only = props.works[0];
-  if (props.works.length === 1 && props.total <= 1 && only !== undefined)
+  if (props.works.length === 1 && props.total <= 1 && only !== undefined && only.cover !== null)
     return (
       <Card>
         <BigWork work={only} show={props.show} onPress={props.onPress} />
@@ -305,7 +305,7 @@ export function DatesCard(props: {
             {row.name}
           </Text>
           <Text style={[styles.rowNote, { color: c.ink2 }]}>
-            {row.last_at === null ? '' : clock(row.last_at)}
+            {row.last_at === null ? '' : whenDays(row.last_at, getLocale())}
           </Text>
           {row.work_ids.length > 0 && <SymbolIcon name="chevron.right" size={13} color={c.ink3} />}
         </Pressable>
@@ -354,9 +354,17 @@ export function ListCard(props: {
 }
 
 /** Where the answer came from: one line that opens the list, each source opens its page. */
-export function SourcesCard(props: { card: BotCardOf<'sources'> }): React.JSX.Element {
+export function SourcesCard(props: {
+  card: BotCardOf<'sources'>;
+  /** A `[n]` in the reply was tapped: open the list and mark source n. */
+  focus?: { n: number; tick: number } | null;
+}): React.JSX.Element {
   const c = useCardColors();
   const [open, setOpen] = useState(false);
+  const focus = props.focus ?? null;
+  useEffect(() => {
+    if (focus !== null) setOpen(true);
+  }, [focus]);
   return (
     <Card>
       <Pressable
@@ -382,18 +390,30 @@ export function SourcesCard(props: { card: BotCardOf<'sources'> }): React.JSX.El
             key={item.n}
             accessibilityRole="link"
             accessibilityLabel={item.title + ' · ' + item.site}
+            accessibilityState={{ selected: focus?.n === item.n }}
             onPress={() => {
               void Linking.openURL(item.url);
             }}
-            style={[styles.plain, { borderTopColor: c.line, borderTopWidth: c.hair }]}
+            style={[
+              styles.plain,
+              { borderTopColor: c.line, borderTopWidth: c.hair },
+              focus?.n === item.n ? { backgroundColor: c.fill } : null,
+            ]}
           >
-            <Text style={[styles.num, { color: c.ink2, backgroundColor: c.fill }]}>{item.n}</Text>
+            <Text
+              style={[
+                styles.num,
+                { color: c.ink2, backgroundColor: focus?.n === item.n ? c.surface : c.fill },
+              ]}
+            >
+              {item.n}
+            </Text>
             <View style={styles.rowText}>
               <Text numberOfLines={2} style={[styles.groupName, { color: c.ink }]}>
                 {item.title}
               </Text>
               <Text numberOfLines={1} style={[styles.rowNote, { color: c.ink2 }]}>
-                {item.site} · {br('readAt', { x: formatWhen(item.read_at) })}
+                {item.site} · {br('readAt', { x: clock(item.read_at) })}
               </Text>
             </View>
             <SymbolIcon name="arrow.up.right" size={13} color={c.ink3} />

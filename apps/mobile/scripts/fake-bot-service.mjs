@@ -15,6 +15,7 @@
  * 失败 (fails once), 慢 (waits 24 s first), 长 (a long answer).
  */
 import http from 'node:http';
+import { readFileSync } from 'node:fs';
 import { botReplies, botWorks } from '../../../packages/contracts/fixtures/bot.ts';
 
 const args = new Map();
@@ -48,6 +49,76 @@ async function seed() {
     });
     if (made) realIds.set(work.id, made.id);
   }
+  await seedPictures();
+}
+
+/** Made-up pictures (flat colours and boxes, made by ffmpeg) for covers and the assets card. */
+const IMAGE_DIR = args.get('--images') ?? '';
+const realAssets = [];
+const covered = new Map();
+const NAMES = [
+  '第一批红果.jpg',
+  '切开的番茄.jpg',
+  '番茄苗.jpg',
+  '番茄泡菜.jpg',
+  '挂在架上的番茄.jpg',
+];
+async function seedPictures() {
+  if (IMAGE_DIR === '') return;
+  for (let i = 1; i <= 7; i += 1) {
+    const res = await fetch(
+      `http://127.0.0.1:${UPSTREAM}/api/v1/assets/uploads?filename=${encodeURIComponent(`pic${i}.png`)}`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/octet-stream' },
+        body: readFileSync(`${IMAGE_DIR}/s${i}.png`),
+      },
+    );
+    if (!res.ok) continue;
+    const body = await res.json();
+    realAssets.push(body.asset.id);
+  }
+  // Covers for some works: the first, second, third and fifth made.
+  const wanted = [...realIds.values()];
+  for (const [at, index] of [
+    [0, 5],
+    [1, 6],
+    [2, 4],
+    [4, 3],
+    [5, 0],
+    [6, 1],
+    [7, 2],
+  ]) {
+    const workId = wanted[at];
+    const assetId = realAssets[index];
+    if (workId === undefined || assetId === undefined) continue;
+    const linked = await upstream('POST', `/api/v1/works/${workId}/assets`, {
+      asset_id: assetId,
+      role: 'cover',
+    });
+    process.stderr.write(`cover ${at} ${linked === null ? 'refused' : 'linked'}\n`);
+  }
+  // The version of each card image is what the Mac says it is (the route checks its shape).
+  await new Promise((resolve) => setTimeout(resolve, 7000));
+  const list = await upstream('GET', '/api/v1/works?limit=100');
+  for (const item of list?.items ?? [])
+    if (item.card_image?.version) covered.set(item.id, item.card_image.version);
+}
+function applyCovers(value) {
+  if (Array.isArray(value)) return value.forEach(applyCovers);
+  if (value === null || typeof value !== 'object') return;
+  if (value.kind === 'assets' && Array.isArray(value.items) && realAssets.length >= 5) {
+    value.total = 5;
+    value.items = NAMES.map((name, i) => ({
+      id: realAssets[i],
+      name,
+      kind: 'image',
+      has_thumbnail: i !== 3,
+    }));
+  }
+  if ('cover' in value && 'type' in value && 'title' in value)
+    value.cover = covered.has(value.id) ? { version: covered.get(value.id) } : null;
+  for (const inner of Object.values(value)) applyCovers(inner);
 }
 /** Edits the real work once so a change's two revisions exist for 看改动 to compare. */
 async function fillRevisions(reply) {
@@ -85,7 +156,9 @@ const mapIds = (value) => {
     /"next_run_at":"[^"]*"/g,
     `"next_run_at":"${new Date(Date.now() + 20 * 3600000).toISOString()}"`,
   );
-  return JSON.parse(text);
+  const out = JSON.parse(text);
+  applyCovers(out);
+  return out;
 };
 
 const tasks = [];
@@ -202,6 +275,17 @@ function create(text) {
     steps: [],
     retry: { can_retry: false, target_changed: false },
   };
+  for (const card of task.cards ?? []) {
+    if (card.kind === 'assets' && realAssets.length >= 5) {
+      card.total = 5;
+      card.items = NAMES.map((name, i) => ({
+        id: realAssets[i],
+        name,
+        kind: 'image',
+        has_thumbnail: i !== 3,
+      }));
+    }
+  }
   task.__key = key;
   task.__opts = {
     fail: key === 'failed',

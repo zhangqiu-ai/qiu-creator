@@ -37,13 +37,13 @@ import { useCardColors } from './BotCards';
 import { NextChips } from './BotCards';
 import { BotReplyCards } from './BotReplyCards';
 import { BotToolCards } from './BotToolCards';
-import { usesLegacyBlocks } from '../lib/botCards';
+import { cardsOf, usesLegacyBlocks } from '../lib/botCards';
 import { BotWaitBubble } from './BotWaitBubble';
 import { TypewriterText } from './TypewriterText';
 import { Sources } from './ChatMemoryControls';
 import { CHAT_METRICS, chatPalette } from '../theme/chatPalette';
 import type { CleanupPart } from '../lib/botCleanupStore';
-import { ChatMarkdownText } from './ChatMarkdownText';
+import { CiteContext, ChatMarkdownText } from './ChatMarkdownText';
 import { CleanupBubble } from './CleanupBubble';
 import { MessageMenu, type MessageMenuEntry } from './MessageMenu';
 import { SelectTextSheet } from './SelectTextSheet';
@@ -375,6 +375,12 @@ function TaskReply({
   const sawWaiting = useRef(false);
   if (waiting) sawWaiting.current = true;
   const cardsReady = typed || task.reply === '' || !sawWaiting.current;
+  // A `[n]` in the words was tapped: the sources card opens and marks that one.
+  const [cite, setCite] = useState<{ n: number; tick: number } | null>(null);
+  const hasSources = cardsOf(task).some((card) => card.kind === 'sources');
+  const onCite = useCallback((n: number) => {
+    setCite((prev) => ({ n, tick: (prev?.tick ?? 0) + 1 }));
+  }, []);
   const hasAiBubble =
     showStatus ||
     failedSteps.length > 0 ||
@@ -671,13 +677,15 @@ function TaskReply({
                     <View
                       style={showStatus || failedSteps.length > 0 ? styles.replyGap : undefined}
                     >
-                      <TypewriterText
-                        text={task.reply}
-                        color={chat.assistantText}
-                        size={CHAT_METRICS.bodySize}
-                        settled={!sawWaiting.current}
-                        onCompleteChange={setTyped}
-                      />
+                      <CiteContext.Provider value={hasSources && cardsReady ? onCite : null}>
+                        <TypewriterText
+                          text={task.reply}
+                          color={chat.assistantText}
+                          size={CHAT_METRICS.bodySize}
+                          settled={!sawWaiting.current}
+                          onCompleteChange={setTyped}
+                        />
+                      </CiteContext.Provider>
                     </View>
                   )}
                   {pending && task.next_run_at && (
@@ -692,6 +700,7 @@ function TaskReply({
           {!usesLegacyBlocks(task) && cardsReady && (
             <BotReplyCards
               task={task}
+              cite={cite}
               handlers={{
                 onOpenWork: onOpen,
                 onPick: (id) => {
