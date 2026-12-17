@@ -54,7 +54,14 @@ import { detectLanguage } from '@qiu-creator/domain/search';
 import { z } from 'zod';
 import { droppedParts, droppedSections, partsLine } from '../ai/content.js';
 import { grounded } from '../ai/grounds.js';
-import { asksToDelete, asksToShorten, redoLine, referenceChanges } from '../ai/references.js';
+import {
+  asksToDelete,
+  asksToShorten,
+  lengthAsked,
+  redoLine,
+  referenceChanges,
+  stillThere,
+} from '../ai/references.js';
 import type { AiService, AiTaskExecutor } from '../ai/ai-service.js';
 import type { AuthorWords, ExtractAiService } from '../ai/extract-tasks.js';
 import type { Problem } from '../ai/fill-prompts.js';
@@ -79,12 +86,15 @@ import type { IdempotencyService } from '../idempotency/idempotency-service.js';
 import type { VariantService } from '../variants/variant-service.js';
 import { isTypedWork } from '../works/typed-media.js';
 import type { WorkService } from '../works/work-service.js';
+import { intentOf } from './intent.js';
 import {
+  askLine,
   chatSystem,
   checklistLine,
   commandLine,
   commandSystem,
   conflictLine,
+  DONE_LINE,
   extractedLine,
   FILL_TOOL,
   FILL_TOOL_NAME,
@@ -97,6 +107,10 @@ import {
   rewriteTool,
   rewroteLine,
   unchangedLine,
+  UNDONE_LINE,
+  unmetLine,
+  unmetRedoLine,
+  type Unmet,
   targetBlock,
   targetLabel,
   workContext,
@@ -761,10 +775,20 @@ export class ConversationService {
         ),
       ),
     );
+    // The tools only come with a message that asks for a change: what the model cannot call, it
+    // cannot write with.
+    const writes =
+      command === null &&
+      intentOf(author.text, {
+        last: this.lastReply(workId, author.seq),
+        picked: target.kind === 'body' && target.scope !== 'full',
+      }) === 'change';
     const request: AiChatRequest = {
       model: ctx.job.model,
       system:
-        command === null ? chatSystem(language, this.works.get(workId).type) : commandSystem(),
+        command === null
+          ? chatSystem(language, this.works.get(workId).type, writes)
+          : commandSystem(),
       context:
         workContext(this.works.get(workId).title, base) +
         (ctxNotes?.notes.length
@@ -786,7 +810,7 @@ export class ConversationService {
           ),
         },
       ],
-      ...(command === null ? { tools: [rewriteTool(target), FILL_TOOL] } : {}),
+      ...(writes ? { tools: [rewriteTool(target), FILL_TOOL] } : {}),
       maxOutputTokens: ctx.input.max_output_tokens,
       signal: ctx.signal,
     };
@@ -803,10 +827,12 @@ export class ConversationService {
       },
     };
     const first = await this.stream(ctx, request, command !== null, reply, events);
-    let result: AiChatResult = first;
+    let result: AiChatResult =
+      command !== null || writes ? first : { ...first, toolInput: null, toolName: null };
     if (ctx.signal.aborted) return result;
 
     let lost: ReferenceChanges | null = null;
+    let unmet: Unmet | null = null;
     if (target.kind === 'body') {
       const stopped = (): boolean => ctx.signal.aborted;
       const words = [author.text, this.prompts.wordsOf(library?.id ?? null)].join('\n');
@@ -833,13 +859,33 @@ export class ConversationService {
           ? droppedParts(before, text)
           : droppedSections(before, text);
       };
+      const unmetOf = (r: AiChatResult): Unmet | null => {
+        const text = this.bodyText(base, target, rewritten(r, command !== null));
+        if (text === null || text === '') return null;
+        const kept = stillThere(current, text, author.text);
+        const asked = lengthAsked(author.text);
+        const got = charCount(prose(text).replace(/\s+/gu, ''));
+        const far =
+          asked !== null && (got > asked.chars * 1.2 || (!asked.most && got < asked.chars * 0.7));
+        return kept.length === 0 && !far
+          ? null
+          : { kept, length: far ? { asked: asked.chars, got } : null };
+      };
+      /** How far from what was asked; 0 is done. */
+      const short = (u: Unmet | null): number =>
+        u === null
+          ? 0
+          : u.kept.length +
+            (u.length === null ? 0 : Math.abs(u.length.got - u.length.asked) / u.length.asked);
       lost = changesOf(result);
+      unmet = unmetOf(result);
       const parts = partsOf(result);
-      if ((lost !== null || parts.length > 0) && !first.again) {
+      if ((lost !== null || unmet !== null || parts.length > 0) && !first.again) {
         const before = this.live.get(reply.id) ?? '';
         const wrong = [
           ...(lost === null ? [] : [redoLine(lost)]),
           ...(parts.length === 0 ? [] : [partsLine(parts)]),
+          ...(unmet === null ? [] : [unmetRedoLine(unmet)]),
         ].join('\n\n');
         const redone = await this.redo(ctx, request, command !== null, reply, events, wrong);
         if (stopped()) return result;
@@ -850,14 +896,19 @@ export class ConversationService {
           };
           // An answer without a rewrite does not replace the one there is.
           if (rewritten(redone, command !== null) === null) result = { ...result, usage };
-          else if (lost === null && changesOf(redone) !== null) {
-            // The first one may be written; this one may not.
+          else if (
+            lost === null &&
+            (changesOf(redone) !== null ||
+              (parts.length === 0 && short(unmetOf(redone)) >= short(unmet)))
+          ) {
+            // The first one may be written and this one may not, or it is no nearer.
             this.live.set(reply.id, before);
             this.saveText(reply.id, before);
             result = { ...result, usage };
           } else {
             result = { ...redone, usage };
             lost = changesOf(result);
+            unmet = unmetOf(result);
           }
         }
       }
@@ -951,7 +1002,10 @@ export class ConversationService {
 
     const label = targetLabel(target, language);
     if (rewrite === null) {
-      this.finishReply(reply, { status: 'done', text: fallbackReply ?? said });
+      this.finishReply(reply, {
+        status: 'done',
+        text: fallbackReply ?? (said === '' ? askLine(language) : said),
+      });
       return result;
     }
     if (lost !== null && target.kind === 'body') {
@@ -1015,7 +1069,9 @@ export class ConversationService {
       this.finishReply(reply, {
         status: 'done',
         text: [
-          said === '' ? rewroteLine(label, language) : said,
+          // The model may say it did all of it: what is true goes instead.
+          said === '' || unmet !== null ? rewroteLine(label, language) : said,
+          ...(unmet === null ? [] : [unmetLine(unmet, language)]),
           ...(marked === null ? [] : [overTargetLine(label, marked, language)]),
         ].join('\n\n'),
         result: outcome.result,
@@ -1223,8 +1279,11 @@ export class ConversationService {
     turn: Turn,
   ): { role: 'user' | 'assistant'; text: string }[] {
     const rows = this.db
-      .prepare<[string, number], Pick<MessageRow, 'role' | 'text' | 'status' | 'id' | 'reply_to'>>(
-        `SELECT id,reply_to,role, text, status FROM work_conversation_messages
+      .prepare<
+        [string, number],
+        Pick<MessageRow, 'role' | 'text' | 'status' | 'id' | 'reply_to' | 'result'>
+      >(
+        `SELECT id,reply_to,role, text, status, result FROM work_conversation_messages
          WHERE work_id = ? AND seq < ? ORDER BY seq DESC`,
       )
       .all(workId, beforeSeq);
@@ -1233,16 +1292,66 @@ export class ConversationService {
     for (const r of rows) {
       if (this.memory && !this.memory.historyAllowed(r.reply_to ?? r.id, turn)) continue;
       if (r.status === 'streaming' || r.text.trim() === '') continue;
-      const cost = estimateTokens(r.text);
+      const result = json(ConversationWriteResultSchema, r.result);
+      const text =
+        result === null
+          ? r.text
+          : `${r.text}\n${this.undone(workId, result) ? UNDONE_LINE : DONE_LINE}`;
+      const cost = estimateTokens(text);
       // The oldest go first.
       if (used + cost > HISTORY_TOKEN_BUDGET) break;
       used += cost;
-      kept.push({ role: r.role === 'author' ? 'user' : 'assistant', text: r.text });
+      kept.push({ role: r.role === 'author' ? 'user' : 'assistant', text });
     }
     kept.reverse();
     // Every provider wants the conversation to start with the author.
     while (kept[0]?.role === 'assistant') kept.shift();
     return kept;
+  }
+
+  /** What the assistant said just before this message. */
+  private lastReply(workId: string, beforeSeq: number): string | undefined {
+    const row = this.db
+      .prepare<[string, number], Pick<MessageRow, 'role' | 'text' | 'status'>>(
+        `SELECT role, text, status FROM work_conversation_messages
+         WHERE work_id = ? AND seq < ? ORDER BY seq DESC LIMIT 1`,
+      )
+      .get(workId, beforeSeq);
+    return row?.role === 'assistant' && row.status === 'done' ? row.text : undefined;
+  }
+
+  /** Whether the author took back what a reply wrote. */
+  private undone(workId: string, result: ConversationWriteResult): boolean {
+    if (result.kind === 'body') {
+      // The last time the work went back to either side of this rewrite, it was to the one before.
+      const row = this.db
+        .prepare<[string, string, string], { undone: number }>(
+          `SELECT r.content_hash = b.content_hash AS undone
+           FROM revisions r
+           JOIN revisions b ON b.revision_id = ?
+           JOIN revisions a ON a.revision_id = ?
+           WHERE r.work_id = ? AND r.source = 'restore' AND r.rowid > a.rowid
+             AND r.content_hash IN (a.content_hash, b.content_hash)
+           ORDER BY r.rowid DESC LIMIT 1`,
+        )
+        .get(result.before_revision, result.revision_id, workId);
+      return row?.undone === 1;
+    }
+    const write =
+      result.kind === 'variant' ? { platform: result.platform, revision: result.revision } : null;
+    return (
+      this.db
+        .prepare<[string, string, string | null, number | null], { one: number }>(
+          `SELECT 1 AS one
+           FROM platform_variant_revisions r JOIN platform_variants v ON v.id = r.variant_id
+           WHERE v.work_id = ? AND r.undo_of IS NOT NULL
+             AND (json_extract(r.undo_of, '$.ai_job_id') = ?
+               OR (v.platform = ? AND json_extract(r.undo_of, '$.write_revision') = ?))
+           LIMIT 1`,
+        )
+        .get(workId, result.ai_job_id, write?.platform ?? null, write?.revision ?? null) !==
+      undefined
+    );
   }
 
   /** The author's turn as the model sees it: the target with its text, then the message. */
@@ -1255,7 +1364,7 @@ export class ConversationService {
     base: string,
     workType: WorkType,
   ): string {
-    const block = targetBlock(target, current, workType);
+    const block = targetBlock(target, current, workType, text);
     if (command === null) return `${block}\n\n作者：${text}`;
     const builtin = library?.builtin === true ? builtinRewriteMode(library.id) : undefined;
     const instruction =

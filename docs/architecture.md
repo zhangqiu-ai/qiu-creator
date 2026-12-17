@@ -1253,7 +1253,7 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 **圖片、檔案與連結（`src/ai/references.ts`）：** 所有會寫進正文的 AI 改寫（這裡的改寫與起草、頁間的全文與選段、Bot、作品描述）寫入前都拿整篇原稿和改寫後的整篇比對。
 
 - 看什麼：Markdown 圖片（含參照式）、HTML 的 `img`／`video`／`audio`／`source`／`poster`／`iframe`／`a`、一般連結，以及 front matter 的圖片、封面與視頻；程式碼區塊不看。圖片與媒體逐一路徑比數量，連結比網址，圖說可以改。
-- 作者自己的話（這次的訊息、補充指令、自訂 Prompt 的原文）明說刪或換哪一張就照做；文章內容、歷史對話與展開後的提示詞不算。否定句、問句或看不出是哪一張時保留圖片。
+- 作者自己的話（這次的訊息、補充指令、自訂 Prompt 的原文）明說刪或換哪一張就照做；文章內容、歷史對話與展開後的提示詞不算。否定句、問句或看不出是哪一張時保留圖片。作者明說要刪的，提示詞會列成「要求刪掉」，不再列進「都要留」。
 - 不合格時帶著缺了什麼再問一次，和截斷重試共用一次機會，費用估算已含在內。第二次失敗就留第一次的。
 - 仍不合格就不寫入，程式也不猜位置補回去：改寫結果帶 `references`（`missing`／`added`）；對話是 `conflict` 加 `conflict.references`；Bot 任務失敗，回覆附原因和那一版文字。起草是 `draft.status: 'skipped'`、`reason: null`。
 - 採用帶 `references` 的候選時，服務端再比一次送來的全文；還缺就回 422 `ai_job_not_acceptable`（`details.references`），除非帶 `allow_reference_changes: true`。錯誤代碼沿用既有的，因為已安裝的手機把代碼當封閉清單解析。
@@ -1299,7 +1299,13 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 **改寫：** 只能改本輪的 `target`。
 
 - 斜線指令與快捷動作（`polish`、`shorten`、`expand`、`tone`、`prompt`）一定改寫：不給工具，模型只輸出新的目標文字，不轉發 delta，回覆文字是狀態句。`prompt` 用提示詞庫，提示詞自帶的模型優先。
-- 自由輸入給一個 `rewrite_target` 工具（Anthropic `strict` 加 `eager_input_streaming`，OpenAI／中轉站 `strict`，Gemini `parametersJsonSchema`，選擇都是 auto），模型自己決定要回答還是改寫；工具輸入用 zod 驗過才用，被輸出上限截斷的一律不用（`invalid_output`）。
+- **先由程式看這一則要不要改（`src/conversation/intent.ts`）：** 只有明確要求改動的訊息才附工具；純提問、補充情況、看不懂的訊息不附任何寫入工具，模型就算硬回工具呼叫也不採用，所以正文和平台欄位都不會動。
+  - 算要求：「縮短一點」「把……改成……」「用第 2 個當標題」，以及請求式問句「能不能幫我縮短一點？」「這段可以改口語嗎？」。助手剛問過要不要改時，「好，改吧」「第二個」也算。選取文字時，「口語」這種短詞也算。
+  - 不算：「寫給誰看？」「怎麼改？」「要不要縮短？」「先不要改」「太長了」，以及敘述已發生的事。判斷不出來時寧可不改：模型回應，可能想改就問一句；模型沒說話時由程式問。
+  - 繁體、簡體、英文都認。斜線指令與快捷動作不經過這一關。
+- **歷史標明結果：** 寫入過的回覆送給模型時，後面註明「已寫入，要求已處理完」或「已被作者撤銷，要求不再有效」。正文看 `restore` 版本有沒有回到改寫前，平台欄位看 `undo_of`。只影響送給模型的內容，不改存下的訊息。
+- **要求沒做到就說：** 作者要求刪圖片、連結或指定字數（「到 300 字」「三百字以內」），寫入前由程式核對。還在、超過 1.2 倍、或不到七成（「以內」不算太短），就帶著沒做到的再要求一次，和其他重問共用一次機會；仍沒做到照樣寫入，回覆改用狀態句並列出還剩幾個、實際幾字，不用模型自己的說法。
+- 附工具時，自由輸入給一個 `rewrite_target` 工具（Anthropic `strict` 加 `eager_input_streaming`，OpenAI／中轉站 `strict`，Gemini `parametersJsonSchema`，選擇都是 auto），模型自己決定要回答還是改寫；工具輸入用 zod 驗過才用，被輸出上限截斷的一律不用（`invalid_output`）。
 - 正文：把新文字拼回 `base_revision` 的原文（保留目標原本的前後空白），走 `WorkService.acceptAi`：先留快照，寫成 `ai_accepted` 版本，`ai_job_id` 指向任務（任務記下模型）。回覆的 `result.restorable` 在讀取時計算：目前版本仍是這次寫入時才是 true。
 - 平台欄位：走 `VariantService.patch(..., { aiJobId })`，欄位標 `ai`，用 `POST /api/v1/works/:id/variants/undo` 帶 `ai_job_id` 撤銷。
 - 衝突：目標在送出後被改過（409），什麼都不寫，回覆狀態 `conflict`，`conflict.candidate` 保留 AI 的文字給前端做候選卡，`current_revision` 是目前的版本。帶 `conflict.references` 時原因不是版本衝突，而是改寫少了或多了圖片、連結。

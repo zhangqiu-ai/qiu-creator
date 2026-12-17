@@ -125,18 +125,127 @@ describe('AI writing assistant conversation (QC-208)', () => {
     expect(deltas.map((e) => e.offset)).toEqual([0, 2, 4]);
     expect(events.at(-1)).toMatchObject({ type: 'finished', status: 'done' });
 
-    // The work goes in a cached system block; the rewrite tool is offered.
+    // The work goes in a cached system block; nothing was asked to change, so there is no tool.
     const body = fake.for('anthropic')[0]?.body ?? {};
     expect(body['stream']).toBe(true);
     const system = body['system'] as { text: string; cache_control?: unknown }[];
     expect(system[0]?.text).toMatch(/^你是「AI 創作助手」/);
-    expect(system[0]?.text).toContain('起草全文並寫入空白原稿時，呼叫 rewrite_target');
+    expect(system[0]?.text).toContain('這一輪不會改動作品');
     expect(system[1]?.cache_control).toEqual({ type: 'ephemeral' });
     expect(system[1]?.text).toContain('清水寺');
-    const tools = body['tools'] as { name: string; strict?: boolean }[];
-    expect(tools[0]).toMatchObject({ name: 'rewrite_target', strict: true });
+    expect(body['tools']).toBeUndefined();
     // The body did not change.
     expect((await s.client.works.get(work.id)).current_revision_id).toBe(work.current_revision_id);
+  });
+
+  it('offers the tools with a message that asks for a change', async () => {
+    const { s, fake, work } = await start('anthropic');
+    fake.script('anthropic', streamed('anthropic', { chunks: ['要縮到多短？'] }));
+    await s.client.conversation.send(
+      work.id,
+      message(work.current_revision_id, { text: '能不能幫我縮短一點？' }),
+    );
+    await s.ai.drain();
+    const body = fake.for('anthropic')[0]?.body ?? {};
+    const system = body['system'] as { text: string }[];
+    expect(system[0]?.text).toContain('起草全文並寫入空白原稿時，呼叫 rewrite_target');
+    const tools = body['tools'] as { name: string; strict?: boolean }[];
+    expect(tools[0]).toMatchObject({ name: 'rewrite_target', strict: true });
+    expect(tools[1]).toMatchObject({ name: 'fill_platforms' });
+  });
+
+  it.each(['這便是和誰看？', '但是我不在她身边，相隔很远', 'Who is this for?'])(
+    'writes nothing for 「%s」, whatever the model sends back',
+    async (text) => {
+      const { s, fake, work } = await start('openai');
+      fake.script('openai', streamed('openai', { chunks: [], tool: { text: '整篇換掉。' } }));
+      const sent = await s.client.conversation.send(
+        work.id,
+        message(work.current_revision_id, { text, provider: 'openai', language: 'zh-Hant' }),
+      );
+      await s.ai.drain();
+      expect(fake.for('openai')[0]?.body['tools']).toBeUndefined();
+      expect(await reply(s, work.id, sent.assistant.id)).toMatchObject({
+        status: 'done',
+        result: null,
+        text: '我不確定你想怎麼做，作品沒有改動。要我改哪裡、改成什麼樣？',
+      });
+      expect((await s.client.works.get(work.id)).current_revision_id).toBe(
+        work.current_revision_id,
+      );
+    },
+  );
+
+  it('tells the model which rewrites the author took back', async () => {
+    const { s, fake, work } = await start('openai');
+    const turn = async (text: string, ...replies: Parameters<typeof fake.script>[1][]) => {
+      fake.script('openai', ...replies);
+      const base = (await s.client.works.get(work.id)).current_revision_id;
+      const sent = await s.client.conversation.send(
+        work.id,
+        message(base, { text, provider: 'openai' }),
+      );
+      await s.ai.drain();
+      return reply(s, work.id, sent.assistant.id);
+    };
+    const first = await turn(
+      '全文改順一點',
+      streamed('openai', { chunks: ['改了。'], tool: { text: '# 京都秋天\n\n甲版。' } }),
+    );
+    expect(first.result).not.toBeNull();
+    await turn('這篇寫給誰看？', streamed('openai', { chunks: ['旅人。'] }));
+    expect(JSON.stringify(fake.for('openai')[1]?.body)).toContain('這次改動已寫入');
+
+    const now = (await s.client.works.get(work.id)).current_revision_id;
+    await s.client.works.restore(work.id, work.current_revision_id, { base_revision: now });
+    await turn('哪一段最好？', streamed('openai', { chunks: ['第一段。'] }));
+    const asked = JSON.stringify(fake.for('openai')[2]?.body);
+    expect(asked).toContain('這次改動已被作者撤銷');
+    expect(asked).not.toContain('這次改動已寫入');
+  });
+
+  it('asks again for what was to go, and says what is still there', async () => {
+    const { s, fake } = await start('openai');
+    const markdown = `# 京都\n\n![楓葉](media/a.png)\n\n[交通](https://example.com/bus)\n\n${'紅葉很美。'.repeat(60)}\n`;
+    const ask = async (...texts: string[]) => {
+      const work = await s.client.works.create({ title: '京都', markdown });
+      fake.script(
+        'openai',
+        ...texts.map((text) =>
+          streamed('openai', { chunks: ['都刪了，縮到 50 字。'], tool: { text } }),
+        ),
+      );
+      const sent = await s.client.conversation.send(
+        work.id,
+        message(work.current_revision_id, {
+          text: '把全文縮短到50字，刪掉所有圖片和連接',
+          provider: 'openai',
+        }),
+      );
+      await s.ai.drain();
+      return reply(s, work.id, sent.assistant.id);
+    };
+    const good = `# 京都\n\n${'紅葉很美。'.repeat(9)}`;
+    const bad = markdown.trim();
+
+    const fixed = await ask(bad, good);
+    expect(fixed).toMatchObject({ status: 'done', text: '都刪了，縮到 50 字。' });
+    const prompts = fake.for('openai').map((r) => JSON.stringify(r.body));
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).toContain(
+      '作者這次要求刪掉這些圖片、檔案或連結：「media/a.png」、「https://example.com/bus」',
+    );
+    expect(prompts[0]).not.toContain('每一個都要留在');
+    expect(prompts[1]).toContain('作者要求刪掉，但還在');
+
+    const left = await ask(
+      bad.replace('紅葉很美。', '紅葉美。'),
+      bad.replace('紅葉很美。', '紅葉美。'),
+    );
+    expect(left.result).not.toBeNull();
+    expect(left.text).toMatch(
+      /^已改寫全文\n\n沒有完全做到：還有 2 個圖片或連結沒刪掉；要求約 50 字，實際 \d+ 字。$/u,
+    );
   });
 
   it('rewrites the target paragraph with the tool: an ai_accepted revision, restorable', async () => {
