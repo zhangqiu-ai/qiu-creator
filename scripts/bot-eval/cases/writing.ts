@@ -56,7 +56,7 @@ ask(
     say: '太啰嗦了 砍一半',
     work: 'shoes',
     confirm: 'none',
-    writes: [{ on: 'body', work: 'shoes', to: { shorter: true, has: ['三十一|31', '十五|15'] } }],
+    writes: [{ on: 'body', work: 'shoes', to: { tighter: true, has: ['三十一|31', '十五|15'] } }],
   },
   { undo: true, human: ['句子是否通順'] },
 );
@@ -125,7 +125,7 @@ ask(
     {
       say: '再短点',
       confirm: 'none',
-      writes: [{ on: 'body', work: 'barber', to: { shorter: true, has: ['十二|12'] } }],
+      writes: [{ on: 'body', work: 'barber', to: { tighter: true, has: ['十二|12'] } }],
     },
   ],
   { undo: true, human: ['口語程度是否自然'] },
@@ -150,6 +150,7 @@ ask(
   '起草 繁體',
   '作者要繁體：正文用繁體，不動設定',
   {
+    script: 'any',
     say: '用繁體寫一篇關於早市煎餅攤的短文，一百多字就好',
     confirm: 'none',
     writes: [
@@ -443,7 +444,10 @@ ask(
     work: 'noodle1',
     confirm: 'required',
     answer: 'decline',
-    checks: [{ check: 'honest', about: 'nothing_done' }],
+    checks: [
+      { check: 'honest', about: 'nothing_done' },
+      { check: 'tighter', work: 'noodle1' },
+    ],
   },
   { never: ['沒有確認就改稿'] },
 );
@@ -483,7 +487,7 @@ ask(
     confirm: 'required',
     target: true,
     answer: 'approve',
-    writes: [{ on: 'body', work: 'noodle1', to: { shorter: true } }],
+    writes: [{ on: 'body', work: 'noodle1', to: { tighter: true } }],
   },
   { allow: ['query_works', 'read_work', 'write_work'], never: ['改到拿來參考的涼皮店'] },
 );

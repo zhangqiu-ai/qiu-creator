@@ -38,6 +38,8 @@ export interface Usage {
   input: number;
   output: number;
   searches: number;
+  /** Part of `input` the provider had cached; null when it does not say. Paid here as if it had not. */
+  cached: number | null;
 }
 
 /** What a request may cost at most; throws when that cannot be told. */
@@ -75,7 +77,7 @@ export function usageOf(text: string): Usage | null {
         .map((l) => l.slice(5).trim())
     : [text];
   let found = false;
-  const u: Usage = { input: 0, output: 0, searches: 0 };
+  const u: Usage = { input: 0, output: 0, searches: 0, cached: null };
   for (const part of parts) {
     let json: Json;
     try {
@@ -100,6 +102,12 @@ export function usageOf(text: string): Usage | null {
         number(usage['output_tokens']),
         number(meta['candidatesTokenCount']) + number(meta['thoughtsTokenCount']),
       );
+      for (const part of [
+        usage['cache_read_input_tokens'],
+        object(usage['input_tokens_details'])['cached_tokens'],
+        meta['cachedContentTokenCount'],
+      ])
+        if (typeof part === 'number') u.cached = Math.max(u.cached ?? 0, part);
       const outputs = Array.isArray(at['output']) ? at['output'] : [];
       const candidates = Array.isArray(at['candidates']) ? at['candidates'] : [];
       const queries = candidates.flatMap((c) => {
@@ -115,6 +123,21 @@ export function usageOf(text: string): Usage | null {
     }
   }
   return found && u.input > 0 ? u : null;
+}
+
+async function readAll(
+  response: Response,
+  since: () => number,
+): Promise<{ text: string; firstMs: number | null }> {
+  const decoder = new TextDecoder();
+  let text = '';
+  let firstMs: number | null = null;
+  if (response.body !== null)
+    for await (const piece of response.body as unknown as AsyncIterable<Uint8Array>) {
+      firstMs ??= since();
+      text += decoder.decode(piece, { stream: true });
+    }
+  return { text: text + decoder.decode(), firstMs };
 }
 
 export function metered(send: typeof fetch, options: MeterOptions): typeof fetch {
@@ -136,6 +159,8 @@ export function metered(send: typeof fetch, options: MeterOptions): typeof fetch
     const most = mostUsd(url, body, model);
     const id = ledger.hold(run, model, most);
     // A rejected promise leaves the whole amount held: it may have been billed.
+    const started = performance.now();
+    const since = (): number => Math.round(performance.now() - started);
     const response = await send(input, init);
     if (!response.ok) {
       // Turned away: not billed as far as providers say, counted for what was sent.
@@ -147,13 +172,12 @@ export function metered(send: typeof fetch, options: MeterOptions): typeof fetch
         input: input_tokens,
         output: 0,
         note: `HTTP ${String(response.status)}`,
+        ms: since(),
       });
       return response;
     }
-    void response
-      .clone()
-      .text()
-      .then((text) => {
+    void readAll(response.clone(), since)
+      .then(({ text, firstMs }) => {
         const used = usageOf(text);
         const price = AI_PRICE_TABLE[model];
         if (used === null || price === undefined) return;
@@ -161,6 +185,9 @@ export function metered(send: typeof fetch, options: MeterOptions): typeof fetch
           usd: costUsd(price, used.input, used.output) + used.searches * SEARCH_USD,
           input: used.input,
           output: used.output,
+          cached: used.cached,
+          ms: since(),
+          firstMs,
           note: used.searches > 0 ? `${String(used.searches)} 次搜尋` : null,
         });
       })

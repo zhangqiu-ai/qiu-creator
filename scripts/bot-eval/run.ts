@@ -6,6 +6,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import { brain, type BrainName } from './brains.js';
 import { MustStop, needsModel, planRun, refusal, SAMPLE } from './budget.js';
+import { isThinking } from '../ai-budget/thinking.js';
+import { sheet } from './by-hand.js';
+import { timingLine } from './timing.js';
 import { DEFAULT_LEDGER, openLedger, type Ledger } from '../ai-budget/ledger.mjs';
 import { QUESTIONS } from './cases/index.js';
 import { priority, representatives } from './choose.js';
@@ -32,6 +35,7 @@ const { values } = parseArgs({
     round: { type: 'string', default: 'first' },
     'max-usd': { type: 'string' },
     ledger: { type: 'string', default: DEFAULT_LEDGER },
+    thinking: { type: 'string', default: 'default' },
     rehearse: { type: 'boolean', default: false },
   },
 });
@@ -54,6 +58,13 @@ if (!['right', 'wrong', 'steps'].includes(values.brain)) stop('--brain 是 right
 const provider = values.provider;
 if (provider !== 'openai' && provider !== 'anthropic' && provider !== 'gemini')
   throw new Error('--provider 是 openai、anthropic 或 gemini');
+
+const level = values.thinking;
+if (level !== 'default' && !isThinking(level))
+  throw new Error('--thinking 是 default、low、medium 或 high');
+if (level !== 'default' && values.real && provider === 'anthropic')
+  stop('anthropic 還不能指定思考程度');
+const thinking = level === 'default' ? {} : { thinking: level };
 
 // A rehearsal goes through everything a real run does, with the fake model
 // and a ledger of its own.
@@ -90,7 +101,7 @@ if (values.real || rehearse) {
   console.log(
     [
       rehearse ? '演練（假模型，不花錢）：' : '真實模型（內容會送到第三方，會產生費用）：',
-      `  模型        ${rehearse ? 'openai' : provider} / ${model}`,
+      `  模型        ${rehearse ? 'openai' : provider} / ${model}，思考程度 ${level === 'default' ? '預設' : level}`,
       `  題數與輪數  ${String(plan.questions)} 題、${String(plan.turns)} 輪，最多 ${String(plan.maxCalls)} 次呼叫`,
       `  預估費用    US$${plan.usd.toFixed(4)}（${plan.basis === 'measured' ? '依實測，加三成' : '還沒有實測，到這個數就停'}；最壞 US$${plan.worstUsd.toFixed(2)}）`,
       `  帳上        已用 US$${ledger.spentUsd().toFixed(4)}，${round === 'first' ? '第一輪' : '連同重跑'}還可用 US$${leftUsd.toFixed(4)}`,
@@ -155,8 +166,8 @@ async function one(question: Question, fake: FakeModel): Promise<Outcome> {
   const meter = paid === null ? null : { ledger: paid.ledger.file, run: paid.run };
   const choice: ModelChoice =
     paid !== null && values.real
-      ? { provider: provider as ModelChoice['provider'], model, fakeUrl: null, meter }
-      : { provider: 'openai', model: 'gpt-5-mini', fakeUrl: fake.url, meter };
+      ? { provider: provider as ModelChoice['provider'], model, fakeUrl: null, meter, ...thinking }
+      : { provider: 'openai', model: 'gpt-5-mini', fakeUrl: fake.url, meter, ...thinking };
   const session = await openSession(seeded, choice);
   try {
     const turns = await ask(question, session, seeded, {
@@ -165,6 +176,7 @@ async function one(question: Question, fake: FakeModel): Promise<Outcome> {
       ...(paid === null
         ? {}
         : {
+            calls: () => paid.ledger.calls(paid.run),
             spentUsd: async () => {
               await settled(paid);
               return paid.ledger.spentUsd(paid.run);
@@ -240,7 +252,7 @@ try {
     turns: outcomes
       .filter((o) => needsModel(o.question))
       .reduce((sum, o) => sum + o.turns.length, 0),
-    note: ended.early,
+    note: [`思考 ${level}`, ended.early].filter((x) => x !== null).join('；'),
   });
   seeded.remove();
 }
@@ -250,7 +262,7 @@ outcomes.sort((a, b) => (order.get(a.question.id) ?? 0) - (order.get(b.question.
 const title =
   !values.real || money === null
     ? `假模型（${values.brain}）：只證明執行器與判分可用，不代表 Bot 的能力`
-    : `真實模型 ${provider} / ${values.model}，實際費用 US$${money.ledger.spentUsd(money.run).toFixed(4)}`;
+    : `真實模型 ${provider} / ${values.model}，思考程度 ${level === 'default' ? '預設' : level}，實際費用 US$${money.ledger.spentUsd(money.run).toFixed(4)}`;
 console.table(
   scores(outcomes).map((s) => ({
     類別: s.category,
@@ -262,6 +274,7 @@ console.table(
   })),
 );
 console.log(askedLine(outcomes));
+console.log(timingLine(outcomes));
 if (ended.early !== null) console.log(`提早停止：${ended.early}`);
 if (money !== null)
   console.log(
@@ -273,6 +286,7 @@ if (values.out !== undefined) {
     path.join(values.out, 'report.md'),
     markdown(outcomes, { title, stopped: ended.early, asked: chosen.length }),
   );
+  fs.writeFileSync(path.join(values.out, '人工檢查表.md'), sheet(outcomes, title));
   const rows = outcomes.map((o) => ({
     id: o.question.id,
     ...o.grade,

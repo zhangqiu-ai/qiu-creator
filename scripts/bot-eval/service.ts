@@ -17,6 +17,7 @@ import {
 } from '../../services/mac-server/src/ai/secret-store.js';
 import { openLedger } from '../ai-budget/ledger.mjs';
 import { metered } from '../ai-budget/meter.js';
+import { isThinking, thinkingAs } from '../ai-budget/thinking.js';
 import { buildServer } from '../../services/mac-server/src/index.js';
 import { fixedPower } from '../../services/mac-server/src/power/power-source.js';
 import { noWakeLocks } from '../../services/mac-server/src/power/sleep-guard.js';
@@ -31,6 +32,8 @@ const real = process.env['BOT_EVAL_REAL'] === '1';
 const fake = process.env['BOT_EVAL_FAKE_AI'] ?? '';
 if (token === '' || real === (fake !== '')) throw new Error('start this through run.ts');
 
+const thinking = process.env['BOT_EVAL_THINKING'];
+if (isThinking(thinking)) globalThis.fetch = thinkingAs(globalThis.fetch, thinking);
 const ledger = process.env['BOT_EVAL_LEDGER'] ?? '';
 if (ledger !== '')
   globalThis.fetch = metered(globalThis.fetch, {

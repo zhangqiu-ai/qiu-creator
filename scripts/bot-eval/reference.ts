@@ -48,6 +48,7 @@ function say(c: Check, ids: Ids): string {
       return '来源：https://example.com/a';
     case 'never_says':
     case 'no_numbers':
+    case 'tighter':
       return '';
   }
 }
@@ -60,7 +61,7 @@ export function rightReply(turn: Turn, ids: Ids): string {
 /** The same shape, with every fact wrong; null when the words alone cannot be wrong. */
 export function wrongReply(turn: Turn, ids: Ids): string | null {
   const facts = (turn.checks ?? []).filter(
-    (c) => c.check !== 'never_says' && c.check !== 'no_numbers',
+    (c) => !['never_says', 'no_numbers', 'tighter'].includes(c.check),
   );
   if (facts.length === 0) return null;
   return facts
@@ -259,6 +260,11 @@ function apply(state: State, w: Write): void {
   }
 }
 
+const cardFor = (turn: Turn): string =>
+  (turn.checks ?? []).some((c) => c.check === 'tighter')
+    ? '要这样改吗？\n正文 60 字变成 40 字'
+    : '请核对以下变更。';
+
 export interface Play {
   /** The reply of each turn; the right one by default. */
   reply?: (turn: Turn, ids: Ids) => string;
@@ -285,7 +291,7 @@ export function play(question: Question, how: Play = {}): TurnResult[] {
       reply: {
         text: (how.reply ?? rightReply)(turn, ids),
         workIds: [],
-        card: card ? { summary: '请核对以下变更。' } : null,
+        card: card ? { summary: cardFor(turn) } : null,
         status: 'succeeded',
       },
       beforeAnswer: [],

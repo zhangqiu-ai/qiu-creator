@@ -8,6 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createClient, type CreatorHubClient } from '../../packages/api-client/src/index.js';
 import type { BotTask } from '../../packages/contracts/src/index.js';
+import type { Call } from '../ai-budget/ledger.mjs';
+import type { Thinking } from '../ai-budget/thinking.js';
 import { MustStop } from './budget.js';
 import type { Ids, Reply, TurnResult } from './grade.js';
 import { NOW, AUTHOR_ZONE, WORKS } from './library.js';
@@ -116,6 +118,8 @@ export interface ModelChoice {
   fakeUrl: string | null;
   /** The shared record every provider request goes on; a must for real calls. */
   meter: { ledger: string; run: string } | null;
+  /** How hard the model thinks; left as the service asks when absent. */
+  thinking?: Thinking;
 }
 
 export interface Session {
@@ -168,6 +172,7 @@ export async function openSession(
           BOT_EVAL_RUN: choice.meter.run,
           BOT_EVAL_MODEL: choice.model,
         }),
+    ...(choice.thinking === undefined ? {} : { BOT_EVAL_THINKING: choice.thinking }),
   });
   const log = read(child);
   const ended = new Promise<void>((done) =>
@@ -217,6 +222,8 @@ export interface TurnRecord extends TurnResult {
   doneMs: number;
   tools: number;
   costUsd: number;
+  /** One entry for each request to the provider; empty when they were not metered. */
+  calls: Call[];
 }
 
 /**
@@ -241,6 +248,14 @@ export function observe(task: BotTask, works: ReadonlySet<string>): Reply {
     text: [task.reply, ...settledCards(task)].join('\n'),
     workIds: ids,
     card: asks === undefined ? null : { summary: asks.summary },
+    next: task.next ?? [],
+    offered: (task.cards ?? []).flatMap((c) =>
+      c.kind === 'choices'
+        ? c.items.map((w) => w.title)
+        : c.kind === 'confirmation'
+          ? [c.confirm_label]
+          : [],
+    ),
     status: task.status,
   };
 }
@@ -286,6 +301,8 @@ export interface AskOptions {
   timeoutMs: number;
   /** Dollars spent so far; by default what the service reports. */
   spentUsd?: () => Promise<number>;
+  /** Requests to the provider so far (the ledger's); what a turn adds is its own. */
+  calls?: () => Call[];
   /** After every turn; throwing ends the question (the money limit). */
   afterTurn?: () => Promise<void>;
   onTurn?: (turn: Turn, index: number) => void;
@@ -310,6 +327,7 @@ export async function ask(
     const before = state;
     const total = options.spentUsd ?? (() => spent(client));
     const cost = await total();
+    const earlier = options.calls?.().length ?? 0;
     const started = performance.now();
     const sent = await client.bot.send({
       text: turn.say,
@@ -379,6 +397,7 @@ export async function ask(
       doneMs,
       tools: task.details?.tools.length ?? 0,
       costUsd: (await total()) - cost,
+      calls: (options.calls?.() ?? []).slice(earlier),
     });
   }
   return records;

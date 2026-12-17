@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -12,6 +13,7 @@ import {
   type Ledger,
 } from '../../../scripts/ai-budget/ledger.mjs';
 import { metered, mostUsd, SEARCH_USD, usageOf } from '../../../scripts/ai-budget/meter.js';
+import { thinkingAs, withThinking } from '../../../scripts/ai-budget/thinking.js';
 import type { AIProvider } from '../src/ai/provider.js';
 import { AnthropicProvider } from '../src/ai/providers/anthropic.js';
 import { GeminiProvider } from '../src/ai/providers/gemini.js';
@@ -213,6 +215,64 @@ describe('the meter, through the real provider adapters', () => {
     expect(ledger.refused('r')).not.toBeNull();
   });
 
+  it("sends the chosen level of thinking in the provider's words, and times the call", async () => {
+    const { ledger, fake, provider } = await setUp('openai');
+    globalThis.fetch = thinkingAs(globalThis.fetch, 'low');
+    await provider.generateText(request('gpt-5-mini'), 'fake-key');
+    await settled(ledger);
+    expect(fake.seen[0]?.body).toMatchObject({ reasoning: { effort: 'low' } });
+    const [call] = ledger.calls('r');
+    expect(call).toMatchObject({ state: 'paid', input: 1200, output: 300, cached: null });
+    expect(call?.ms).toBeGreaterThanOrEqual(call?.firstMs ?? Infinity);
+
+    const url = new URL(
+      'https://generativelanguage.googleapis.com/v1beta/models/m:generateContent',
+    );
+    const sent = withThinking(
+      url,
+      JSON.stringify({
+        generationConfig: {
+          maxOutputTokens: 9,
+          thinkingConfig: { thinkingBudget: 5, includeThoughts: false },
+        },
+      }),
+      'medium',
+    );
+    expect(JSON.parse(sent ?? '')).toEqual({
+      generationConfig: {
+        maxOutputTokens: 9,
+        thinkingConfig: { includeThoughts: false, thinkingLevel: 'MEDIUM' },
+      },
+    });
+    expect(withThinking(new URL('https://api.anthropic.com/v1/messages'), '{}', 'low')).toBeNull();
+  });
+
+  it('keeps a ledger from before calls were timed', () => {
+    const { file, ledger } = fresh();
+    start(ledger, 'r');
+    ledger.settle(ledger.hold('r', 'gpt-5-mini', 0.1), { usd: 0.05 });
+    const old = new DatabaseSync(file);
+    for (const c of ['ms', 'first_ms', 'cached_tokens'])
+      old.exec(`ALTER TABLE calls DROP COLUMN ${c}`);
+    old.close();
+    const again = openLedger(file);
+    undo.push(() => {
+      again.close();
+    });
+    expect(again.spentUsd()).toBe(0.05);
+    expect(again.calls('r')).toEqual([
+      {
+        state: 'paid',
+        usd: 0.05,
+        input: null,
+        output: null,
+        cached: null,
+        ms: null,
+        firstMs: null,
+      },
+    ]);
+  });
+
   it('lets no other model, endpoint or unbounded request through', () => {
     const url = (p: string) => new URL(`https://api.openai.com/v1/${p}`);
     const body = (b: object) =>
@@ -240,15 +300,20 @@ describe('the meter, through the real provider adapters', () => {
           usage: { input_tokens: 5, output_tokens: 6 },
         }),
       ),
-    ).toEqual({ input: 5, output: 6, searches: 2 });
+    ).toEqual({ input: 5, output: 6, searches: 2, cached: null });
     expect(
       usageOf(
         JSON.stringify({
           candidates: [{ groundingMetadata: { webSearchQueries: ['小红书 标题'] } }],
-          usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 6, thoughtsTokenCount: 1 },
+          usageMetadata: {
+            promptTokenCount: 5,
+            candidatesTokenCount: 6,
+            thoughtsTokenCount: 1,
+            cachedContentTokenCount: 4,
+          },
         }),
       ),
-    ).toEqual({ input: 5, output: 7, searches: 1 });
+    ).toEqual({ input: 5, output: 7, searches: 1, cached: 4 });
     expect(usageOf('<html>')).toBeNull();
   });
 });

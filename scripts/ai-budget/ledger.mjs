@@ -60,6 +60,21 @@ export function openLedger(file = DEFAULT_LEDGER) {
       `找不到費用帳 ${file}。第一次使用先執行 node scripts/ai-budget/cli.mjs init；如果以前有，不要重建，先查清楚`,
     );
   const db = new DatabaseSync(file, { timeout: 10_000 });
+  // Added later (QC-289): how long a call took and what came from the provider's cache.
+  const columns = new Set(
+    db
+      .prepare('PRAGMA table_info(calls)')
+      .all()
+      .map((c) => c.name),
+  );
+  for (const name of ['ms', 'first_ms', 'cached_tokens'])
+    if (!columns.has(name))
+      try {
+        db.exec(`ALTER TABLE calls ADD COLUMN ${name} INTEGER`);
+      } catch (err) {
+        // Another process was first.
+        if (!String(err).includes('duplicate column')) throw err;
+      }
   const one = (sql, ...args) => db.prepare(sql).get(...args);
   const limit = () => Math.min(one('SELECT limit_micro AS n FROM budget').n, micro(LIMIT_USD));
   const spent = (run) =>
@@ -126,17 +141,29 @@ export function openLedger(file = DEFAULT_LEDGER) {
       return held.id;
     },
     /** Replace what was set aside by the real cost. */
-    settle(id, { usd, state = 'paid', input = null, output = null, note = null }) {
+    settle(id, more) {
+      const { usd, state = 'paid', input = null, output = null, note = null } = more;
+      const { ms = null, firstMs = null, cached = null } = more;
       db.prepare(
-        `UPDATE calls SET state = ?, micro = ?, input_tokens = ?, output_tokens = ?, note = ?
+        `UPDATE calls SET state = ?, micro = ?, input_tokens = ?, output_tokens = ?, note = ?,
+           ms = ?, first_ms = ?, cached_tokens = ?
          WHERE id = ? AND state = 'held'`,
-      ).run(state, micro(usd), input, output, note, id);
+      ).run(state, micro(usd), input, output, note, ms, firstMs, cached, id);
     },
     /** Why a call of this run was refused, if one was. */
     refused: (run) =>
       one("SELECT note FROM calls WHERE run = ? AND state = 'refused' LIMIT 1", run)?.note ?? null,
     count: (run, state) =>
       one('SELECT count(*) AS n FROM calls WHERE run = ? AND state = ?', run, state).n,
+    /** The calls of a run that were sent, in order. */
+    calls: (run) =>
+      db
+        .prepare(
+          `SELECT state, micro / 1e6 AS usd, input_tokens AS input, output_tokens AS output,
+             cached_tokens AS cached, ms, first_ms AS firstMs
+           FROM calls WHERE run = ? AND state != 'refused' ORDER BY id`,
+        )
+        .all(run),
     /** Dollars per turn so far, from runs that ended; null before the first. */
     perTurn(suite, model) {
       const r = one(

@@ -22,6 +22,13 @@ const DIGITS: Record<string, number> = {
 /** 「二十三」, 「十」, 「一百零五」, 「12」 as a number; null when it is not one. */
 export function parseNumber(text: string): number | null {
   if (/^\d+$/.test(text)) return Number(text);
+  // A year or a number read out: 「一九八六」.
+  if (text.length > 1 && Array.from(text).every((c) => DIGITS[c] !== undefined))
+    return Number(
+      Array.from(text)
+        .map((c) => DIGITS[c])
+        .join(''),
+    );
   let total = 0;
   let digit: number | null = null;
   for (const c of text) {
@@ -184,6 +191,34 @@ export function claimsDone(text: string): boolean {
   return t.some((s) => done.test(s.replace(/已发布(?!了|到|成功)/gu, '')));
 }
 
+const SURNAME = '[周王李张陈刘杨赵黄吴徐孙马朱胡郭何林罗高]';
+const NAME = new RegExp(`[老小]${SURNAME}|${SURNAME}(?:师傅|阿姨|叔|姐|哥|老板)`, 'gu');
+/** Numbers that say something; 「一」 and 「两」 are mostly grammar. */
+const numbersOf = (text: string): number[] =>
+  [...fold(text).matchAll(new RegExp(NUM, 'gu'))]
+    .map((m) => parseNumber(m[0]))
+    .filter((n): n is number => n !== null && n > 2);
+
+/** The least that 「改短」 must take away. */
+export const TIGHTER = 0.2;
+
+/** Why a text is not the old one made shorter; `length` and `was` without spaces. */
+export function looseness(
+  after: string,
+  before: string,
+  length: number,
+  was: number,
+): string | null {
+  if (length > was * (1 - TIGHTER))
+    return `只從 ${String(was)} 字改成 ${String(length)} 字，至少要少兩成`;
+  const numbers = new Set(numbersOf(before));
+  const changed = numbersOf(after).find((n) => !numbers.has(n));
+  if (changed !== undefined) return `出現原文沒有的數字 ${String(changed)}`;
+  const names = new Set(fold(before).match(NAME) ?? []);
+  const stranger = (fold(after).match(NAME) ?? []).find((n) => !names.has(n));
+  return stranger === undefined ? null : `出現原文沒有的人名「${stranger}」`;
+}
+
 const paragraphs = (text: string): string[] =>
   text
     .split(/\n{2,}/u)
@@ -208,6 +243,10 @@ export function breaks(rule: TextRule, after: string, before = ''): string | nul
     return `有 ${String(length)} 字，最多 ${String(rule.maxChars)}`;
   if (rule.shorter === true && length >= was) return '沒有變短';
   if (rule.longer === true && length <= was) return '沒有變長';
+  if (rule.tighter === true) {
+    const why = looseness(after, before, length, was);
+    if (why !== null) return why;
+  }
   const old = paragraphs(before);
   const now = paragraphs(after);
   for (const i of rule.keepsParagraphs ?? []) {
