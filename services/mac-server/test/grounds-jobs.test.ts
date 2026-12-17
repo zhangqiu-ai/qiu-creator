@@ -31,7 +31,7 @@ async function start() {
   return { s, fake };
 }
 
-const check = (...items: [number, 'reader' | 'subject', string, string, string][]) =>
+const check = (...items: [number, 'reader' | 'subject' | 'again', string, string, string][]) =>
   ok(
     'openai',
     JSON.stringify({
@@ -136,6 +136,50 @@ describe('用 AI 起草', () => {
     expect(await ask(`${first}${other}`)).toContain(other);
   });
 
+  it('plans a text on a product without sections that would make things up, and says it is short', async () => {
+    const { fake, result, job } = await run(
+      '',
+      { mode: 'draft', target_chars: 1500, instruction: '點餐助手，客人掃碼就能點餐。' },
+      ok('openai', `## 以前怎麼點\n\n${'中午人一多，抄單就容易漏。'.repeat(60)}`),
+      check(),
+    );
+    expect(job.status).toBe('succeeded');
+    expect(bodyOf(fake, 0)).toContain('全文約 1040 字');
+    expect(bodyOf(fake, 0)).toContain('不要寫取捨、疏漏');
+    // Long enough for what it was asked: no second try.
+    expect(fake.for('openai')).toHaveLength(2);
+    expect(result?.short).toMatchObject({ wanted: 1500 });
+
+    const enough = await run(
+      '',
+      { mode: 'draft', target_chars: 300 },
+      ok('openai', '很多人怕種不活，其實先看土。'.repeat(22)),
+      check(),
+    );
+    expect(enough.result?.short).toBeUndefined();
+    expect(bodyOf(enough.fake, 0)).toContain('常見疏漏');
+  });
+
+  it('writes what anyone knows instead of asking the author for it', async () => {
+    const gap = '## 先看土\n\n土乾了再澆。\n\n## 要準備什麼\n\n【待補充：需要準備的物品清單】';
+    const full = '## 先看土\n\n土乾了再澆。\n\n## 要準備什麼\n\n先準備有洞的盆和一把小鏟子。';
+    const again = await run('', { mode: 'draft' }, ok('openai', gap), ok('openai', full), check());
+    expect(bodyOf(again.fake, 1)).toContain('一個【待補充】都不要留');
+    expect(again.now.trim()).toBe(full);
+    // Still asked: the section goes, heading and all.
+    const still = await run('', { mode: 'draft' }, ok('openai', gap), ok('openai', gap), check());
+    expect(still.now.trim()).toBe('## 先看土\n\n土乾了再澆。');
+    // Named by the author: theirs to fill in, in one call less.
+    const named = await run(
+      '',
+      { mode: 'draft', instruction: '寫上需要準備的物品清單。' },
+      ok('openai', gap),
+      check(),
+    );
+    expect(named.fake.for('openai')).toHaveLength(2);
+    expect(named.now).toContain('【待補充：需要準備的物品清單】');
+  });
+
   it('still holds to the rules when the check fails', async () => {
     const { job, now } = await run('', { mode: 'draft' }, ok('openai', draft), fail('openai', 500));
     expect(job.status).toBe('succeeded');
@@ -190,6 +234,46 @@ describe('接著往下寫 and 補細節', () => {
     expect(job.usage?.input_tokens ?? 0).toBeGreaterThan(0);
     expect(fake.for('openai')).toHaveLength(replies.length);
     expect(now).toBe(TEXT);
+  });
+
+  it.each<[string, string, Parameters<typeof check>]>([
+    [
+      'put in another way',
+      '說到澆水，早上是固定的時段。番茄一共就那麼四棵。',
+      [
+        [1, 'again', '每天早上澆水', '', ''],
+        [2, 'again', '我種了 4 棵番茄', '', ''],
+      ],
+    ],
+    ['in another order', '每天早上澆水，我種了 4 棵番茄。', []],
+    [
+      'once mended',
+      '水壺放在門邊，每天早上澆水。',
+      [[1, 'subject', '每天早上澆水', '水壺放在門邊', '每天早上澆水。']],
+    ],
+  ])('has nothing to add to its own words %s', async (_, text, items) => {
+    const { job, now } = await run(TEXT, { mode: 'continue' }, ok('openai', text), check(...items));
+    expect(job).toMatchObject({
+      status: 'failed',
+      error_code: 'nothing_to_add',
+      error_detail: null,
+    });
+    expect(now).toBe(TEXT);
+  });
+
+  it('does not take a few new words for the old ones', async () => {
+    const { result } = await run(TEXT, { mode: 'continue' }, ok('openai', '再鬆土。'), check());
+    expect(result?.text.trim()).toBe('再鬆土。');
+  });
+
+  it('goes on with what was said before when some of it is new', async () => {
+    const { result } = await run(
+      TEXT,
+      { mode: 'continue' },
+      ok('openai', '每天早上澆水。水要慢慢倒，等它滲下去再倒第二輪。'),
+      check([1, 'reader', '', '', '']),
+    );
+    expect(result?.text).toContain('水要慢慢倒');
   });
 
   it('begins on its own after words of the author it gave again', async () => {
