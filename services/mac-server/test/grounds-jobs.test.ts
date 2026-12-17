@@ -118,6 +118,24 @@ describe('用 AI 起草', () => {
     expect(now).toBe(`${first}\n`);
   });
 
+  it('keeps the first draft when a longer one lost what the author told', async () => {
+    const instruction = '我家的番茄種在朝南的陽台，盆底鑽了六個洞。';
+    const first = '陽台種番茄不難。我家的番茄種在朝南的陽台，盆底鑽了六個洞。';
+    const other = '陽台種番茄，先看土再澆水，葉子垂了就是缺水。'.repeat(8);
+    const ask = async (second: string) =>
+      (
+        await run(
+          '',
+          { mode: 'draft', target_chars: 300, instruction },
+          ok('openai', first),
+          ok('openai', second),
+          check(),
+        )
+      ).now;
+    expect(await ask(other)).toBe(`${first}\n`);
+    expect(await ask(`${first}${other}`)).toContain(other);
+  });
+
   it('still holds to the rules when the check fails', async () => {
     const { job, now } = await run('', { mode: 'draft' }, ok('openai', draft), fail('openai', 500));
     expect(job.status).toBe('succeeded');

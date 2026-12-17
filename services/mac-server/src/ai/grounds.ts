@@ -904,6 +904,19 @@ const apart = (text: string): string =>
 const DIRECTS =
   /^(?:请|帮|参考|按|照|模仿|学|突出|强调|重点|围绕|用|以|从|多|少|不|别|想|希望|目的|主题|内容|大纲|结构|开头|结尾)/u;
 
+/** Whether `second` leaves out something the author told that `first` had. */
+export const losesFacts = (first: string, second: string, instruction: string): boolean =>
+  factsIn(instruction)
+    .split(/[。！？!?；;，,\n]+/u)
+    .some(
+      (c) =>
+        bare(c).length >= 6 &&
+        !MANNER.test(plain(c)) &&
+        !DIRECTS.test(plain(c)) &&
+        overlap(c, first) >= 0.6 &&
+        overlap(c, second) < 0.4,
+    );
+
 /** With the author's facts the text leaves out, in their own words, where they belong. */
 function withFacts(text: string, instruction: string): string {
   let out = text;

@@ -50,7 +50,15 @@ import { builtinRewriteMode, expandPrompt, type PromptService } from './prompt-s
 import { nothingSupported, providerError } from './provider.js';
 import { isTypedWork } from '../works/typed-media.js';
 import { droppedParts, droppedSections, partsLine } from './content.js';
-import { grounded, onlyGaps, onlyRepeats, overlap, proseLength, withAsked } from './grounds.js';
+import {
+  grounded,
+  losesFacts,
+  onlyGaps,
+  onlyRepeats,
+  overlap,
+  proseLength,
+  withAsked,
+} from './grounds.js';
 import { asksToDelete, asksToShorten, keepLine, redoLine, referenceChanges } from './references.js';
 
 const MATERIAL_RULE =
@@ -344,7 +352,7 @@ export class TextAiService {
       const written = proseLength(made.text);
       const wanted = task.mode === 'draft' ? (task.target_chars ?? 0) : 0;
       const short = written < wanted * SHORT_OF;
-      // Longer is only better when it is still about what was asked for.
+      // Another draft is only better when it is still about what was asked for.
       const about = `${this.works.get(job.work_id).title}\n${task.instruction ?? ''}`;
       const related = (text: string): boolean => {
         const said = overlap(about, text);
@@ -366,13 +374,19 @@ export class TextAiService {
         better: (second) => {
           const next = this.composed(second, task, source);
           if (next === null) return false;
+          if (
+            task.mode === 'draft' &&
+            (!related(next.text) || losesFacts(made.text, next.text, task.instruction ?? ''))
+          ) {
+            return false;
+          }
           const lost = this.changes(task, source, next.full);
           if (changes !== null) return lost === null;
           if (lost !== null) return false;
           if (this.leftOut(task, job.work_id ?? '', source, next.text).length > parts.length) {
             return false;
           }
-          return !short || (proseLength(next.text) > written && related(next.text));
+          return !short || proseLength(next.text) > written;
         },
       };
     });
