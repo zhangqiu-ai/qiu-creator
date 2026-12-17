@@ -1,6 +1,8 @@
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/theme';
+import { af } from '../i18n/aiFill';
+import { CopyButton } from './CopyButton';
 import { PlatformMark } from './PlatformMark';
 import { SymbolIcon } from './SymbolIcon';
 
@@ -68,6 +70,8 @@ export function AdaptCard(props: {
   label: string;
   counter?: string | undefined;
   counterBad?: boolean | undefined;
+  /** 複製 on the card: what it puts on the clipboard and what VoiceOver calls it. */
+  copy?: { text: string; accessibilityLabel: string } | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
   const { theme } = useTheme();
@@ -90,6 +94,13 @@ export function AdaptCard(props: {
           >
             {props.counter}
           </Text>
+        )}
+        {props.copy !== undefined && (
+          <CopyButton
+            text={props.copy.text}
+            label={af('copyBtn')}
+            accessibilityLabel={props.copy.accessibilityLabel}
+          />
         )}
       </View>
       {props.children}

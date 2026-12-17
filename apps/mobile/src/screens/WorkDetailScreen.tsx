@@ -6,7 +6,7 @@ import type {
   VariantView,
   WorkDetail,
 } from '@qiu-creator/contracts';
-import { imagesLimit, isUntitled, PLATFORM_LIMITS } from '@qiu-creator/contracts';
+import { imagesLimit, isUntitled, PLATFORM_LIMITS, publishCopy } from '@qiu-creator/contracts';
 import { buildPreviewModel, deriveWorkVariantBody } from '@qiu-creator/platform-preview';
 import type { WechatThemeId } from '@qiu-creator/platform-preview/wechat';
 import { Image } from 'expo-image';
@@ -35,6 +35,7 @@ import { InsertAssetModal } from '../components/InsertAssetModal';
 import { MarkdownToolbar } from '../components/MarkdownToolbar';
 import { PublishChecklistCard, type ChecklistJumpField } from '../components/PublishChecklistCard';
 import { RevisionHistorySheet } from '../components/RevisionHistorySheet';
+import { CopyButton, PublishCopyCard } from '../components/CopyButton';
 import { AdaptBottomBar, AdaptCard, AdaptPlatformRow, TagPills } from '../components/AdaptParts';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusBadge, WorkTypeBadge } from '../components/StatusBadge';
@@ -107,6 +108,7 @@ import {
   adoptFailure,
   type DocLength,
 } from '../lib/aiFill';
+import { copyTexts } from '../lib/copyField';
 import { useAdaptAi } from '../lib/useAdaptAi';
 import {
   applyPlan,
@@ -1468,6 +1470,26 @@ export function WorkDetailScreen({
   }
 
   const limits = PLATFORM_LIMITS[platform];
+  // What 複製 puts on the clipboard: the values on screen now (typed, saved or following the
+  // work), for this platform. An image post's 小紅書 text is the work's own description.
+  const hasSummary =
+    (work.type === 'image' && platform === 'xiaohongshu') || limits.summaryMaxChars !== null;
+  const copies = copyTexts(
+    {
+      title: variantTitle,
+      summary: !hasSummary
+        ? null
+        : work.type === 'image' && platform === 'xiaohongshu'
+          ? bodyDraft
+          : variantSummary,
+      tags: parseTags(variantTagsText),
+    },
+    publishCopy,
+  );
+  const copyOf = (text: string, field: string): { text: string; accessibilityLabel: string } => ({
+    text,
+    accessibilityLabel: af('copyFieldLabel', { field }),
+  });
   const latestPub = publications[0] ?? null;
   const checklistRefreshKey = `${work.current_revision_id}:${String(activeVariant?.revision ?? 0)}:${platform}:${String(publishAccounts.length)}`;
   const activeUploadTaskId = activeTaskId ?? latestPub?.id ?? null;
@@ -2146,10 +2168,18 @@ export function WorkDetailScreen({
                   }}
                 />
 
+                <CopyButton
+                  text={copies.all}
+                  label={af('copyAll')}
+                  accessibilityLabel={af('copyAllLabel')}
+                  wide
+                />
+
                 {renderAiNotices()}
 
                 {/* Title */}
                 <AdaptCard
+                  copy={copyOf(copies.title, t('mobile.adaptTitleLabel'))}
                   label={t('mobile.adaptTitleLabel')}
                   counter={
                     limits.titleMaxChars !== null
@@ -2177,6 +2207,7 @@ export function WorkDetailScreen({
                 {/* An image post's text on 小紅書 is the work's own description */}
                 {work.type === 'image' && platform === 'xiaohongshu' && (
                   <AdaptCard
+                    copy={copyOf(copies.summary, af('descLabel'))}
                     label={af('descLabel')}
                     counter={`${String(Array.from(bodyDraft).length)} / 1000`}
                     counterBad={Array.from(bodyDraft).length > 1000}
@@ -2200,6 +2231,12 @@ export function WorkDetailScreen({
 
                 {limits.summaryMaxChars !== null && (
                   <AdaptCard
+                    copy={copyOf(
+                      copies.summary,
+                      platform === 'wechat_mp'
+                        ? t('mobile.adaptWechatSummaryLabel')
+                        : t('mobile.adaptSummaryLabel'),
+                    )}
                     label={
                       platform === 'wechat_mp'
                         ? t('mobile.adaptWechatSummaryLabel')
@@ -2223,6 +2260,7 @@ export function WorkDetailScreen({
 
                 {/* Tags */}
                 <AdaptCard
+                  copy={copyOf(copies.tags, t('mobile.adaptTagsLabel'))}
                   label={t('mobile.adaptTagsLabel')}
                   counter={
                     limits.tagsMax !== null
@@ -2442,6 +2480,26 @@ export function WorkDetailScreen({
                 />
 
                 {renderAiNotices()}
+
+                <PublishCopyCard
+                  rows={[
+                    { key: 'title', label: t('mobile.adaptTitleLabel'), text: copies.title },
+                    ...(hasSummary
+                      ? [
+                          {
+                            key: 'summary',
+                            label:
+                              platform === 'wechat_mp'
+                                ? t('mobile.adaptWechatSummaryLabel')
+                                : t('mobile.adaptSummaryLabel'),
+                            text: copies.summary,
+                          },
+                        ]
+                      : []),
+                    { key: 'tags', label: t('mobile.adaptTagsLabel'), text: copies.tags },
+                  ]}
+                  all={copies.all}
+                />
 
                 {/* Publish check: every row is fixed in place; 「去修正」 still goes to the field */}
                 <PublishChecklistCard
