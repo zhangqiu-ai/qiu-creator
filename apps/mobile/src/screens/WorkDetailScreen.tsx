@@ -385,8 +385,12 @@ export function WorkDetailScreen({
     variantSummary,
     setVariantSummary,
     variantTagsText,
-    setVariantTagsText,
     flushDrafts,
+    inputEpoch,
+    isFieldDirty,
+    typeVariantTitle,
+    typeVariantSummary,
+    typeVariantTagsText,
     hasUnsavedDrafts,
     unsavedPlatforms,
   } = useVariantDrafts({
@@ -475,6 +479,7 @@ export function WorkDetailScreen({
       if (!dirty) return work.current_revision_id;
       return saveWork();
     },
+    isFieldDirty,
     openHistory: () => {
       setHistoryOpen(true);
     },
@@ -2158,7 +2163,8 @@ export function WorkDetailScreen({
                 >
                   <TextInput
                     value={variantTitle}
-                    onChangeText={setVariantTitle}
+                    key={inputEpoch}
+                    onChangeText={typeVariantTitle}
                     placeholder={t('mobile.adaptTitlePlaceholder')}
                     placeholderTextColor={colors.ink3}
                     style={[styles.formInput, styles.formInputTitle, { color: colors.ink }]}
@@ -2176,8 +2182,10 @@ export function WorkDetailScreen({
                     counterBad={Array.from(bodyDraft).length > 1000}
                   >
                     <TextInput
+                      key={descEpoch}
                       value={bodyDraft}
                       onChangeText={(next) => {
+                        descTypedRef.current = next;
                         setBodyDraft(next);
                         setDirty(true);
                       }}
@@ -2202,7 +2210,8 @@ export function WorkDetailScreen({
                   >
                     <TextInput
                       value={variantSummary}
-                      onChangeText={setVariantSummary}
+                      key={inputEpoch}
+                      onChangeText={typeVariantSummary}
                       placeholder={t('mobile.adaptSummaryPlaceholder')}
                       placeholderTextColor={colors.ink3}
                       style={[styles.formInputMultiline, { color: colors.ink }]}
@@ -2236,7 +2245,8 @@ export function WorkDetailScreen({
                   ) : (
                     <TextInput
                       value={variantTagsText}
-                      onChangeText={setVariantTagsText}
+                      key={inputEpoch}
+                      onChangeText={typeVariantTagsText}
                       onBlur={() => {
                         setTagsEditing(false);
                       }}

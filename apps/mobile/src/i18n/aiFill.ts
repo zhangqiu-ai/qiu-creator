@@ -173,6 +173,11 @@ const messages = {
   ],
   doneOne: ['已寫入{field}', '已写入{field}', 'Wrote the {field}'],
   doneMany: ['已寫入 {count} 項', '已写入 {count} 项', 'Wrote {count} fields'],
+  outMineKept: [
+    'AI 寫好了，但你剛改過這一欄，先保留你的字。AI 那版在歷史裡。',
+    'AI 写好了，但你刚改过这一栏，先保留你的字。AI 那版在历史里。',
+    'The AI wrote its version, but you edited this field meanwhile, so your text stays. The AI version is in the history.',
+  ],
   outWritten: ['已寫入', '已写入', 'Written'],
   outOverTarget: [
     '已寫入，比建議長度多 {over} 個',

@@ -39,6 +39,33 @@ export function useVariantDrafts(input: {
   const [title, setTitle] = useState('');
   const [summary, setSummary] = useState('');
   const [tags, setTags] = useState('');
+  // What the author typed last, per field: a text that differs from it came from outside (an AI
+  // write, a refresh, another platform), and the inputs are rebuilt so iOS re-measures them
+  // (a non-scrolling multiline input keeps its old height otherwise). Typing never rebuilds.
+  const typed = useRef<VariantText>({ title: '', summary: '', tags: '' });
+  const [inputEpoch, setInputEpoch] = useState(0);
+  useEffect(() => {
+    if (
+      typed.current.title !== title ||
+      typed.current.summary !== summary ||
+      typed.current.tags !== tags
+    ) {
+      typed.current = { title, summary, tags };
+      setInputEpoch((e) => e + 1);
+    }
+  }, [title, summary, tags]);
+  const typeTitle = useCallback((text: string) => {
+    typed.current = { ...typed.current, title: text };
+    setTitle(text);
+  }, []);
+  const typeSummary = useCallback((text: string) => {
+    typed.current = { ...typed.current, summary: text };
+    setSummary(text);
+  }, []);
+  const typeTags = useCallback((text: string) => {
+    typed.current = { ...typed.current, tags: text };
+    setTags(text);
+  }, []);
   const store = useRef<Partial<Record<Platform, DraftState>>>({});
   const loaded = useRef<Platform | null>(null);
   const live = useRef<VariantText>({ title, summary, tags });
@@ -133,7 +160,21 @@ export function useVariantDrafts(input: {
     );
   }, [hasUnsaved]);
 
+  /** Is this field showing text that is not what the service holds (typed, not saved)? */
+  const isFieldDirty = useCallback((p: Platform, field: keyof VariantText): boolean => {
+    if (loaded.current === p) {
+      const typedNow = withLive(store.current[p], live.current);
+      if (typedNow !== undefined) store.current[p] = typedNow;
+    }
+    return dirtyFieldsOf(store.current[p]).includes(field);
+  }, []);
+
   return {
+    isFieldDirty,
+    inputEpoch,
+    typeVariantTitle: typeTitle,
+    typeVariantSummary: typeSummary,
+    typeVariantTagsText: typeTags,
     hasUnsavedDrafts: hasUnsaved,
     unsavedPlatforms,
     variantTitle: title,

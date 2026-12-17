@@ -85,6 +85,8 @@ export interface AdaptAiInput {
   flushWork: () => Promise<string | null>;
   /** Open the version history (an undo that would also undo later edits goes there). */
   openHistory: () => void;
+  /** Is this platform field showing typed text that is not saved? */
+  isFieldDirty: (platform: CreatorPlatform, field: 'title' | 'summary' | 'tags') => boolean;
 }
 
 /**
@@ -123,6 +125,7 @@ export function useAdaptAi(input: AdaptAiInput) {
     description,
     workRevision,
     reloadWork,
+    isFieldDirty,
     flushDrafts,
     flushWork,
     openHistory,
@@ -763,6 +766,12 @@ export function useAdaptAi(input: AdaptAiInput) {
     })();
   };
 
+  /** The AI wrote this field, but the screen keeps what the author typed meanwhile. */
+  const mineKept = (field: string): boolean => {
+    if (field !== 'title' && field !== 'summary' && field !== 'tags') return false;
+    return outcomeOf(field)?.key === 'written' && isFieldDirty(platform, field);
+  };
+
   const renderAiBar = (field: PublishField): React.JSX.Element => {
     const slot = aiFill.slots[slotOf(platform, field)];
     const used =
@@ -783,7 +792,9 @@ export function useAdaptAi(input: AdaptAiInput) {
             ? null
             : used
               ? { key: 'written', tone: 'ok' }
-              : outcomeOf(field)
+              : mineKept(field)
+                ? { key: 'written_mine_kept', tone: 'neutral' }
+                : outcomeOf(field)
         }
         onUndo={
           written && undoneSlots[slotOf(platform, field)] !== true

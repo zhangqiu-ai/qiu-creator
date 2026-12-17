@@ -43,6 +43,7 @@ const OUTCOME_LINE: Record<
 > = {
   written: () => af('outWritten'),
   written_credits_left_out: () => af('outCreditsLeftOut'),
+  written_mine_kept: () => af('outMineKept'),
   unchanged_same: () => af('outSame'),
   unchanged_no_image: () => af('outNoImage'),
   skipped_user_edited: () => af('outUserEdited'),
