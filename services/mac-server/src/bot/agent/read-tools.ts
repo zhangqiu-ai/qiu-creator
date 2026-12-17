@@ -15,7 +15,7 @@ import type { DatedWork } from '../../works/work-service.js';
 import { describeReminder } from '../reminder-tools.js';
 import { calculate } from './calculate.js';
 import { findWorks, groupWorks, platformName, projectOf, rangeFor, rowsOf, rowOf } from './find.js';
-import { checkedField, descriptionOn, hasDescription } from './platform-text.js';
+import { checkedField, descriptionOn, hasDescription, platformsFor } from './platform-text.js';
 import { clockOf, RANGE_HELP, weekdayOf } from './time.js';
 import { tool, ToolError, type ToolContext, type ToolOutcome } from './tool.js';
 
@@ -154,7 +154,7 @@ const find = tool({
           : {}),
         ...(found.inapplicable > 0
           ? {
-              without_description: `${String(found.inapplicable)} 篇文章沒算進 total：小紅書的文章直接用正文，沒有描述這一欄。`,
+              not_applicable: `${String(found.inapplicable)} 件沒算進 total：影片只發抖音和視頻號；小紅書的文章直接用正文，沒有描述這一欄。`,
             }
           : {}),
         ...(works.length === 0 && q !== undefined
@@ -284,11 +284,16 @@ const platforms = tool({
   description: '一件作品在各平台的標題、描述或摘要、標籤、封面，還缺什麼、超過什麼限制、能不能發。',
   schema: z.strictObject({
     work_id: workId,
-    platforms: z.array(PlatformSchema).min(1).max(4).optional().describe('不給就是四個平台'),
+    platforms: z
+      .array(PlatformSchema)
+      .min(1)
+      .max(4)
+      .optional()
+      .describe('不給就是這件作品會發的全部平台：影片是抖音和視頻號，其他是四個'),
   }),
   run: async ({ work_id, platforms: wanted }, ctx) => {
     const work = workOf(work_id, ctx);
-    const names = wanted ?? PlatformSchema.options;
+    const { platforms: names, note } = platformsFor(work.type, wanted);
     const rows = await Promise.all(
       names.map(async (p) => ({
         view: await ctx.variants.get(work_id, p),
@@ -299,6 +304,7 @@ const platforms = tool({
     return {
       data: {
         title: work.title,
+        ...note,
         platforms: rows.map(({ view, check }) => ({
           platform: view.platform,
           name: platformName(view.platform, ctx),

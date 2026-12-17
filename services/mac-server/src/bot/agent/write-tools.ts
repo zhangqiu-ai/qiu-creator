@@ -20,7 +20,7 @@ import {
 } from '../reminder-tools.js';
 import { platformName, projectOf } from './find.js';
 import { countChars, workOf } from './read-tools.js';
-import { missingOn } from './platform-text.js';
+import { missingOn, platformsFor } from './platform-text.js';
 import { momentOf, rangeOf, wallAt } from './time.js';
 import {
   tool,
@@ -288,7 +288,7 @@ const fill = tool({
   level: 'undo',
   covers: ['variant_update'],
   description:
-    '依作品內容補齊平台的標題、描述或摘要、標籤和封面。作者自己填過的欄位不會動。只補作者說到的平台和欄位；說「資料都補齊」就是四個平台的全部欄位。會花一次 AI 費用。',
+    '依作品內容補齊平台的標題、描述或摘要、標籤和封面。作者自己填過的欄位不會動。只補作者說到的平台和欄位；說「資料都補齊」就是它會發的全部平台和欄位：影片是抖音和視頻號，其他是四個平台。會花一次 AI 費用。',
   schema: z.strictObject({
     work_id: workId,
     platforms: z.array(PlatformSchema).min(1).max(4),
@@ -302,7 +302,7 @@ const fill = tool({
   }),
   run: ({ work_id, platforms, fields }, ctx, call) => {
     const work = workOf(work_id, ctx);
-    const wanted = [...new Set(platforms)];
+    const { platforms: wanted } = platformsFor(work.type, platforms);
     const [first = 'xiaohongshu'] = wanted;
     if (
       fields !== undefined &&
@@ -361,7 +361,8 @@ const fill = tool({
     const of = (f: ExtractFieldResult): Platform => f.platform ?? data.platform;
     const name = (f: ExtractFieldResult['field']): string => t(...FIELDS[f]);
     const list = (names: string[]): string => names.join(t('、', '、', ', '));
-    const rows = [...new Set(platforms)].map((platform) => {
+    const fit = platformsFor(work.type, platforms);
+    const rows = fit.platforms.map((platform) => {
       const fields = data.fields.filter((f) => of(f) === platform);
       const written = fields.filter((f) => f.status === 'written').map((f) => name(f.field));
       const failed = fields.filter((f) => f.status === 'failed').map((f) => name(f.field));
@@ -372,6 +373,7 @@ const fill = tool({
         data: {
           done: filled.some((r) => r.written.length > 0),
           work_id,
+          ...fit.note,
           platforms: filled.map((r) => ({
             platform: r.platform,
             filled: r.written,
@@ -467,7 +469,7 @@ const watch = tool({
     };
     const planned = {
       work_id,
-      platforms: [...new Set(platforms ?? PlatformSchema.options)],
+      platforms: platformsFor(work.type, platforms).platforms,
       at: moment(at),
       until: moment(until),
     };

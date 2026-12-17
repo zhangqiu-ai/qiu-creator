@@ -9,7 +9,7 @@ import {
 import { fold } from '../../memory/retrieval.js';
 import { workGroupsOf } from '../../projects/project-groups.js';
 import type { DatedWork } from '../../works/work-service.js';
-import { hasDescription, missingOn } from './platform-text.js';
+import { hasField, missingOn } from './platform-text.js';
 import { clockOf, dayOf, RANGE_HELP, rangeOf, weekOf, type Range } from './time.js';
 import { ToolError, type Services, type ToolContext } from './tool.js';
 
@@ -169,8 +169,7 @@ export async function findWorks(f: Filter, ctx: ToolContext): Promise<Found> {
   let inapplicable = 0;
   const field = f.platform;
   if (field !== undefined) {
-    const fitting =
-      field.field === 'summary' ? works.filter((w) => hasDescription(field.name, w.type)) : works;
+    const fitting = works.filter((w) => hasField(field.name, w.type, field.field));
     inapplicable = works.length - fitting.length;
     works = fitting;
     const fits = await Promise.all(

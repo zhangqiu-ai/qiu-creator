@@ -6,7 +6,7 @@ import { FakeAiServer } from './fake-ai.js';
 import { startTestServer, type TestServer } from './helpers.js';
 
 let s: TestServer | undefined;
-const fake = new FakeAiServer();
+let fake = new FakeAiServer();
 afterEach(async () => {
   await s?.close();
   if (s) fs.rmSync(s.home, { recursive: true, force: true });
@@ -14,6 +14,7 @@ afterEach(async () => {
 });
 
 it('takes the description of an image work on 小紅書 from the work, and of others from the platform', async () => {
+  fake = new FakeAiServer();
   await fake.start();
   s = await startTestServer({ ai: { baseUrls: fake.baseUrls(), retryBaseMs: 10, pollMs: 10 } });
   await s.client.ai.setKey('openai', 'fake-platform-text-key');
@@ -53,5 +54,41 @@ it('takes the description of an image work on 小紅書 from the work, and of ot
   await settled(s, await s.client.bot.send(send('小紅書哪些沒寫描述')));
   const [found] = results(fake.seen.at(-1));
   expect(found).toMatchObject({ total: 1, items: [{ id: bare.id }] });
-  expect(found?.['without_description']).toContain('1 篇文章');
+  expect(found?.['not_applicable']).toContain('1 件');
+});
+
+it('has a video on 抖音 and 視頻號 only', async () => {
+  fake = new FakeAiServer();
+  await fake.start();
+  s = await startTestServer({ ai: { baseUrls: fake.baseUrls(), retryBaseMs: 10, pollMs: 10 } });
+  await s.client.ai.setKey('openai', 'fake-platform-text-key');
+  await s.client.ai.consent('openai', AI_NOTICE_VERSION);
+  const video = await s.client.works.create({
+    title: '豆花',
+    type: 'video',
+    description: '早上。',
+  });
+  const check = { work_id: video.id };
+  const author_words = '四個平台的資料都補齊';
+  fake.script(
+    'openai',
+    uses(['platform_check', check]),
+    uses(
+      ['platform_check', { ...check, platforms: ['xiaohongshu', 'douyin'] }],
+      ['platform_check', { ...check, platforms: ['wechat_mp'] }],
+      ['platform_fill', { ...check, platforms: ['xiaohongshu'], author_words }],
+      ['works_find', { platform: { name: 'xiaohongshu', field: 'cover', filled: false } }],
+    ),
+    says('看好了。', { cards: [{ kind: 'platforms', from: 'r1' }] }),
+  );
+  const task = await settled(s, await s.client.bot.send(send(author_words)));
+  const card = task.cards?.find((c) => c.kind === 'platforms');
+  if (card?.kind !== 'platforms') throw new Error('no platforms card');
+  expect(card.platforms.map((p) => p.platform)).toEqual(['douyin', 'wechat_channels']);
+  const [found, filled, refused, mixed] = results(fake.seen.at(-1));
+  expect(mixed).toMatchObject({ platforms: [{ platform: 'douyin' }] });
+  expect(mixed?.['not_for_video']).toContain('其他平台沒有處理');
+  expect(refused?.['error']).toContain('影片只發抖音和視頻號');
+  expect(filled?.['error']).toContain('影片只發抖音和視頻號');
+  expect(found).toMatchObject({ total: 0 });
 });
