@@ -1,3 +1,5 @@
+import { isUntitled } from './publish-check.js';
+
 /**
  * What copying a platform's publish fields puts on the clipboard (QC-283), for
  * publishing by hand in the platform's own app. The Mac and the phone share it.
@@ -12,7 +14,7 @@ export interface PublishCopyInput {
 
 /** Each ready for the clipboard; '' when there is nothing to copy. */
 export interface PublishCopy {
-  /** As written. */
+  /** As written; a work still named 「未命名」 has none. */
   title: string;
   /** As written. */
   summary: string;
@@ -48,7 +50,8 @@ function mentions(text: string, name: string): boolean {
 
 const hashed = (names: readonly string[]): string => names.map((n) => `#${n}`).join(' ');
 
-export function publishCopy({ title, summary, tags }: PublishCopyInput): PublishCopy {
+export function publishCopy({ title: named, summary, tags }: PublishCopyInput): PublishCopy {
+  const title = isUntitled(named) ? '' : named;
   const text = summary ?? '';
   const topics = topicsOf(tags);
   // A # inside a link is not a topic.
