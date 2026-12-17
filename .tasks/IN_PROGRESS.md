@@ -16,6 +16,12 @@
 
 使用者 2026-12-17 要求：作品頁頂部「全部｜長文」，點「長文」可以選擇切換成貼圖、視頻。
 
+## QC-286: Bot 回覆的等待動畫、原地重試與卡片式內容
+
+**Priority:** P1 | **Assignee:** qc-prototype（原型）、qc-bugfix、qc-frontend | **Tags:** prototype, mobile, frontend
+
+使用者 2026-12-17 要求：等待時不展示後台過程，改成優雅動畫；重試不再多出一條重複訊息；用生成式介面呈現回覆，發布的詳細資訊也要展示。先做 Mac 與 iPhone 原型給使用者核准。
+
 ## QC-033: Mac 生產可用實機驗收
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3

@@ -1,5 +1,11 @@
 # Next
 
+## QC-285: Bot 查作品答錯日期，重試與暫時失敗的處理
+
+**Priority:** P0 | **Assignee:** qc-backend | **Tags:** backend, bug
+
+「今天發了幾個」答成全部已發布的數量：模型可選的查詢條件沒有日期，「今天」被直接丟掉。補上日期範圍與發布時間、結構化結果、原地重試，以及供應商暫時失敗時的自動重試。在 QC-278 之後、QC-279 之前做。
+
 ## QC-279: 記憶 v3 · S2 Bot 與作品對話
 
 **Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend
