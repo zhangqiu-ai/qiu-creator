@@ -263,6 +263,17 @@ describe('the meter, through the real provider adapters', () => {
     expect(ledger.spentUsd()).toBeGreaterThan(0);
   });
 
+  it('says why a call got no answer at all, and keeps it held', async () => {
+    const { ledger, fake, provider } = await setUp('gemini');
+    await fake.stop();
+    await expect(
+      provider.generateText(request('gemini-3.5-flash-lite'), 'fake-key'),
+    ).rejects.toThrow();
+    const [call] = ledger.calls('r');
+    expect(call?.state).toBe('held');
+    expect(call?.note).toMatch(/沒有收到回應：.*fetch failed.*ECONNREFUSED/u);
+  });
+
   it('lets no other model, endpoint or unbounded request through', () => {
     const url = (p: string) => new URL(`https://api.openai.com/v1/${p}`);
     const body = (b: object) =>

@@ -125,6 +125,22 @@ export function usageOf(text: string): Usage | null {
   return found && u.input > 0 ? u : null;
 }
 
+/** The error and what is under it (`fetch failed` says little; its cause says more). */
+function failure(err: unknown): string {
+  const parts: string[] = [];
+  for (let e: unknown = err, n = 0; e !== undefined && e !== null && n < 4; n += 1) {
+    const { name, message, code, cause } = e as {
+      name?: unknown;
+      message?: unknown;
+      code?: unknown;
+      cause?: unknown;
+    };
+    parts.push([name, code, message].filter((p) => typeof p === 'string').join(' '));
+    e = cause;
+  }
+  return parts.join(' ← ').slice(0, 400);
+}
+
 async function readAll(
   response: Response,
   since: () => number,
@@ -161,7 +177,14 @@ export function metered(send: typeof fetch, options: MeterOptions): typeof fetch
     // A rejected promise leaves the whole amount held: it may have been billed.
     const started = performance.now();
     const since = (): number => Math.round(performance.now() - started);
-    const response = await send(input, init);
+    let response: Response;
+    try {
+      response = await send(input, init);
+    } catch (err) {
+      // No answer at all, not even its status: it may still have been billed.
+      ledger.note(id, `沒有收到回應：${failure(err)}`, since(), null);
+      throw err;
+    }
     if (!response.ok) {
       // Turned away: not billed as far as providers say, counted for what was sent.
       const price = AI_PRICE_TABLE[model];
