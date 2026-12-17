@@ -26,11 +26,19 @@ import {
   createActiveEditorSubscription$,
   createRootEditorSubscription$,
   openLinkEditDialog$,
+  convertSelectionToNode$,
   readOnly$,
   translation$,
   type RealmPlugin,
 } from '@mdxeditor/editor';
-import { $getSelection, $isRangeSelection, COMMAND_PRIORITY_HIGH, KEY_DOWN_COMMAND } from 'lexical';
+import { $createHeadingNode } from '@lexical/rich-text';
+import {
+  $createParagraphNode,
+  $getSelection,
+  $isRangeSelection,
+  COMMAND_PRIORITY_HIGH,
+  KEY_DOWN_COMMAND,
+} from 'lexical';
 import { rawSyntaxPlugin } from './raw-nodes.js';
 import { SOURCE_LOCALE, translate, type Locale } from '@qiu-creator/i18n';
 
@@ -141,6 +149,40 @@ const altLinkShortcutPlugin = realmPlugin({
   },
 });
 
+const HEADINGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
+
+/**
+ * ⌃⌥1–6 make a heading and ⌃⌥0 plain text. MDXEditor's own keys for that are ⌥⌘0–6, which the
+ * app uses for a work's stages and its sidebar (QC-268): those are left to the app, so that one
+ * press does one thing and never changes the text. ⌥ changes the typed character on macOS, so
+ * the physical key is matched.
+ */
+const headingShortcutPlugin = realmPlugin({
+  init(realm) {
+    realm.pub(createRootEditorSubscription$, (editor) =>
+      editor.registerCommand(
+        KEY_DOWN_COMMAND,
+        (event) => {
+          const digit = /^Digit([0-6])$/.exec(event.code)?.[1];
+          if (digit === undefined || !event.altKey) return false;
+          // Handled as far as the editor goes; the key still reaches the window.
+          if (event.metaKey) return true;
+          if (!event.ctrlKey || event.shiftKey) return false;
+          if (event.isComposing) return true;
+          event.preventDefault();
+          if (realm.getValue(readOnly$)) return true;
+          const heading = HEADINGS[Number(digit) - 1];
+          realm.pub(convertSelectionToNode$, () =>
+            heading === undefined ? $createParagraphNode() : $createHeadingNode(heading),
+          );
+          return true;
+        },
+        COMMAND_PRIORITY_HIGH,
+      ),
+    );
+  },
+});
+
 /**
  * Marks the editing surface, and only it, with `qc-md-editor__content`.
  * MDXEditor's `contentEditableClassName` also lands on the placeholder it
@@ -165,6 +207,7 @@ const contentClassPlugin = realmPlugin({
 export function createEditorPlugins(options: EditorPluginOptions = {}): RealmPlugin[] {
   const plugins: RealmPlugin[] = [
     headingsPlugin(),
+    headingShortcutPlugin(),
     listsPlugin(),
     quotePlugin(),
     thematicBreakPlugin(),

@@ -774,7 +774,8 @@ export class RewriteSession {
       this.set({
         done: null,
         redo: { done, afterRevisionId: this.work.snapshot.baseRevision },
-        notice: t('ai.undoneStale'),
+        // The author took it back: nothing to explain, and nothing is out of date.
+        notice: null,
       });
     } else if (r === 'conflict') this.set({ done: null, notice: t('ai.undoConflict') });
     return r;

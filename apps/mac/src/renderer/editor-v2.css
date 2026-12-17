@@ -81,6 +81,13 @@
   padding-left: 16px;
   display: inline-flex;
 }
+/* 段落 menu: the keys in one column, the check before them. */
+:root[data-shell='v2'] .v2-edtb__style ~ kbd {
+  padding: 0 6px;
+}
+:root[data-shell='v2'] .v2-edtb__check + kbd {
+  margin-left: 8px;
+}
 /* 段落 menu: each style looks like itself. */
 :root[data-shell='v2'] .v2-edtb__style--h1 {
   font-size: 18px;

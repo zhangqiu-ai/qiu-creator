@@ -67,10 +67,11 @@ async function open(desktop: Desktop) {
   return { c, work, server, accepted };
 }
 
-/** A caret in the second paragraph (no selection): the round's target is that paragraph. */
+/** A caret in the second paragraph (no selection): commands act on it, words on the whole text. */
 async function caretInP2(page: Page): Promise<void> {
   await content(page).getByText(P2).click();
-  await expect(chip(page)).toContainText('原稿 · 第 2 段');
+  await expect(yejian(page).locator('.yj-qa__scope')).toHaveText('指令只改第 2 段');
+  await expect(chip(page)).toContainText('原稿 · 全文');
 }
 
 /** 頁間's /潤色 quick action on the round's target. */

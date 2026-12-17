@@ -363,6 +363,11 @@
       "why": "驗 v2 的頁間本身（QC-209）：v1 退路維持舊 AI 面板"
     },
     {
+      "file": "release-fixes-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 的對話目標、階段快捷鍵與創作的撤銷提示（QC-268）：v1 沒有對話、階段與接著往下寫"
+    },
+    {
       "file": "yejian-adapt-publish-v2.spec.ts",
       "title": "*",
       "why": "驗 v2 的適配／發布接上頁間與失敗技術細節（QC-216）：v1 退路沒有頁間"

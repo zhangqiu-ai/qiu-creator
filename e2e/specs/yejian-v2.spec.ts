@@ -46,10 +46,11 @@ async function open(desktop: Desktop) {
   return { c, work, server };
 }
 
-/** A caret in the second paragraph (no selection). */
+/** A caret in the second paragraph (no selection): commands act on it, words on the whole text. */
 async function caretInP2(page: Page): Promise<void> {
   await content(page).getByText(P2).click();
-  await expect(chip(page)).toContainText('原稿 · 第 2 段');
+  await expect(panel(page).locator('.yj-qa__scope')).toHaveText('指令只改第 2 段');
+  await expect(chip(page)).toContainText('原稿 · 全文');
 }
 
 test('頁間：空狀態與範例、作者靠右、快回覆逐字出現；選字中的 Enter 不送出，什麼都沒寫（QC-209）', async ({
@@ -90,7 +91,8 @@ test('頁間：慢回覆有停止，停止後原文沒有改動、已收到的�
     'anthropic',
     streamed('anthropic', { chunks: ['先看第一段', '再看第二段'], pauseAfter: 3, pauseMs: 8000 }),
   );
-  await input(page).fill('慢慢說');
+  // A plain question: words that may or may not ask for a change are judged by the model first.
+  await input(page).fill('哪一段讀起來最拖？');
   await input(page).press('Enter');
   await expect(panel(page).locator('.yj-a')).toContainText('先看第一段');
   const row = panel(page).getByRole('status').filter({ hasText: '正在回覆' });

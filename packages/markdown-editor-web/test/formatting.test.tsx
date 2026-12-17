@@ -131,6 +131,49 @@ describe('host formatting (QC-161 M3)', () => {
     m.unmount();
   });
 
+  it('leaves ⌥⌘ and a digit to the app, the text unchanged; ⌃⌥ and a digit makes headings', async () => {
+    const { m, handle, run, select } = await editor('第一段\n\n第二段\n');
+    const root = m.container.querySelector<HTMLElement>('[contenteditable="true"]');
+    if (root === null) throw new Error('no editing surface');
+    let reached = 0;
+    const onWindow = (e: KeyboardEvent) => {
+      if (!e.defaultPrevented) reached += 1;
+    };
+    window.addEventListener('keydown', onWindow);
+    const press = async (digit: number, keys: KeyboardEventInit) => {
+      await act(async () => {
+        root.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            code: `Digit${String(digit)}`,
+            key: String(digit),
+            bubbles: true,
+            cancelable: true,
+            ...keys,
+          }),
+        );
+        await settle();
+      });
+    };
+    await select(0, 3);
+    for (const n of [1, 2, 3, 4, 5, 6, 0]) await press(n, { altKey: true, metaKey: true });
+    expect(handle.getMarkdown()).toBe('第一段\n\n第二段\n');
+    await run({ block: 'h2' });
+    await press(0, { altKey: true, metaKey: true });
+    expect(handle.getMarkdown()).toBe('## 第一段\n\n第二段\n');
+    // Every one of those presses still reached the window, where the app's own keys are read.
+    expect(reached).toBe(8);
+
+    await press(1, { altKey: true, ctrlKey: true });
+    expect(handle.getMarkdown()).toBe('# 第一段\n\n第二段\n');
+    await press(3, { altKey: true, ctrlKey: true, isComposing: true });
+    expect(handle.getMarkdown()).toBe('# 第一段\n\n第二段\n');
+    await press(0, { altKey: true, ctrlKey: true });
+    expect(handle.getMarkdown()).toBe('第一段\n\n第二段\n');
+    expect(reached).toBe(9);
+    window.removeEventListener('keydown', onWindow);
+    m.unmount();
+  });
+
   it('does nothing while read-only', async () => {
     const ref = createRef<MarkdownEditorHandle>();
     const m = await mount(
