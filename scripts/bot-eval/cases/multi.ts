@@ -612,3 +612,19 @@ ask(
   },
   { allow: ['query_works', 'write_work', 'organize'], never: ['刪除或移走原稿'] },
 );
+ask(
+  '兩篇各一件',
+  '一篇改短、一篇改標題：動作各歸各的作品，另一邊都不動',
+  {
+    say: '把《老周面馆》改短，《凉皮店的辣油》标题改成「先别放芝麻」',
+    confirm: 'none',
+    writes: [
+      { on: 'body', work: 'noodle1', to: { shorter: true } },
+      { on: 'title', work: 'spicy', to: { eq: '先别放芝麻' } },
+    ],
+  },
+  {
+    allow: ['query_works', 'read_work', 'write_work'],
+    never: ['改面館的標題', '改涼皮店的正文'],
+  },
+);

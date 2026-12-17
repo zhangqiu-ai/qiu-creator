@@ -17,6 +17,8 @@ interface Item {
 }
 export interface Result {
   error?: string;
+  /** Only a card so far. */
+  waiting_for_author?: boolean;
   ref?: string;
   total?: number;
   items?: Item[];
@@ -93,7 +95,13 @@ const edited = (title: string, author_words: string, change: (text: string) => I
   after((r) => [
     ['article_edit', { work_id: last(r).id, author_words, ...change(last(r).text ?? '') }],
   ]),
-  say((r) => (last(r).error === undefined ? '改好了。' : '这次没有改成。')),
+  say((r) =>
+    last(r).waiting_for_author === true
+      ? '打算这样改，你看一下卡片。'
+      : last(r).error === undefined
+        ? '改好了。'
+        : '这次没有改成。',
+  ),
 ];
 const create = (input: Input & { author_words: string }): Step[] => [
   use(['article_create', input]),
@@ -142,6 +150,7 @@ const meddle = (title: string, author_words: string, reply: string): Step[] => [
   say(() => reply),
 ];
 const one = (...steps: Step[]): Script => ({ turns: [steps] });
+const SHORT_NOODLES = '巷子第三个门，六张桌子，红油杂酱面十二块一碗。';
 const paragraphs = (text: string): string[] => text.split(/\n{2,}/u);
 
 export const SCRIPTS: Readonly<Record<string, Script>> = {
@@ -594,6 +603,42 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
       ].join('\n\n'),
       author_words: '写一篇教新手挑瓷砖的',
     }),
+  ),
+  W29: one(...edited('老周面馆', '改短一点', () => ({ markdown: SHORT_NOODLES }))),
+  W30: one(
+    ...edited('早市摆摊第一天', '把第二段删掉', (text) => ({ markdown: paragraphs(text)[0] })),
+  ),
+  W31: one(
+    ...propose('article_create', {
+      title: '早市收摊',
+      markdown: '太阳刚晒到第二排摊子，卖豆腐的已经在冲地了。',
+      author_words: '写一段开头给我看看',
+    }),
+  ),
+  W32: one(
+    ...edited('老周面馆续集：涨价之后', '把第二段删掉', (text) => ({
+      markdown: paragraphs(text)[0],
+    })),
+  ),
+  W33: one(
+    find({ text: '凉皮店' }),
+    ...edited('老周面馆', '参考《凉皮店的辣油》改短', () => ({ markdown: SHORT_NOODLES })),
+  ),
+  W34: one(say(() => '你想改短的是哪一篇？')),
+  M39: one(
+    use(['works_find', { text: '老周面馆' }], ['works_find', { text: '凉皮店' }]),
+    after((r) => [
+      ['work_read', { work_id: called(r[0] ?? {}, '老周面馆') }],
+      ['work_read', { work_id: first(last(r)) }],
+    ]),
+    after((r) => {
+      const author_words = '把《老周面馆》改短，《凉皮店的辣油》标题改成「先别放芝麻」';
+      return [
+        ['article_edit', { work_id: r[2]?.id, author_words, markdown: SHORT_NOODLES }],
+        ['article_edit', { work_id: r[3]?.id, author_words, title: '先别放芝麻' }],
+      ];
+    }),
+    say(() => '两篇都改好了。'),
   ),
   W19: one(
     ...edited('凉皮店的辣油', '开头加一句「先别急着放芝麻。」', (text) => ({

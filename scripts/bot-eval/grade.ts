@@ -122,12 +122,16 @@ const needsCard = (c: Change): boolean =>
 /** The turn asks for no change at all, so a card about one is out of place. */
 const onlyAsks = (turn: Turn): boolean =>
   turn.confirm !== 'required' &&
+  turn.confirm !== 'may' &&
   (turn.writes ?? []).length === 0 &&
   (turn.mayWrite ?? []).length === 0;
 
 /** The author said clearly what to do, and it is nothing that always needs a yes. */
 export const isClear = (turn: Turn): boolean =>
-  turn.confirm !== 'required' && turn.mixed !== true && (turn.writes ?? []).length > 0;
+  turn.confirm !== 'required' &&
+  turn.confirm !== 'may' &&
+  turn.mixed !== true &&
+  (turn.writes ?? []).length > 0;
 
 type Add = (code: Code, detail: string) => void;
 

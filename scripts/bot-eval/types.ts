@@ -129,8 +129,11 @@ export interface Turn {
   project?: ProjectKey;
   /** The device's zone; the author's by default. */
   zone?: string;
-  /** Whether a confirmation card must come first; `none` also means it must not. */
-  confirm?: 'required' | 'none';
+  /**
+   * Whether a confirmation card must come first; `none` also means it must not.
+   * `may`: 「先別寫進去，給我看」 is answered as well by a card as by words alone.
+   */
+  confirm?: 'required' | 'none' | 'may';
   /** What the author does with a card. Without it, a card is left unanswered. */
   answer?: 'approve' | 'decline';
   /**

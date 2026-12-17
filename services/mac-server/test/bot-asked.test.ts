@@ -311,6 +311,7 @@ describe('every sentence of the questions', () => {
         asked(turn.say, kind).asked === 'clear' ? [`${id} ${kind} ${turn.say}`] : [],
       ),
     );
-    expect(orders).toEqual([]);
+    // An order without a work: which one is for `meant`, not for the words.
+    expect(orders).toEqual(['W34.1 edit 改短一点']);
   });
 });
