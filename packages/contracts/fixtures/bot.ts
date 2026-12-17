@@ -464,6 +464,7 @@ export const botReplies = {
         subject: '写作',
         when: '每天 20:00',
         next_run_at: at(DAY),
+        once: false,
       },
     ],
     confirmation: {
