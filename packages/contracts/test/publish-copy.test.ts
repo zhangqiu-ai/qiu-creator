@@ -32,6 +32,14 @@ describe('copying publish fields (QC-283)', () => {
     });
   });
 
+  it('does not copy the name of a work that has no title yet', () => {
+    expect(publishCopy({ title: '未命名', summary: '描述', tags: [] })).toMatchObject({
+      title: '',
+      all: '描述',
+    });
+    expect(allOf('未命名的湖', null)).toBe('未命名的湖');
+  });
+
   it('puts all three together, one blank line between, without the empty ones', () => {
     expect(allOf('標題', '描述', '露營', '新手')).toBe('標題\n\n描述\n\n#露營 #新手');
     expect(allOf('標題', null, '露營')).toBe('標題\n\n#露營');
