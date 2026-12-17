@@ -122,7 +122,7 @@ test('同名建稿與對話重送只寫一次，新請求可另建同名稿，AI
     streamed('anthropic', { chunks: ['已寫入。'], tool: { text: markdown } }),
   );
   const message = {
-    text: '寫一段京都散步的開場',
+    text: `寫一段京都散步的開場：${markdown}`,
     target: { kind: 'body', scope: 'full' },
     base_revision: replay.current_revision_id,
     idempotency_key: 'qc251-first-message',

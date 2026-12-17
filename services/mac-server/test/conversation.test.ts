@@ -5,6 +5,7 @@ import {
   AI_NOTICE_VERSION,
   ConversationStreamEventSchema,
   type AiProvider,
+  type BodyTarget,
   type ConversationMessage,
   type ConversationStreamEvent,
   type SendConversationMessageRequest,
@@ -197,7 +198,11 @@ describe('AI writing assistant conversation (QC-208)', () => {
     };
 
     it('is put to the model first, and a yes brings the tools', async () => {
-      const { seen, changed, job } = await judged('去AI味', ok('openai', '{"change_now":"yes"}'));
+      const { seen, changed, job } = await judged(
+        '去AI味',
+        ok('openai', '{"change_now":"yes"}'),
+        MARKDOWN.replace('今年的紅葉比往年早', '今年紅葉比往年早'),
+      );
       expect(seen).toHaveLength(2);
       expect(seen[0]?.['tools']).toBeUndefined();
       // Only the message goes: the work does not.
@@ -486,6 +491,107 @@ describe('AI writing assistant conversation (QC-208)', () => {
         code: 'validation_error',
       });
       expect((await s.client.works.get(work.id)).markdown).toBe(FRONT);
+    });
+  });
+
+  describe('a message about one part of the text', () => {
+    const FIRST = '薄荷很好養，春天最適合開始。';
+    const TWO = '第二步，把土鬆一鬆。可以摻一點營養土。澆水澆到盆底流出來。';
+    const THREE = '第三步，放在有光的窗邊。別讓正午的太陽直曬。';
+    const PLANT = `# 薄荷\n\n${FIRST}\n\n${TWO}\n\n${THREE}\n`;
+    const caret = {
+      kind: 'body' as const,
+      scope: 'paragraph' as const,
+      range: { start: PLANT.indexOf(THREE), end: PLANT.indexOf(THREE) + THREE.length },
+      label: '原稿 · 第 4 段',
+    };
+    async function ask(text: string, writes: string[], target: BodyTarget = caret, judge = false) {
+      const { s, fake } = await start('openai');
+      const work = await s.client.works.create({ title: '薄荷', markdown: PLANT });
+      fake.script(
+        'openai',
+        ...(judge ? [ok('openai', '{"change_now":"yes"}')] : []),
+        ...writes.map((w) => streamed('openai', { chunks: [], tool: { text: w } })),
+      );
+      const sent = await s.client.conversation.send(
+        work.id,
+        message(work.current_revision_id, {
+          text,
+          target,
+          provider: 'openai',
+          language: 'zh-Hant',
+        }),
+      );
+      await s.ai.drain();
+      return {
+        sent,
+        calls: fake.for('openai').map((r) => JSON.stringify(r.body)),
+        done: await reply(s, work.id, sent.assistant.id),
+        after: (await s.client.works.get(work.id)).markdown,
+      };
+    }
+    const asked = '刪掉第二步裡摻營養土那句';
+    const right = PLANT.replace('可以摻一點營養土。', '');
+
+    it('works on the whole text when the caret is in another part', async () => {
+      const { sent, done, after, calls } = await ask(asked, [right]);
+      expect(after).toBe(right);
+      expect(sent.author.target).toEqual(caret);
+      expect(done.target).toEqual({ kind: 'body', scope: 'full' });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toContain('作者點名要改的是');
+    });
+
+    it('asks again when something else was changed, and writes the second', async () => {
+      const { done, after, calls } = await ask(asked, [right.replace(`${THREE}\n`, ''), right]);
+      expect(after).toBe(right);
+      expect(done.result).not.toBeNull();
+      expect(done.text).toBe('已改寫「第二步、摻營養土那句」');
+      expect(calls[1]).toContain('動到了作者沒有點名的地方');
+    });
+
+    it.each<[string, string, string, BodyTarget]>([
+      ['the caret is elsewhere', asked, '', caret],
+      ['a paragraph goes with it', asked, right.replace(`${THREE}\n`, ''), caret],
+      ['only a sentence of it was to go', '刪掉這句', '', caret],
+      [
+        'the first was to be lighter',
+        '把第一段改得輕鬆一點',
+        PLANT.replace(FIRST, '薄荷好養。').replace('別讓正午的太陽直曬。', ''),
+        { kind: 'body', scope: 'full' },
+      ],
+    ])('writes nothing when it is wrong twice: %s', async (_, text, wrong, target) => {
+      const { done, after, calls } = await ask(text, [wrong, wrong], target);
+      expect(after).toBe(PLANT);
+      expect(calls).toHaveLength(2);
+      expect(done).toMatchObject({ status: 'done', result: null, conflict: null });
+      expect(done.text).toContain('原稿沒有改動');
+    });
+
+    it('deletes the paragraph at the caret when asked to', async () => {
+      const { after } = await ask('刪掉這段', ['']);
+      expect(after).not.toContain('第三步');
+      expect(after).toContain(TWO);
+    });
+
+    it('asks which part is meant when the text has none such, and has nothing written', async () => {
+      const { done, after, calls } = await ask('把第五步改短一點', [''], caret, true);
+      // Only whether to change anything was asked.
+      expect(calls).toHaveLength(1);
+      expect(after).toBe(PLANT);
+      expect(done.text).toContain('找不到「第五步」');
+    });
+
+    it('does not add what the author never told', async () => {
+      const full = { kind: 'body' as const, scope: 'full' as const };
+      const told = PLANT.replace(FIRST, '薄荷很好養，春天最適合開始。我花了一下午才種好。');
+      const { after, calls } = await ask('把第一段改得輕鬆一點', [told], full);
+      expect(after).not.toContain('一下午');
+      expect(calls.at(-1)).toContain('花了一下午');
+      expect(after).not.toContain('待補充');
+      expect(after).toContain(THREE);
+      const said = await ask('把第一段改得輕鬆一點，我花了一下午才種好', [told], full, true);
+      expect(said.after).toContain('一下午');
     });
   });
 

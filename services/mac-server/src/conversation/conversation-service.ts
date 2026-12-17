@@ -53,7 +53,7 @@ import { bodyStart, parseWorkSource } from '@qiu-creator/domain';
 import { detectLanguage } from '@qiu-creator/domain/search';
 import { z } from 'zod';
 import { droppedParts, droppedSections, partsLine } from '../ai/content.js';
-import { grounded } from '../ai/grounds.js';
+import { CHECK_SYSTEM, grounded, saysMore, withoutNewGaps } from '../ai/grounds.js';
 import {
   asksToDelete,
   asksToShorten,
@@ -85,7 +85,9 @@ import type { ChangeFeed } from '../events/change-feed.js';
 import type { IdempotencyService } from '../idempotency/idempotency-service.js';
 import type { VariantService } from '../variants/variant-service.js';
 import { isTypedWork } from '../works/typed-media.js';
+import { convertMarkdown } from '../works/text-script.js';
 import type { WorkService } from '../works/work-service.js';
+import { aimedTarget, aimOf, asksToTranslate, strayOf, type Stray } from './aim.js';
 import {
   type Around,
   intentOf,
@@ -113,8 +115,14 @@ import {
   fullBodyDeleteNotAllowedLine,
   inReplyScript,
   rewriteTool,
+  nameLabel,
   rewroteLine,
   notShorterLine,
+  aimLine,
+  madeUpLine,
+  notFoundLine,
+  strayLine,
+  strayRedoLine,
   unchangedLine,
   UNDONE_LINE,
   unmetLine,
@@ -420,6 +428,9 @@ export class ConversationService {
       source: detectLanguage(req.text) === null ? prose(base.slice(bodyStart(base))) : req.text,
       interfaceLanguage: req.interface_language,
     });
+    // The caret was somewhere, but the message names another part: that goes first.
+    const aimed =
+      target.kind === 'body' && command === null ? aimedTarget(req.text, base, target) : target;
     const now = new Date().toISOString();
     const authorId = randomUUID();
     const replyId = randomUUID();
@@ -518,7 +529,7 @@ export class ConversationService {
                 ? {}
                 : { interface_language: req.interface_language }),
             })
-          : this.submitReply(workId, req, provider, base, {
+          : this.submitReply(workId, { ...req, target: aimed }, provider, base, {
               replyId,
               authorId,
               language,
@@ -528,7 +539,7 @@ export class ConversationService {
         workId,
         role: 'assistant',
         text: '',
-        target,
+        target: aimed,
         command,
         status: 'streaming',
         replyTo: authorId,
@@ -603,6 +614,11 @@ export class ConversationService {
       command === null && intentOf(req.text, around) === 'unclear'
         ? `\n\n${JUDGE_SYSTEM}\n\n${judgePrompt(req.text, around)}`
         : '';
+    // So may what a rewrite adds be (`grounds.ts`).
+    const checking =
+      req.target.kind === 'body' && (command !== null || intentOf(req.text, around) !== 'question')
+        ? `\n\n${CHECK_SYSTEM}\n\n${current}`
+        : '';
     const outputBudget = clamp(estimateTokens(current) * 2.5 + 512, 2048, 32_000);
     return this.ai.submit(
       {
@@ -618,7 +634,7 @@ export class ConversationService {
             command === null
               ? chatSystem(ids.language, this.works.get(workId).type)
               : commandSystem(),
-          prompt: `${workContext(this.works.get(workId).title, base)}\n\n${req.text || '（指令）'}${judging}`,
+          prompt: `${workContext(this.works.get(workId).title, base)}\n\n${req.text || '（指令）'}${judging}${checking}`,
           max_output_tokens: outputBudget,
         },
       },
@@ -797,6 +813,19 @@ export class ConversationService {
     const intent = command === null ? intentOf(author.text, around) : null;
     const judged = intent === 'unclear' ? await this.judge(ctx, author.text, around) : null;
     const writes = intent === 'change' || judged?.change === true;
+    const aim = writes && target.kind === 'body' ? aimOf(author.text, base, target) : null;
+    // The names are in 简体, as the words were read.
+    const named =
+      language === 'zh-Hant' ? convertMarkdown(aim?.name ?? '', language) : (aim?.name ?? '');
+    if (aim?.missing === true) {
+      this.finishReply(reply, { status: 'done', text: notFoundLine(named, language) });
+      return {
+        text: '',
+        usage: judged?.usage ?? { input_tokens: 0, output_tokens: 0 },
+        model: ctx.job.model,
+        finish: 'stop',
+      };
+    }
     const request: AiChatRequest = {
       model: ctx.job.model,
       system:
@@ -813,15 +842,20 @@ export class ConversationService {
         ...this.history(workId, author.seq, turn),
         {
           role: 'user',
-          text: this.turnText(
-            author.text,
-            target,
-            current,
-            command,
-            library,
-            base,
-            this.works.get(workId).type,
-          ),
+          text: [
+            this.turnText(
+              author.text,
+              target,
+              current,
+              command,
+              library,
+              base,
+              this.works.get(workId).type,
+            ),
+            ...(aim === null
+              ? []
+              : aimLine(aim, target.kind === 'body' && target.scope === 'full')),
+          ].join('\n\n'),
         },
       ],
       ...(writes ? { tools: [rewriteTool(target), FILL_TOOL] } : {}),
@@ -857,6 +891,8 @@ export class ConversationService {
 
     let lost: ReferenceChanges | null = null;
     let unmet: Unmet | null = null;
+    let stray: Stray | null = null;
+    let madeUp = false;
     if (target.kind === 'body') {
       const stopped = (): boolean => ctx.signal.aborted;
       const words = [author.text, this.prompts.wordsOf(library?.id ?? null)].join('\n');
@@ -895,6 +931,14 @@ export class ConversationService {
           ? null
           : { kept, length: far ? { asked: asked.chars, got } : null };
       };
+      // What the author did not name stays as it is, word for word.
+      const strayIn = (r: AiChatResult): Stray | null => {
+        const text = this.bodyText(base, target, rewritten(r, command !== null));
+        return text === null || command !== null
+          ? null
+          : strayOf(author.text, base, this.splice(base, target, text).markdown, target, text);
+      };
+      const unusable = (r: AiChatResult): boolean => changesOf(r) !== null || strayIn(r) !== null;
       /** How far from what was asked; 0 is done. */
       const short = (u: Unmet | null): number =>
         u === null
@@ -903,11 +947,13 @@ export class ConversationService {
             (u.length === null ? 0 : Math.abs(u.length.got - u.length.asked) / u.length.asked);
       lost = changesOf(result);
       unmet = unmetOf(result);
+      stray = strayIn(result);
       const parts = partsOf(result);
-      if ((lost !== null || unmet !== null || parts.length > 0) && !first.again) {
+      if ((lost !== null || stray !== null || unmet !== null || parts.length > 0) && !first.again) {
         const before = this.live.get(reply.id) ?? '';
         const wrong = [
           ...(lost === null ? [] : [redoLine(lost)]),
+          ...(stray === null ? [] : [strayRedoLine(stray)]),
           ...(parts.length === 0 ? [] : [partsLine(parts)]),
           ...(unmet === null ? [] : [unmetRedoLine(unmet)]),
         ].join('\n\n');
@@ -922,8 +968,8 @@ export class ConversationService {
           if (rewritten(redone, command !== null) === null) result = { ...result, usage };
           else if (
             lost === null &&
-            (changesOf(redone) !== null ||
-              (parts.length === 0 && short(unmetOf(redone)) >= short(unmet)))
+            stray === null &&
+            (unusable(redone) || (parts.length === 0 && short(unmetOf(redone)) >= short(unmet)))
           ) {
             // The first one may be written and this one may not, or it is no nearer.
             this.live.set(reply.id, before);
@@ -933,18 +979,37 @@ export class ConversationService {
             result = { ...redone, usage };
             lost = changesOf(result);
             unmet = unmetOf(result);
+            stray = strayIn(result);
           }
         }
       }
-      const expanded = command?.name === 'expand' ? rewritten(result, true) : null;
-      if (expanded !== null) {
-        // 補細節 says new things: only what the author gave (`grounds.ts`).
+      const made = rewritten(result, command !== null);
+      const title = this.works.get(workId).title;
+      // What the author told here counts too, and no other message's questions do.
+      const told = [...request.messages.slice(0, -1), { role: 'user', text: author.text }]
+        .flatMap((m) => (m.role === 'user' ? [m.text] : []))
+        .join('\n');
+      const sources = [title, told, base].join('\n');
+      const blank = base.slice(bodyStart(base)).trim() === '';
+      const expands = command?.name === 'expand';
+      // Another language has none of the same words to go by.
+      const translated =
+        made !== null &&
+        (asksToTranslate(words) ||
+          (!blank && (detectLanguage(made) === 'en') !== (detectLanguage(prose(base)) === 'en')));
+      if (
+        made !== null &&
+        made !== '' &&
+        lost === null &&
+        stray === null &&
+        (expands || (!translated && saysMore(made, base, sources)))
+      ) {
+        // A rewrite says no more than the author did, as a draft does (`grounds.ts`).
         const usage = { ...result.usage };
-        const title = this.works.get(workId).title;
-        const text = await grounded(
-          expanded,
+        const checkedText = await grounded(
+          made,
           base,
-          [title, author.text, base].join('\n'),
+          sources,
           async (check) => {
             try {
               const said = await this.ai.generateText(
@@ -967,10 +1032,24 @@ export class ConversationService {
             }
           },
           language,
+          expands ? undefined : 0.3,
         );
         if (stopped()) return result;
-        result = { ...result, text, usage };
-        lost = changesOf(result);
+        const text = expands
+          ? checkedText
+          : blank
+            ? checkedText
+            : // A gap goes where something new was asked for; elsewhere it is only a hole.
+              /[加補补添]|[寫写]上/u.test(author.text)
+              ? checkedText
+              : withoutNewGaps(checkedText, base);
+        madeUp = !expands && text.trim() === '';
+        result =
+          command === null ? { ...result, toolInput: { text }, usage } : { ...result, text, usage };
+        if (!madeUp) {
+          lost = changesOf(result);
+          stray = strayIn(result);
+        }
       }
     }
 
@@ -1025,11 +1104,18 @@ export class ConversationService {
     }
 
     const label = targetLabel(target, language);
+    // Pictures that went with an emptied target are said in their own words, below.
+    if (madeUp || (stray !== null && !(lost !== null && stray.why === 'emptied'))) {
+      this.finishReply(reply, {
+        status: 'done',
+        text: stray === null ? madeUpLine(label, language) : strayLine(stray, named, language),
+      });
+      return result;
+    }
     // In another language the length says nothing.
     const shorter =
       command === null
-        ? asksToShorten(author.text) &&
-          !/翻[譯译]|[譯译]成|[英日韓韩]文|translat/iu.test(author.text)
+        ? asksToShorten(author.text) && !asksToTranslate(author.text)
         : command.name === 'shorten' || command.prompt_id === 'builtin-shorten';
     /** Asked for less, and it is no less. Pictures and links do not count. */
     const noShorter = (text: string): boolean => {
@@ -1113,7 +1199,10 @@ export class ConversationService {
         status: 'done',
         text: [
           // The model may say it did all of it: what is true goes instead.
-          said === '' || unmet !== null ? rewroteLine(label, language) : said,
+          said === '' || unmet !== null
+            ? // One sentence changed is not 「全文」 rewritten.
+              rewroteLine(named === '' ? label : nameLabel(named, language), language)
+            : said,
           ...(unmet === null ? [] : [unmetLine(unmet, language)]),
           ...(marked === null ? [] : [overTargetLine(label, marked, language)]),
         ].join('\n\n'),
