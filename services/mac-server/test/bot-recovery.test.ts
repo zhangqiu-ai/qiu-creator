@@ -1,6 +1,6 @@
 import type { BotTask } from '@qiu-creator/contracts';
 import { describe, expect, it } from 'vitest';
-import { ask, botLab, held, results, says, send, sent, settled, uses } from './bot-steps.js';
+import { ask, botLab, held, results, says, send, sent, settled, setUp, uses } from './bot-steps.js';
 import { fail, ok, streamed } from './fake-ai.js';
 import type { TestServer } from './helpers.js';
 
@@ -284,17 +284,3 @@ describe('an empty answer', () => {
 
 const modelOf = (provider: (typeof PROVIDERS)[number]): { model?: string } =>
   provider === 'new-api' ? { model: 'relay-model' } : {};
-async function setUp(s: TestServer, provider: (typeof PROVIDERS)[number]): Promise<void> {
-  const relay = provider === 'new-api';
-  // The relay's stored address is never reached: the adapter goes to the fake.
-  const { notice } = await s.client.ai.setKey(
-    provider,
-    'fake-loop-key-0123456789',
-    ...(relay ? ['https://relay.invalid/v1'] : []),
-  );
-  await s.client.ai.consent(
-    provider,
-    notice.version,
-    ...(relay ? [notice.credential_id ?? ''] : []),
-  );
-}

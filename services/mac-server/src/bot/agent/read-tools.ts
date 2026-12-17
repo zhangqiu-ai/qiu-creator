@@ -24,6 +24,7 @@ import {
   rangeFor,
   rowsOf,
   rowOf,
+  type Filter,
 } from './find.js';
 import { checkedField, descriptionOn, hasDescription, platformsFor } from './platform-text.js';
 import { clockOf, RANGE_HELP, weekdayOf } from './time.js';
@@ -49,6 +50,36 @@ export function workOf(id: string, ctx: ToolContext) {
         : '沒有這件作品。先用 works_find 找，不要自己寫 id。',
     );
   return ctx.works.get(id);
+}
+
+/** What may stand in an order without naming anything: 「一點」 in 「改短一點」. */
+const COMMON = /[改短长写删减砍加点些段句篇字再一]/gu;
+/** The author's words that a condition other than `text` has to come from. */
+const SAID_AS: Readonly<Record<string, RegExp>> = {
+  date: /昨|今|明|前|上|这|本|去|天|日|周|月|年|刚|最近|day|week|month|last|recent/u,
+  status: /草稿|待发|审核|发布|发过|发的|draft|review|ready|publish/u,
+  type: /文章|图|视频|影片|article|image|video/u,
+  trash: /回收站|删/u,
+  hours: /点|早|晚|夜|午|clock|morning|night/u,
+  has_cover: /封面|cover/u,
+  platform: /公众号|小红书|抖音|视频号|平台|wechat|douyin|xiaohongshu|channels/u,
+};
+/**
+ * A look-up that came down to one work says which the author meant only when
+ * every condition of it is in what they said; `named` when that names it.
+ */
+function pickedBy(input: Filter, ctx: ToolContext, id: string): Pick<ToolOutcome, 'only'> {
+  const words = fold(ctx.asked);
+  const said = bare(ctx.asked);
+  const tokens = input.text?.split(/\s+/u).map(bare).filter(Boolean) ?? [];
+  const names = [input.project, input.tag, input.group].filter((x) => x !== undefined);
+  const others = Object.entries(SAID_AS).filter(([key]) => key in input);
+  const fits =
+    tokens.every((x) => x.length >= 2 && said.includes(x)) &&
+    names.every((x) => said.includes(bare(x))) &&
+    others.every(([, pattern]) => pattern.test(words));
+  if (!fits || tokens.length + names.length + others.length === 0) return {};
+  return { only: { id, named: tokens.some((x) => x.replace(COMMON, '').length >= 2) } };
 }
 
 const find = tool({
@@ -137,11 +168,8 @@ const find = tool({
         ? (groups?.find((g) => g.id === null)?.count ?? 0)
         : 0;
     const [one] = works;
-    const described = (input.text?.split(/\s+/u) ?? []).every((x) =>
-      bare(ctx.asked).includes(bare(x)),
-    );
     return {
-      ...(one !== undefined && works.length === 1 && described ? { only: one.id } : {}),
+      ...(one !== undefined && works.length === 1 ? pickedBy(input, ctx, one.id) : {}),
       data: {
         total: works.length,
         ...(groups === null

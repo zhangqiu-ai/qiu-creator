@@ -116,6 +116,29 @@ function headless(text: string): { rest: string; polite: boolean } {
   }
 }
 
+/** They want to see it, or nothing stored, before it is done: that is for a card. */
+const FIRST =
+  /(?:给|让|等|经|问)(?:过)?我(?:先|再)?(?:看|瞧|过目|审|确认|同意|点头|过一)|先(?:给我|让我|问我|确认)|\b(?:show|ask|let) me\b|\bbefore (?:you |saving|changing|writing)|(?:不要|别|不用|先不|不必|不准|don't|do not|without)\s*(?:再|急着|直接|现在|马上|先)*\s*(?:写进|写入|写到|存|保存|套用|应用|提交|执行|sav|apply|writ|commit)/u;
+const NOT_FIRST =
+  /(?:不用|不必|不要|无需|别|no need to|don't)(?:再|先)*(?:给|让|等|问|show|ask)(?:过)?(?:我|me)(?:看|确认)?/gu;
+/** 「朋友說，…」: what follows is what somebody else wants. */
+const REPORTS =
+  /(?:说|讲|建议|要求|提议|写道|回复|\bsays?|\bsaid|\bsuggests?|\btold (?:me|you))(?:了|过|的是)?$/u;
+const MYSELF = /(?<![跟对和给向告诉])我(?:想|要|是|再|来|就)*(?:说|讲|建议|要求)(?:了|过|的是)?$/u;
+const MYSELF_FIRST = /^我(?:是|想|就是|再)?(?:说|讲|希望|要求)/u;
+/** In front of 「把…」: only what it is about. Anybody else there is the one who wants it. */
+const ABOUT_IT = /(?:[这那]一?[篇个条件]|》|」|里面?|中|开头|结尾|正文|标题|段)$/u;
+
+/** A clause that begins with what is done: 「刪掉《甲》的第二段」. */
+export const isVerb = (text: string): boolean =>
+  new RegExp(`^(?:${VERB.edit}|${VERB.fill})[掉短长好]?(?:一下|一点)?$`, 'u').test(text);
+
+/** The message without what is not to be done: what the rest is about. */
+export const wanted = (words: string): string =>
+  clausesOf(words)
+    .filter((c) => !/不要|别|不用|不必|不准|先不|don't|do not/u.test(fold(c)))
+    .join('');
+
 /** Whether one clause orders this kind of change. `words`: the whole message. */
 function orders(clause: string, kind: Order, words: string, any = false): boolean {
   const read = fold(told(clause)).replace(DONT_MISS, '');
@@ -177,6 +200,11 @@ function orders(clause: string, kind: Order, words: string, any = false): boolea
     'u',
   ).exec(text);
   const { thing = '', rest = '' } = later?.groups ?? {};
+  const taking = thing.search(/把|将|让|叫/u);
+  const ahead = thing.slice(0, taking);
+  if (taking >= 0 && !ABOUT_IT.test(ahead) && !MYSELF.test(ahead)) return false;
+  if (/说|讲|建议|觉得|认为|希望|要求|要[我你]/u.test(thing.replace(MYSELF_FIRST, '')))
+    return false;
   if (later === null || SUBJECT.test(thing) || ASKING.test(thing) || NOT_BEFORE_VERB.test(thing))
     return false;
   return (
@@ -255,9 +283,15 @@ export function asked(
     (c, i) =>
       IF.test(headless(c).rest) && read.slice(i + 1).some((x) => ASKED.test(x) || ASKING.test(x)),
   );
+  // Up to the end of the sentence.
+  const reported = read.map((_, i) => {
+    const from = read.slice(0, i).findLastIndex((c) => /[。.！!？?；;\n]\s*$/u.test(c)) + 1;
+    return read.slice(from, i).some((c) => REPORTS.test(end(c)) && !MYSELF.test(end(c)));
+  });
   const clear = parts.map(
     (c, i) =>
       (thought < 0 || i < thought) &&
+      reported[i] !== true &&
       (orders(c, kind, `${before}\n${words}`) ||
         (kind === 'edit' && corrects(read[i] ?? '', read))),
   );
@@ -269,6 +303,10 @@ export function asked(
   const last = clear.lastIndexOf(true);
   // What was said last counts: 「改短。算了，不要改了」.
   if (kind !== 'stop' && left > last) return { asked: 'no', clauses: [] };
+  // 「不用給我看，直接改」 asks for the opposite.
+  const first = read.some((c) => FIRST.test(c.replace(NOT_FIRST, '')));
+  if (last >= 0 && first && (kind === 'create' || kind === 'edit' || kind === 'fill'))
+    return { asked: 'unsure', clauses: [] };
   const question = (c: string): boolean =>
     (ASKED.test(c) || ASKING.test(c)) && !headless(c).polite && !POLITE_TAIL.test(end(c));
   const verb = new RegExp(VERB[kind], 'u');

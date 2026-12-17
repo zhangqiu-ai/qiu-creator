@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
-import { AI_NOTICE_VERSION, type BotSendRequest, type BotTask } from '@qiu-creator/contracts';
+import {
+  AI_NOTICE_VERSION,
+  type AiProvider,
+  type BotSendRequest,
+  type BotTask,
+} from '@qiu-creator/contracts';
 import { afterEach } from 'vitest';
 import { MemorySecretStore } from '../src/ai/secret-store.js';
 import {
@@ -120,3 +125,19 @@ export const status = async (promise: Promise<unknown>): Promise<number | null> 
   );
 export const held = (reply: FakeReply, delayMs = 400): FakeReply => ({ ...reply, delayMs });
 export const sent = (seen: SeenRequest | undefined): string => JSON.stringify(seen?.body ?? {});
+
+/** Any provider, with a key and the author's consent. */
+export async function setUp(s: TestServer, provider: AiProvider): Promise<void> {
+  const relay = provider === 'new-api';
+  // The relay's stored address is never reached: the adapter goes to the fake.
+  const { notice } = await s.client.ai.setKey(
+    provider,
+    'fake-loop-key-0123456789',
+    ...(relay ? ['https://relay.invalid/v1'] : []),
+  );
+  await s.client.ai.consent(
+    provider,
+    notice.version,
+    ...(relay ? [notice.credential_id ?? ''] : []),
+  );
+}

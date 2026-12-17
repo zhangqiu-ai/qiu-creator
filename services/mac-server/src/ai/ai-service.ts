@@ -229,7 +229,9 @@ export interface AiChatAnswer {
 /** The remote state of a job that is one step of a tool loop, with what it may spend. */
 const chatStep = (ceiling: Ceiling) => ({ chat_step: true, ceiling });
 const ceilingOf = (state: unknown): Ceiling | null =>
-  isChatStep(state) ? ((state as { ceiling?: Ceiling }).ceiling ?? null) : null;
+  typeof state === 'object' && state !== null
+    ? ((state as { ceiling?: Ceiling }).ceiling ?? null)
+    : null;
 const isChatStep = (state: unknown): boolean =>
   typeof state === 'object' && state !== null && 'chat_step' in state;
 /** Follows the words of chat steps while they are written. */

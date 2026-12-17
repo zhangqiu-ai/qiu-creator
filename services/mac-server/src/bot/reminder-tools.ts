@@ -1426,6 +1426,16 @@ export function planReminder(
   };
 }
 
+/** The one time it was for has gone by while the card waited. */
+export const isPast = ({ input }: ReminderPending, now = Date.now()): boolean =>
+  input.frequency === 'once' && Date.parse(input.time) <= now;
+export const tooLate = (t: ReturnType<typeof translate>): string =>
+  t(
+    '卡片上的時間已經過了，沒有設定。請再說一次要什麼時候',
+    '卡片上的时间已经过了，没有设置。请再说一次要什么时候',
+    'The time on the card is already past, so nothing was set. Say again when you want it',
+  );
+
 /** The author said yes to what `planReminder` proposed. */
 export function confirmReminder(
   service: ReminderService,

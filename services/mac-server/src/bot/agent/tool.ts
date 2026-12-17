@@ -56,6 +56,10 @@ export interface ToolContext extends Services {
   openWork: string | undefined;
   /** Works that look-ups of this turn came down to. */
   found: readonly string[];
+  /** Those that went by a name the author used. */
+  named: readonly string[];
+  /** Works this turn made. */
+  made: readonly string[];
   /** What the turn can still spend. */
   left: Ceiling;
   history: BotTask[];
@@ -105,6 +109,8 @@ export interface Preview {
   effects: string[];
   cost_max_usd?: number | null;
   confirm_label: string;
+  /** What was worked out from the time it was said: a late yes does just that. */
+  fixed?: unknown;
 }
 
 /** A check of a work's publishing data that goes on after the reply. */
@@ -132,7 +138,7 @@ export interface ToolOutcome {
   propose?: Proposal;
   watch?: Watch;
   /** A look-up the author's words describe came down to this one work. */
-  only?: string;
+  only?: { id: string; named: boolean };
   /** The work it was about: the one 「它」 means next. */
   work?: { id: string; title: string; revision: string };
   /** For the author's list of steps. */
@@ -178,8 +184,14 @@ export interface Tool<S extends z.ZodType = z.ZodType> {
   kind?: (input: z.output<S>) => Kind;
   /** What it changes: a work or a reminder; null for something new. */
   target?: (input: z.output<S>) => { work: string } | { reminder: string } | null;
-  /** Whether the order reaches as far as this input: 「標題改短」 not to the text. */
-  within?: (input: z.output<S>, orders: string) => boolean;
+  /** The changes it makes, each with an order of its own: the title is one, the text another. */
+  parts?: (input: z.output<S>) => z.output<S>[];
+  /**
+   * Whether the order reaches as far as this input: 「標題改短」 not to the
+   * text. `around`: the rest of the message and the one before, where the order
+   * itself is silent.
+   */
+  within?: (input: z.output<S>, order: string, around: readonly string[]) => boolean;
   /** Checks the input as `run` does, and says what it would do. */
   preview?: (input: z.output<S>, ctx: ToolContext) => Preview;
   /** Both on one card, when neither was done yet. Without it the later one counts. */
@@ -203,6 +215,8 @@ export interface Tool<S extends z.ZodType = z.ZodType> {
 export interface Call {
   /** The AI job the call came from. */
   job: string;
+  /** Of a card the author said yes to: `Preview.fixed`. */
+  fixed?: unknown;
   /** Records the outcome; call it inside the transaction that makes the change. */
   save: (outcome: ToolOutcome) => void;
   /** Records the job that does the work; call it in the transaction that queues it. */
@@ -211,14 +225,15 @@ export interface Call {
 
 /** Keeps the input's type between `schema` and `run`; from outside, any input is checked first. */
 export function tool<S extends z.ZodType>(definition: Tool<S>): Tool {
-  const { finish, run, stopped, kind, target, within, preview, merge, ...rest } = definition;
+  const { finish, run, stopped, kind, target, within, parts, preview, merge, ...rest } = definition;
   const { schema } = definition;
   return {
     ...rest,
     run: (input, ctx, call) => run(schema.parse(input), ctx, call),
     ...(kind && { kind: (input) => kind(schema.parse(input)) }),
     ...(target && { target: (input) => target(schema.parse(input)) }),
-    ...(within && { within: (input, orders) => within(schema.parse(input), orders) }),
+    ...(within && { within: (input, order, around) => within(schema.parse(input), order, around) }),
+    ...(parts && { parts: (input) => parts(schema.parse(input)) }),
     ...(preview && { preview: (input, ctx) => preview(schema.parse(input), ctx) }),
     ...(merge && {
       merge: (a, b, ctx) => merge(schema.parse(a), schema.parse(b), ctx),

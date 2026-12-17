@@ -64,7 +64,7 @@ import { claimsChange, Failure, failureOf, failureText } from './agent/words.js'
 import { ORDER_TOOLS } from './agent/write-tools.js';
 import { LoopxController } from './loopx.js';
 import { deadline, describeCheck, offlineCommand } from './offline.js';
-import { confirmReminder } from './reminder-tools.js';
+import { confirmReminder, isPast, tooLate } from './reminder-tools.js';
 import { confirmMemory, language, translate, type Pending, type PendingCall } from './tools.js';
 
 type RetryInput = z.output<typeof BotRetryRequestSchema>;
@@ -124,6 +124,7 @@ function forget(r: State): void {
   r.results = [];
   r.seen = {};
   r.found = [];
+  r.named = [];
   r.memories = [];
   r.read = [];
 }
@@ -533,7 +534,10 @@ export class BotService {
       const original = this.principal(r);
       p.approved = input.approve;
       if (!input.approve) this.closeCard(r, p, 'cancelled');
-      else if (
+      else if (p.pending.kind === 'reminder' && isPast(p.pending.data)) {
+        const why = tooLate(said(r));
+        this.notDone(r, p, why, why, why);
+      } else if (
         p.pending.kind === 'call' ||
         // Takes back what the model is being sent: done once it has answered.
         (r.phase !== 'wait' && p.pending.kind === 'memory' && p.pending.data.op !== 'remember')
@@ -646,7 +650,7 @@ export class BotService {
       }
       delete p.pending;
       const { calls, base } = pending.data;
-      r.calls = calls.map(({ name, input, from }): CallRecord => {
+      r.calls = calls.map(({ name, input, from, fixed }): CallRecord => {
         r.count += 1;
         const ref = `r${String(r.count)}`;
         return {
@@ -656,6 +660,7 @@ export class BotService {
           state: 'todo',
           approved: id,
           ...(base === undefined ? {} : { base }),
+          ...(fixed === undefined ? {} : { fixed }),
         };
       });
       r.phase = 'tools';
@@ -663,9 +668,21 @@ export class BotService {
       return true;
     }
   }
+  /** What a confirmed card did before it broke off or was stopped. */
+  private didOf(r: Run, p: ProposalRecord): string {
+    const did = r.calls.flatMap((c) => (c.approved === p.card.id ? (c.did ?? []) : []));
+    const list = did.join(said(r)('、', '、', ', '));
+    return list === ''
+      ? ''
+      : said(r)(
+          `做了：${list}，可以撤銷。`,
+          `做了：${list}，可以撤销。`,
+          `Done, and can be undone: ${list}. `,
+        );
+  }
   private notDone(r: Run, p: ProposalRecord, ...why: Parameters<Say>) {
     p.card.state = 'failed';
-    p.card.outcome = said(r)(...why);
+    p.card.outcome = this.didOf(r, p) + said(r)(...why);
     delete p.pending;
     r.broken = true;
   }
@@ -686,6 +703,13 @@ export class BotService {
       replaced: t('已由較新的取代', '已由较新的取代', 'Replaced by a newer one'),
     }[state];
     delete p.pending;
+    const did = state === 'cancelled' ? this.didOf(r, p) : '';
+    if (did !== '')
+      p.card.outcome = t(
+        `停下來了。${did}其他沒有做。`,
+        `停下来了。${did}其他没有做。`,
+        `Stopped. ${did}The rest was not done.`,
+      );
   }
 
   cancel(id: string) {
@@ -820,6 +844,12 @@ export class BotService {
       r.tools = [];
       r.before = r.count - r.calls.length;
       r.fails = {};
+      const answered = r.log.at(-1)?.role === 'assistant';
+      if (record === undefined && (r.calls.some((c) => c.approved !== undefined) || answered)) {
+        // The yes was for that one time. Whatever is left is asked about again.
+        forget(r);
+        r.proposals = r.proposals.filter((p) => p.card.state !== 'failed');
+      }
       if (record?.again?.name === 'article_edit') {
         // Written for the text as it was then: the model does it again from the latest.
         forget(r);
@@ -881,7 +911,8 @@ export class BotService {
       const r = unpack(this.row(id));
       if (r.joins.some((j) => j.key === input.idempotency_key)) return;
       const live = r.job === null ? undefined : this.live.get(r.job);
-      const working = r.task.status === 'queued' || r.task.status === 'running';
+      const working =
+        r.phase !== 'wait' && (r.task.status === 'queued' || r.task.status === 'running');
       const own = r.only !== undefined || r.calls.some((c) => c.approved !== undefined);
       if (!working || own || (live?.text ?? '') !== '')
         throw CONFLICT('The reply is being written: send it as a message');
@@ -1069,9 +1100,8 @@ export class BotService {
   private end(r: Run, status: 'failed' | 'cancelled' | 'succeeded', reply: string) {
     const { task } = r;
     for (const p of r.proposals) {
-      const open =
-        r.queue.includes(p.card.id) ||
-        r.calls.some((c) => c.approved === p.card.id && c.state !== 'done');
+      // `hand` takes the calls away once all of them have ended.
+      const open = r.queue.includes(p.card.id) || r.calls.some((c) => c.approved === p.card.id);
       if (p.card.state === 'pending' || (open && status === 'cancelled'))
         this.closeCard(r, p, 'cancelled');
       else if (open) this.notDone(r, p, '沒有做成', '没有做成', 'This did not work');
@@ -1416,6 +1446,10 @@ export class BotService {
       workId: r.task.work_id,
       openWork: r.sentWork,
       found: r.found,
+      named: r.named,
+      made: r.changes.flatMap(({ change, undo }) =>
+        change.state === 'done' && undo?.kind === 'create' ? [undo.work_id] : [],
+      ),
       left: this.left(r),
       seen: r.seen,
       provider: { provider: this.provider(r), model: r.choice?.model ?? r.input.model },
@@ -1671,7 +1705,6 @@ export class BotService {
   }
   /** Goes on waiting, or ends when nothing is left to wait for. */
   private settleWait(r: Run) {
-    const { task } = r;
     const pending = r.proposals.filter((p) => p.card.state === 'pending');
     // Still working: the cards are answered before the reply is written.
     if (r.phase !== 'wait') {
@@ -1684,6 +1717,8 @@ export class BotService {
       this.save(r);
       return;
     }
+    // Only now: what was just done can have put another in its place.
+    const { task } = r;
     if (pending.length === 0 && r.watch === undefined) {
       const declined =
         r.proposals.some((p) => p.card.state === 'cancelled') &&
@@ -1808,6 +1843,7 @@ export class BotService {
       const recorded = { done: false };
       const outcome = await tool.run(input.data, ctx, {
         job: c.from,
+        fixed: c.fixed,
         save: (done) => {
           recorded.done = true;
           this.update(r, (now) => {
@@ -1877,7 +1913,14 @@ export class BotService {
       detail: row?.title ?? plan.subject.slice(0, 60),
       propose: {
         about: `call:${about === null ? `${tool.name}:${subject}` : Object.values(about).join()}`,
-        pending: { kind: 'call', data: { calls, work: plan.work, base } },
+        pending: {
+          kind: 'call',
+          data: {
+            calls: calls.map((x, i) => ({ ...x, fixed: plans[i]?.fixed })),
+            work: plan.work,
+            base,
+          },
+        },
         card: {
           action: 'other',
           question: one ? plan.question : t('要這樣做嗎？', '要这样做吗？', 'Do all of this?'),
@@ -1937,7 +1980,11 @@ export class BotService {
     if (outcome.cards?.length) r.results.push([c.ref, outcome.cards]);
     for (const use of outcome.used ?? [])
       r.read = [...r.read.filter((u) => u.kind !== use.kind || u.id !== use.id), use];
-    if (outcome.only !== undefined && !r.found.includes(outcome.only)) r.found.push(outcome.only);
+    if (outcome.only) {
+      const { id, named } = outcome.only;
+      if (!r.found.includes(id)) r.found.push(id);
+      if (named && !r.named.includes(id)) r.named.push(id);
+    }
     if (outcome.seen) r.seen[outcome.seen.id] = outcome.seen.revision;
     if (outcome.range) {
       r.task.range = outcome.range;
@@ -1948,7 +1995,10 @@ export class BotService {
       r.task.work_title = outcome.work.title;
       r.revision = outcome.work.revision;
     }
-    for (const done of outcome.done ?? []) this.change(r, c, done);
+    for (const done of outcome.done ?? []) {
+      this.change(r, c, done);
+      if (done.change.state === 'done') c.did = [...(c.did ?? []), done.change.label];
+    }
     if (outcome.propose) this.propose(r, c, outcome.propose);
     if (outcome.watch) {
       r.watch = outcome.watch;

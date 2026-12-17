@@ -15,6 +15,8 @@ export interface PendingCall {
     input: unknown;
     /** The AI job it came from. */
     from: string;
+    /** What the tool worked out for the card (`Preview.fixed`). */
+    fixed?: unknown;
   }[];
   work: string | null;
   /** The revision it was written for. */

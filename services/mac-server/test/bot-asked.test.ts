@@ -213,7 +213,8 @@ describe('what an order is about', () => {
   const is = (target: string, words: string, more: Partial<Known> = {}, kind: Order = 'edit') => {
     const { asked: said, clauses } = asked(words, kind);
     expect(said).toBe('clear');
-    return meant(target, words, clauses, { ...known, ...more });
+    const at = { ...known, ...more };
+    return clauses.some((c, i) => meant(target, words, c, clauses.slice(0, i), at));
   };
   it('is the open one, unless another is named', () => {
     const open = { open: '雨天修傘' };
@@ -226,6 +227,15 @@ describe('what an order is about', () => {
     expect(is('陽台的貓', '參考《陽台的貓》，把這篇改短', open)).toBe(false);
     expect(is('涼皮店的早晨', '不是這篇，我是說涼皮店那篇，開頭加一句「早。」', open)).toBe(true);
     expect(is('標題寫法', '把標題改短', open)).toBe(false);
+  });
+  it('may come after the verb, but not after words that make it something else', () => {
+    const open = { open: '雨天修傘' };
+    for (const words of ['刪掉《陽台的貓》的第二段', '幫我改短《陽台的貓》'])
+      expect(is('陽台的貓', words), words).toBe(true);
+    expect(is('陽台的貓', '按照《雨天修傘》的結構改短《陽台的貓》')).toBe(true);
+    expect(is('雨天修傘', '按照《雨天修傘》的結構改短《陽台的貓》')).toBe(false);
+    for (const words of ['用《陽台的貓》的開頭改寫這篇', '把《陽台的貓》的結尾搬到這篇，改短'])
+      expect(is('陽台的貓', words, open), words).toBe(false);
   });
   it('is named by a title, or by a part only one title has', () => {
     expect(is('雨天修傘', '把《雨天修傘》改短')).toBe(true);

@@ -9,16 +9,20 @@ import {
   type Platform,
   type Work,
 } from '@qiu-creator/contracts';
-import { lineChanges, splitLines } from '@qiu-creator/domain';
+import { lineChanges } from '@qiu-creator/domain';
 import { z } from 'zod';
 import { redoLine, referenceChanges } from '../../ai/references.js';
 import { ServiceError } from '../../errors.js';
 import { fold } from '../../memory/retrieval.js';
 import {
+  confirmReminder,
   describeReminder,
   executeReminder,
+  isPast,
   planReminder,
+  tooLate,
   type ReminderInput,
+  type ReminderPending,
 } from '../reminder-tools.js';
 import { PLATFORM_NAMES, platformName, projectOf } from './find.js';
 import { countChars, workOf } from './read-tools.js';
@@ -225,26 +229,79 @@ function rewritten(
   return { work, before, after };
 }
 
+/** How much of one change is shown, and how many of them. */
 const EXCERPT = 120;
+const PLACES = 6;
 const excerpt = (text: string): string => {
   const plain = text.trim().replace(/\s+/gu, ' ');
   return plain.length <= EXCERPT ? plain : `${plain.slice(0, EXCERPT)}…`;
 };
-/** The first few places where the text changes, old above new. */
+/** What stays the same beside a change, so that it can be found. */
+const BESIDE = 12;
+const sentences = (text: string): string[] =>
+  text.match(/[^。！？!?\n]*(?:[。！？!?]+|\n|$)/gu) ?? [];
+/** The two texts around where they differ. `cut`: there is more of it than is shown. */
+function around(before: string, after: string): { old: string; next: string; cut: boolean } {
+  const [a, b] = [Array.from(before), Array.from(after)];
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (
+    tail < Math.min(a.length, b.length) - head &&
+    a[a.length - 1 - tail] === b[b.length - 1 - tail]
+  )
+    tail++;
+  const from = Math.max(0, head - BESIDE);
+  let cut = false;
+  const part = (text: string[]): string => {
+    const end = text.length - tail;
+    const to = Math.min(text.length, end + BESIDE, from + EXCERPT);
+    if (to < end) cut = true;
+    const shown = text.slice(from, to).join('').trim().replace(/\s+/gu, ' ');
+    return shown === '' || end === 0
+      ? shown
+      : `${from > 0 ? '…' : ''}${shown}${to < text.length ? '…' : ''}`;
+  };
+  return { old: part(a), next: part(b), cut };
+}
+/** Where the text changes, old above new, sentence by sentence; what is left out is counted. */
 function differences(before: string, after: string, { t }: ToolContext): string[] {
-  const all = lineChanges(splitLines(before), splitLines(after));
-  const shown = all.slice(0, 3).map(({ removed, added }) => {
-    const [old, next] = [excerpt(removed.join('\n')), excerpt(added.join('\n'))];
-    return next === ''
-      ? t(`刪掉「${old}」`, `删掉「${old}」`, `Remove “${old}”`)
-      : old === ''
-        ? t(`加上「${next}」`, `加上「${next}」`, `Add “${next}”`)
-        : `「${old}」\n→「${next}」`;
+  const all = lineChanges(sentences(before), sentences(after));
+  let long = 0;
+  const shown = all.slice(0, PLACES).map(({ removed, added }) => {
+    const { old, next, cut } = around(removed.join(''), added.join(''));
+    if (cut) long += 1;
+    return next === old
+      ? t('只有空白或換行不同', '只有空白或换行不同', 'Only spaces or line breaks differ')
+      : next === ''
+        ? t(`刪掉「${old}」`, `删掉「${old}」`, `Remove “${old}”`)
+        : old === ''
+          ? t(`加上「${next}」`, `加上「${next}」`, `Add “${next}”`)
+          : `「${old}」\n→「${next}」`;
   });
   const more = String(all.length - shown.length);
-  return all.length === shown.length
-    ? shown
-    : [...shown, t(`另外還有 ${more} 處`, `另外还有 ${more} 处`, `and ${more} more places`)];
+  const cuts = String(long);
+  return [
+    ...shown,
+    ...(long === 0
+      ? []
+      : [
+          t(
+            `其中 ${cuts} 處較長，只列出開頭`,
+            `其中 ${cuts} 处较长，只列出开头`,
+            `${cuts} of these are long; only the beginning is shown`,
+          ),
+        ]),
+    ...(all.length === shown.length
+      ? []
+      : [
+          t(
+            `另外還有 ${more} 處沒有列出`,
+            `另外还有 ${more} 处没有列出`,
+            `${more} more places are not shown`,
+          ),
+        ]),
+  ];
 }
 
 const edit = tool({
@@ -310,15 +367,33 @@ const edit = tool({
       author_words: later.author_words,
     };
   },
-  within: (input, orders) => {
-    const said = fold(orders);
+  parts: ({ title, ...input }) =>
+    input.edits === undefined && input.markdown === undefined
+      ? [{ ...input, title }]
+      : [
+          ...(title === undefined
+            ? []
+            : [{ ...input, edits: undefined, markdown: undefined, title }]),
+          input,
+        ],
+  within: (input, order, rest) => {
     const body = input.edits !== undefined || input.markdown !== undefined;
-    const whole = /翻译|译|重写|改写|整篇|全文|translate|rewrite/u.test(said);
-    const named = /标题|题目|名字|叫|title/u.test(said);
-    const other =
-      /正文|内容|段|句|字|词|开头|结尾|文章|[这那]篇|text|paragraph|sentence|article|draft|intro|ending/u.test(
-        said.replace(/(?:文章|[这那]一?篇)的?(?=标题|题目|名字)/gu, ''),
-      );
+    const about = (text: string) => {
+      const said = fold(text);
+      const whole = /翻译|译|重写|改写|整篇|全文|translate|rewrite/u.test(said);
+      const named = /标题|题目|名字|叫|title/u.test(said);
+      const other =
+        /正文|内容|段|句|字|词|开头|结尾|文章|[这那]篇|text|paragraph|sentence|article|draft|intro|ending/u.test(
+          said.replace(/(?:文章|[这那]一?篇)的?(?=标题|题目|名字)/gu, ''),
+        );
+      return whole || named || other ? { whole, named, other } : undefined;
+    };
+    const { whole, named, other } = about(order) ??
+      rest.map(about).find((x) => x !== undefined) ?? {
+        whole: false,
+        named: false,
+        other: false,
+      };
     if (body && named && !other && !whole) return false;
     return input.title === undefined || named || whole;
   },
@@ -422,19 +497,24 @@ const FIELD_WORDS: Record<ExtractFieldResult['field'], RegExp> = {
   cover: /封面|cover/u,
 };
 
-/** What a call to `platform_fill` can cost at most; null when the price is unknown. */
+/** What a call to `platform_fill` can cost at most: `usd` is null when the price is unknown. */
 const fillCost = (
   work_id: string,
   [first = 'xiaohongshu', ...rest]: readonly Platform[],
   fields: ExtractFieldResult['field'][] | undefined,
   ctx: ToolContext,
-): number | null =>
-  ctx.extract.estimate(work_id, {
+): { usd: number | null; tokens: number } => {
+  const { estimate } = ctx.extract.estimate(work_id, {
     platform: first,
     platforms: [first, ...rest],
     ...(fields === undefined ? {} : { fields: [...new Set(fields)] }),
     ...ctx.provider,
-  }).estimate.max_cost_usd;
+  });
+  return {
+    usd: estimate.max_cost_usd,
+    tokens: estimate.input_tokens + estimate.max_output_tokens,
+  };
+};
 
 const fill = tool({
   name: 'platform_fill',
@@ -465,12 +545,19 @@ const fill = tool({
         : undefined,
   }),
   target: ({ work_id }) => ({ work: work_id }),
-  within: ({ platforms, fields }, orders) => {
-    const said = fold(orders);
-    const named = PlatformSchema.options.filter((p) => said.includes(fold(PLATFORM_NAMES[p])));
+  parts: (input) => input.platforms.map((p) => ({ ...input, platforms: [p] })),
+  within: ({ platforms, fields }, order, rest) => {
+    const first = <T>(of: (said: string) => T[]): T[] =>
+      [order, ...rest].map((text) => of(fold(text))).find((x) => x.length > 0) ?? [];
+    const named = first((said) =>
+      PlatformSchema.options.filter((p) => said.includes(fold(PLATFORM_NAMES[p]))),
+    );
     if (named.length > 0 && platforms.some((p) => !named.includes(p))) return false;
-    const wanted = PublishFieldSchema.options.filter((f) => FIELD_WORDS[f].test(said));
-    if (wanted.length === 0 || /资料|全部|所有|都补|补齐/u.test(said)) return true;
+    if (/资料|全部|所有|都补|补齐/u.test(fold(order))) return true;
+    const wanted = first((said) =>
+      PublishFieldSchema.options.filter((f) => FIELD_WORDS[f].test(said)),
+    );
+    if (wanted.length === 0) return true;
     return fields !== undefined && fields.every((f) => wanted.includes(f));
   },
   preview: ({ work_id, platforms, fields }, ctx): Preview => {
@@ -478,6 +565,8 @@ const fill = tool({
     const work = workOf(work_id, ctx);
     const names = platformsFor(work.type, platforms).platforms.map((p) => platformName(p, ctx));
     const sep = t('、', '、', ', ');
+    const most = fillCost(work_id, platforms, fields, ctx);
+    const tokens = most.tokens.toLocaleString('en-US');
     return {
       work: work.id,
       question: t('要補這些平台資料嗎？', '要补这些平台资料吗？', 'Fill in this platform data?'),
@@ -490,8 +579,17 @@ const fill = tool({
           '只补空着的，自己填过的不动',
           'Only what is empty; what you wrote stays',
         ),
+        ...(most.usd === null
+          ? [
+              t(
+                `會用 AI，這個模型的價格不明，最多 ${tokens} tokens`,
+                `会用 AI，这个模型的价格不明，最多 ${tokens} tokens`,
+                `Uses AI at an unknown price: ${tokens} tokens at most`,
+              ),
+            ]
+          : []),
       ],
-      cost_max_usd: fillCost(work_id, platforms, fields, ctx),
+      cost_max_usd: most.usd,
       confirm_label: t('補上', '补上', 'Fill in'),
     };
   },
@@ -514,7 +612,7 @@ const fill = tool({
         ),
       );
     const most = fillCost(work_id, wanted, fields, ctx);
-    if (most !== null && most > ctx.left.usd)
+    if (most.usd === null ? most.tokens > ctx.left.tokens : most.usd > ctx.left.usd)
       throw new ToolError(
         '這一輪剩下的費用不夠補平台資料，沒有執行。告訴作者可以另外再要求一次。',
         ctx.t(
@@ -526,14 +624,19 @@ const fill = tool({
     try {
       return ctx.db.transaction(() => {
         // One AI call for every platform (QC-266).
-        const { job, in_progress } = ctx.extract.create(work.id, {
-          platform: first,
-          platforms: wanted,
-          ...(fields === undefined ? {} : { fields: [...new Set(fields)] }),
-          ...ctx.provider,
-          language: ctx.input.language,
-          interface_language: ctx.input.interface_language,
-        });
+        const { job, in_progress } = ctx.extract.create(
+          work.id,
+          {
+            platform: first,
+            platforms: wanted,
+            ...(fields === undefined ? {} : { fields: [...new Set(fields)] }),
+            ...ctx.provider,
+            language: ctx.input.language,
+            interface_language: ctx.input.interface_language,
+          },
+          // Rewrites and tries after a failure included, never more than was said.
+          { usd: most.usd ?? ctx.left.usd, tokens: most.tokens },
+        );
         if (in_progress)
           throw new ToolError('同一份平台資料正在別的地方補，沒有重複送出。請作者稍後再看。');
         call.wait(job.id);
@@ -904,6 +1007,7 @@ const changeReminder = tool({
     );
     if (pending === undefined) throw new ToolError(`沒有改。${reply}`);
     return {
+      fixed: pending,
       work: null,
       question: {
         update: t('要改這個提醒嗎？', '要改这个提醒吗？', 'Change this reminder?'),
@@ -940,16 +1044,23 @@ const changeReminder = tool({
     ctx.db
       .transaction(() => {
         const before = on();
-        const outcome = executeReminder(
-          ctx.reminders,
-          ctx.actor,
-          reminderInput(ACTIONS[input.action], { ...input, query: goal.title }),
-          ctx.lang,
-          ctx.zone,
-          input.action === 'update'
-            ? spoken(ctx, input.title ?? goal.title, input.author_words)
-            : undefined,
-        );
+        const fixed = call.fixed as ReminderPending | undefined;
+        if (fixed && isPast(fixed)) throw new ToolError('時間已經過了，沒有改。', tooLate(t));
+        const outcome = fixed
+          ? {
+              mutated: true,
+              reply: confirmReminder(ctx.reminders, ctx.actor, fixed, ctx.lang),
+            }
+          : executeReminder(
+              ctx.reminders,
+              ctx.actor,
+              reminderInput(ACTIONS[input.action], { ...input, query: goal.title }),
+              ctx.lang,
+              ctx.zone,
+              input.action === 'update'
+                ? spoken(ctx, input.title ?? goal.title, input.author_words)
+                : undefined,
+            );
         if (!outcome.mutated) throw new ToolError(`沒有改。${outcome.reply}`);
         const after = on();
         const rule = ctx.reminders.list(ctx.actor).rules.find((r) => r.id === after?.id);

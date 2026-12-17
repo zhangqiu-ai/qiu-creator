@@ -1,5 +1,5 @@
 import { fold } from '../../memory/retrieval.js';
-import { bare, clausesOf } from './authorize.js';
+import { bare, clausesOf, isVerb } from './authorize.js';
 
 /** Something an order can be about. */
 export interface Named {
@@ -14,6 +14,10 @@ interface Pointing {
   here: boolean;
   /** 「昨天那篇」: one that has to be looked up. */
   other: boolean;
+  /** 「參考《甲》」: named as an example, never to be changed. */
+  like: Set<string>;
+  /** Named, but not plainly as what it is done to. */
+  vague: boolean;
 }
 
 /** What comes after is what it becomes, not what it is. */
@@ -27,9 +31,39 @@ const PART = /^(?:标题|正文|开头|结尾|中间|文章|内容|全文|第.�
 const ORDINAL = /第([一二三四五六七八九十]|\d{1,2})(?:篇|个|件)(?!段|句|字|词|标题|部分)/u;
 const DIGITS = '一二三四五六七八九十';
 
-function pointing(clause: string, words: string, all: readonly Named[], shown: readonly Named[]) {
-  const found: Pointing = { ids: new Set(), here: false, other: false };
-  const text = fold(clause).replace(BECOMES, '');
+const THING = '(?:《[^》]*》|「[^」]*」|.{1,16}?[这那]一?[篇个条件])';
+const ASIDE =
+  '(?:那样|这样|一样|似的|差不多|那么|这么|的(?:风格|写法|语气|口吻|结构|样子|格式|感觉|节奏))';
+/** An example comes with a word before it, or one after. */
+const EXAMPLE = new RegExp(
+  `(?:参考|参照|借鉴|模仿|仿照|仿|照着?|按照?|依照?|根据|学|像|比照?|类似)(?:一下|下)?${THING}${ASIDE}*(?:来|去)?|(?:跟|和|与|同)?${THING}${ASIDE}(?:来|去)?`,
+  'gu',
+);
+
+function pointing(
+  clause: string,
+  words: string,
+  all: readonly Named[],
+  shown: readonly Named[],
+): Pointing {
+  const found: Pointing = {
+    ids: new Set(),
+    here: false,
+    other: false,
+    like: new Set(),
+    vague: false,
+  };
+  const text = fold(clause)
+    .replace(BECOMES, '')
+    .replace(EXAMPLE, (example) => {
+      const said = bare(example);
+      const phrase = /(.*?)[这那]一?[篇个条件]/u.exec(said)?.[1];
+      for (const { id, title } of all)
+        if (bare(title).length >= 2 && said.includes(bare(title))) found.like.add(id);
+      if (phrase !== undefined && found.like.size === 0)
+        for (const { id } of longest(phrase, all).matches) found.like.add(id);
+      return '，';
+    });
   const said = bare(text);
   const whole = bare(words);
   // The whole title, also one with a comma in it.
@@ -44,13 +78,27 @@ function pointing(clause: string, words: string, all: readonly Named[], shown: r
   for (const { id, title } of titled)
     if (!titled.some((x) => x.title !== title && bare(x.title).includes(bare(title))))
       found.ids.add(id);
+  // 《甲》 right after 把 or the verb, or first: anything else before it needs a look.
+  const names = titled.map((x) => bare(x.title)).sort((a, b) => b.length - a.length);
+  const rest = (before: string): string =>
+    names
+      .reduce((s, name) => s.replaceAll(name, ''), bare(before))
+      .replace(FILLER, '')
+      .replace(FILLER, '');
+  const plain = (before: string): boolean => /^[短长好]?$|的$/u.test(before) || isVerb(before);
+  for (const { id, title } of titled)
+    if (found.ids.has(id)) {
+      const at = said.indexOf(bare(title));
+      if (at > 0 && !plain(rest(said.slice(0, at)))) found.vague = true;
+    }
   for (const [, before = '', which] of text.matchAll(DEMONSTRATIVE)) {
     const phrase = bare(before.replace(/[《》「」“”"]/gu, '').replace(FILLER, '')).replace(
       /^(?:讲|写|说|关于)|的$/gu,
       '',
     );
-    const matches = longest(phrase, all);
+    const { matches, before: ahead } = longest(phrase, all);
     for (const { id } of matches) found.ids.add(id);
+    if (matches.length > 0 && !plain(rest(ahead))) found.vague = true;
     if (matches.length > 0) continue;
     if (which === '这' || phrase.length < 2) found.here = true;
     else found.other = true;
@@ -67,13 +115,16 @@ function pointing(clause: string, words: string, all: readonly Named[], shown: r
 }
 
 /** The things whose title has the end of `phrase` in it, as much of it as any has. */
-function longest(phrase: string, all: readonly Named[]): readonly Named[] {
+function longest(
+  phrase: string,
+  all: readonly Named[],
+): { matches: readonly Named[]; before: string } {
   for (let from = 0; from <= phrase.length - 2; from++) {
     const part = phrase.slice(from);
     const matches = all.filter((x) => bare(x.title).includes(part));
-    if (matches.length > 0) return matches;
+    if (matches.length > 0) return { matches, before: phrase.slice(0, from) };
   }
-  return [];
+  return { matches: [], before: phrase };
 }
 
 export interface Known {
@@ -83,48 +134,67 @@ export interface Known {
   open: string | undefined;
   /** What look-ups this turn came down to, each to a single one. */
   found: readonly string[];
+  /** Those of them that went by words of the author's that name it. */
+  named?: readonly string[];
+  /** What was made for this very message. */
+  made?: readonly string[];
   /** What the last turn was about, and the list it showed. */
   last: string | undefined;
   shown: readonly Named[];
 }
 
+const points = (p: Pointing): boolean => p.ids.size > 0 || p.here || p.other;
+
+/** Whether the clause says by itself which one it is about. */
+export const refers = (clause: string, words: string, { all, shown }: Known): boolean =>
+  points(pointing(clause, words, all, shown));
+
 /**
- * Whether the author meant this one, and no other could be meant (QC-285). What
- * the model read along the way never counts: a text can ask for another work.
+ * Whether the author meant this one with the order in `clause`, and no other
+ * could be meant (QC-285). What the model read along the way never counts: a
+ * text can ask for another work. `earlier`: the orders before it, for 「把《甲》
+ * 改短，再口語一點」.
  */
-export function meant(target: string, words: string, orders: string[], known: Known): boolean {
-  const { all, shown } = known;
-  const read = (clauses: string[]): Pointing =>
-    clauses
-      .map((c) => pointing(c, words, all, shown))
-      .reduce<Pointing>(
-        (a, b) => ({
-          ids: new Set([...a.ids, ...b.ids]),
-          here: a.here || b.here,
-          other: a.other || b.other,
-        }),
-        { ids: new Set(), here: false, other: false },
-      );
-  const [only] = known.found;
-  const looked = known.found.length === 1 ? only : undefined;
+export function meant(
+  target: string,
+  words: string,
+  clause: string,
+  earlier: readonly string[],
+  known: Known,
+): boolean {
+  const { all, shown, open, last } = known;
+  const point = (c: string): Pointing => pointing(c, words, all, shown);
+  const one = (ids: readonly string[] = []): string | undefined =>
+    new Set(ids).size === 1 ? ids[0] : undefined;
+  const looked = one(known.found);
   const title = (id: string): string => bare(all.find((x) => x.id === id)?.title ?? '');
-  const single = ({ ids }: Pointing): boolean =>
+  const single = ({ ids, vague }: Pointing): boolean =>
+    !vague &&
     ids.has(target) &&
-    (target === known.open ||
+    (target === open ||
       target === looked ||
       (all.filter((x) => bare(x.title) === title(target)).length === 1 && named(ids)));
   // 「陽台那篇」 fits two: which one is not known. 《甲》和《乙》 are both meant.
   const named = (ids: Set<string>): boolean =>
     ids.size === 1 || [...ids].every((id) => bare(words).includes(title(id)));
 
-  const order = read(orders);
+  const own = point(clause);
+  const order = points(own) ? own : (earlier.map(point).findLast(points) ?? own);
+  // 「寫一篇關於河流的，並準備公眾號資料」: what else could it be.
+  const made = known.made ?? [];
+  if (made.includes(target) && one(made) === target && [...own.ids].every((id) => id === target))
+    return true;
   if (order.ids.size > 0) return single(order);
   if (order.other) return target === looked;
-  const open = /不是(?:这|这一)(?:篇|个|件)/u.test(fold(words)) ? undefined : known.open;
-  const rest = read(clausesOf(words));
-  const elsewhere = rest.ids.size > 0 || rest.other;
-  if (order.here || !elsewhere) return target === (open ?? looked ?? known.last);
+  const said = clausesOf(words).map(point);
+  if (said.some((p) => p.like.has(target))) return false;
+  if (order.here) return target === (open ?? last);
   // Named in another part of the message: only when nothing else can be meant.
-  if (open !== undefined && !(rest.ids.size === 1 && rest.ids.has(open))) return false;
-  return rest.ids.size > 0 ? rest.ids.size === 1 && single(rest) : target === looked;
+  const ids = new Set(said.flatMap((p) => [...p.ids]));
+  const there: Pointing = { ...order, ids, vague: said.some((p) => p.vague) };
+  const here = /不是(?:这|这一)(?:篇|个|件)/u.test(fold(words)) ? undefined : open;
+  if (ids.size === 0 && !said.some((p) => p.other))
+    return target === (here ?? one(known.named) ?? last);
+  if (here !== undefined && !(ids.size === 1 && ids.has(here))) return false;
+  return ids.size > 0 ? ids.size === 1 && single(there) : target === looked;
 }

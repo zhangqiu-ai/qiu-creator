@@ -37,6 +37,10 @@ export interface CallRecord {
   approved?: string;
   /** The revision that card was about. */
   base?: string;
+  /** What the card said it would be (`Preview.fixed`). */
+  fixed?: unknown;
+  /** What it did, in the author's words. */
+  did?: string[];
 }
 
 /** Something the turn did, or tried to. */
@@ -95,6 +99,7 @@ export interface State {
   seen: Record<string, string>;
   /** Works that look-ups came down to, each to a single one. */
   found: string[];
+  named: string[];
   memories: { id: string; revision: number }[];
   read: MemoryUse[];
   reply?: ReplyInput;
@@ -152,6 +157,7 @@ export const FRESH = {
   results: [],
   seen: {},
   found: [],
+  named: [],
   memories: [],
   read: [],
   joins: [],
