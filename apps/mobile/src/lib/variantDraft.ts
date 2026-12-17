@@ -23,12 +23,30 @@ export function dirtyFieldsOf(state: DraftState | undefined): (keyof VariantText
   return FIELDS.filter((f) => state.draft[f] !== state.base[f]);
 }
 
+/** Is any platform holding text that was typed and not saved? */
+export function anyDirty(states: Iterable<DraftState | undefined>): boolean {
+  for (const state of states) if (dirtyFieldsOf(state).length > 0) return true;
+  return false;
+}
+
 /** Take the service's text; a field the user changed since the last take keeps the user's. */
 export function syncDraft(state: DraftState | undefined, server: VariantText): DraftState {
   if (state === undefined) return { draft: { ...server }, base: { ...server } };
   const draft = { ...server };
   for (const f of FIELDS) if (state.draft[f] !== state.base[f]) draft[f] = state.draft[f];
   return { draft, base: { ...server } };
+}
+
+/**
+ * A save went through. The service now holds `saved` (an emptied title comes back
+ * as the work's own), so a field still showing exactly what was sent follows it;
+ * a field typed again while the request ran keeps the newer text. Without this an
+ * emptied field would stay "changed" for good and shadow every later AI write.
+ */
+export function settleSaved(state: DraftState, sent: VariantText, saved: VariantText): DraftState {
+  const draft = { ...state.draft };
+  for (const f of FIELDS) if (state.draft[f] === sent[f]) draft[f] = saved[f];
+  return { draft, base: { ...saved } };
 }
 
 /** The form's live text becomes the draft (what was typed since). */

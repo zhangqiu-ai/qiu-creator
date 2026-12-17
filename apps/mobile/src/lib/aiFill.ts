@@ -364,7 +364,13 @@ export function fieldOutcome(result: FieldRow): FieldOutcome | null {
       return null;
     case 'written':
       if (result.credits === 'left_out') return { key: 'written_credits_left_out', tone: 'ok' };
-      return result.over_target === true
+      // 「比建議長度多 N 個」 only when it really is over (the service flags 15/16 at the limit too).
+      return result.over_target === true &&
+        !(
+          result.actual !== undefined &&
+          result.limit !== undefined &&
+          result.actual <= result.limit
+        )
         ? { key: 'written_over_target', tone: 'ok', ...extra }
         : { key: 'written', tone: 'ok' };
     case 'unchanged':

@@ -30,7 +30,9 @@ import {
 } from './aiFill';
 import {
   docErrorKey,
+  onlyTitleHeading,
   pendingRewrites,
+  authorTyped,
   rewriteMayWrite,
   rewriteUnchanged,
   rewriteViewOf,
@@ -65,7 +67,11 @@ export interface CreateAiInput {
   flushWork: () => Promise<FlushedText | null>;
   /** What the editor holds right now. */
   localText: () => DocText;
+  /** The latest text the service holds, as the editor last took it. */
+  baseText: () => DocText;
   reloadWork: () => void;
+  /** The title heading was cleared before a draft: the editor and its saved base become blank too. */
+  onBodyCleared: (cleared: WorkDetail) => void;
   /** The work revision the screen shows now. */
   workRevision: string | null;
   /** The selected range of the text (source mode), or null. */
@@ -135,6 +141,7 @@ export function useCreateAi(input: CreateAiInput) {
     online,
     active,
     flushWork,
+    onBodyCleared,
     reloadWork,
     workRevision,
     openHistory,
@@ -164,6 +171,8 @@ export function useCreateAi(input: CreateAiInput) {
   selectionRef.current = input.selection;
   const localTextRef = useRef(input.localText);
   localTextRef.current = input.localText;
+  const baseTextRef = useRef(input.baseText);
+  baseTextRef.current = input.baseText;
   const revisionRef = useRef(workRevision);
   revisionRef.current = workRevision;
   useEffect(() => {
@@ -309,7 +318,7 @@ export function useCreateAi(input: CreateAiInput) {
         setPhase({ kind: 'idle' });
         return;
       }
-      const typed = !rewriteMayWrite(sent, localTextRef.current());
+      const typed = authorTyped(sent, localTextRef.current(), baseTextRef.current());
       if (action === 'draft') {
         const draft = result.draft;
         if (draft?.status === 'written' && draft.revision_id !== null) {
@@ -442,10 +451,28 @@ export function useCreateAi(input: CreateAiInput) {
       hapticSelection();
       withConsent(() => {
         void (async () => {
-          const flushed = await flushWork();
+          let flushed = await flushWork();
           if (flushed === null) {
             setError(af('saveFirstFailed'));
             return;
+          }
+          if (onlyTitleHeading(flushed.text)) {
+            // An older build saved the title as a heading; the service wants a truly blank
+            // work, and the previous revision stays in the history.
+            try {
+              const cleared = await client.works.patch(workId, {
+                base_revision: flushed.revision,
+                markdown: joinFrontMatter(flushed.text.frontMatter, ''),
+              });
+              onBodyCleared(cleared);
+              flushed = {
+                revision: cleared.current_revision_id,
+                text: { ...flushed.text, body: '' },
+              };
+            } catch {
+              setError(af('saveFirstFailed'));
+              return;
+            }
           }
           await runRewrite(
             buildDraftRequest({
@@ -464,7 +491,7 @@ export function useCreateAi(input: CreateAiInput) {
         })();
       });
     },
-    [model, withConsent, flushWork, setError, runRewrite],
+    [model, withConsent, flushWork, setError, runRewrite, client, workId, onBodyCleared],
   );
 
   /** Continue, polish, shorten, expand or re-tone the text (or the selected passage). */

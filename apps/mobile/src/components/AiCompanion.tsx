@@ -3,6 +3,7 @@ import { mt } from '../i18n/memory';
 import { ChatMarkdownText } from './ChatMarkdownText';
 import {
   commandWordsOf,
+  followsEnd,
   isNearEnd,
   resultCardState,
   type CommandWords,
@@ -155,6 +156,8 @@ export function AiCompanion({
   const [undoneIds, setUndoneIds] = useState<Record<string, true>>({});
   // Whether the list is at its end: a new reply scrolls there only then.
   const stickRef = useRef(true);
+  // The author's finger is on the list (or it is still coasting from a drag).
+  const draggingRef = useRef(false);
   const viewHeightRef = useRef(0);
 
   // Model & language preferences (synced with Mac)
@@ -962,17 +965,39 @@ export function AiCompanion({
           onLayout={(e) => {
             viewHeightRef.current = e.nativeEvent.layout.height;
           }}
+          onScrollBeginDrag={() => {
+            draggingRef.current = true;
+          }}
           onScroll={(e) => {
             const { contentOffset, contentSize } = e.nativeEvent;
+            stickRef.current = followsEnd(
+              stickRef.current,
+              draggingRef.current,
+              isNearEnd(contentOffset.y, viewHeightRef.current, contentSize.height),
+            );
+          }}
+          onMomentumScrollEnd={() => {
+            draggingRef.current = false;
+          }}
+          onScrollEndDrag={(e) => {
+            // No coasting after a slow drag: this is where it stops.
+            const { contentOffset, contentSize, velocity } = e.nativeEvent;
             stickRef.current = isNearEnd(
               contentOffset.y,
               viewHeightRef.current,
               contentSize.height,
             );
+            if (velocity === undefined || (velocity.y === 0 && velocity.x === 0))
+              draggingRef.current = false;
           }}
-          scrollEventThrottle={64}
+          scrollEventThrottle={32}
+          // Long answers are measured as they scroll in; keep asking for the end until they settle.
           onContentSizeChange={() => {
-            if (stickRef.current) listRef.current?.scrollToEnd({ animated: false });
+            if (!stickRef.current) return;
+            listRef.current?.scrollToEnd({ animated: false });
+            setTimeout(() => {
+              if (stickRef.current) listRef.current?.scrollToEnd({ animated: false });
+            }, 60);
           }}
           ListEmptyComponent={
             <View style={styles.emptyWrap}>

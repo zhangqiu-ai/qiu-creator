@@ -1,6 +1,6 @@
 import type { AiJobRecord } from '@qiu-creator/contracts';
 import { runErrorKey } from './aiFill.ts';
-import { renameBodyHeading } from './markdown.ts';
+import { displayBody, renameBodyHeading } from './markdown.ts';
 
 /**
  * Keeping what the user types safe from what the service writes (QC-274).
@@ -15,6 +15,15 @@ export interface DocText {
   title: string;
   frontMatter: string;
   body: string;
+}
+
+/**
+ * A work an older build created: the only text is its own title as a heading.
+ * It shows as blank (the heading is the title), but the service sees text, so
+ * 「用 AI 起草」 would be refused until the heading is cleared.
+ */
+export function onlyTitleHeading(text: DocText): boolean {
+  return text.body.trim() !== '' && displayBody(text.body, text.title).trim() === '';
 }
 
 export interface ReloadPlan {
@@ -95,6 +104,16 @@ export function stillClean(local: DocText, sent: DocText): boolean {
  */
 export function rewriteMayWrite(sent: DocText, local: DocText): boolean {
   return stillClean(local, sent);
+}
+
+/**
+ * Did the author type while a rewrite or draft ran? Only an unsaved edit counts: the text on
+ * screen differs from what was sent AND from the latest saved text. The service's own write can
+ * reach the page (a change event reloads it) before the job's result is handled, and then the
+ * screen holds that write, which is not the author's typing.
+ */
+export function authorTyped(sent: DocText, local: DocText, base: DocText): boolean {
+  return !stillClean(local, sent) && !stillClean(local, base);
 }
 
 /** The service's rewrite jobs of one work, newest first, that the phone may still offer. */

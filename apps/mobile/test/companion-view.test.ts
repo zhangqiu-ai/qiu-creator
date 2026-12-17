@@ -57,3 +57,15 @@ void test('a result card says undone only for an undo made here, else not curren
   assert.equal(resultCardState({ restorable: false }, true), 'undone');
   assert.equal(resultCardState({ restorable: false }, false), 'stale');
 });
+
+void test('only the author scrolling away stops the list following its end', async () => {
+  const { followsEnd } = await import('../src/lib/companionView.ts');
+  // content grew and the list reports "far from the end" by itself: still following
+  assert.equal(followsEnd(true, false, false), true);
+  // the author drags up
+  assert.equal(followsEnd(true, true, false), false);
+  // the author scrolls back to the end
+  assert.equal(followsEnd(false, true, true), true);
+  // an old position never pulls an author who scrolled up back down
+  assert.equal(followsEnd(false, false, true), false);
+});

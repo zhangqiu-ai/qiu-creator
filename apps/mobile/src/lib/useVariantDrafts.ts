@@ -4,7 +4,9 @@ import type { Platform, VariantView } from '@qiu-creator/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { parseTags } from './aiFill';
 import {
+  anyDirty,
   dirtyFieldsOf,
+  settleSaved,
   syncDraft,
   variantPatchOf,
   withLive,
@@ -81,10 +83,28 @@ export function useVariantDrafts(input: {
         try {
           const body = variantPatchOf(state, hasSummary(p), parseTags);
           if (Object.keys(body).length === 0) continue;
+          const sent = { ...state.draft };
           const updated = await client.variants.patch(workId, p, {
             base_revision: variant.revision,
             ...body,
           });
+          // Typed again while the request ran: keep that; the rest follows the service.
+          if (loaded.current === p) {
+            const typed = withLive(store.current[p], live.current);
+            if (typed !== undefined) store.current[p] = typed;
+          }
+          const now = store.current[p];
+          if (now !== undefined) {
+            const settled = settleSaved(now, sent, textOf(updated));
+            store.current[p] = settled;
+            // The form shows the settled text at once: the next sync reads `live` as the typed text.
+            if (loaded.current === p) {
+              live.current = { ...settled.draft };
+              setTitle(settled.draft.title);
+              setSummary(settled.draft.summary);
+              setTags(settled.draft.tags);
+            }
+          }
           variantsRef.current = variantsRef.current.map((v) => (v.platform === p ? updated : v));
           setVariants((prev) => prev.map((v) => (v.platform === p ? updated : v)));
         } catch (err) {
@@ -96,7 +116,26 @@ export function useVariantDrafts(input: {
     [client, workId, setVariants, hasSummary],
   );
 
+  /** Typed and not saved, on any platform (what is on screen counts). */
+  const hasUnsaved = useCallback((): boolean => {
+    const shown = loaded.current;
+    if (shown !== null) {
+      const typed = withLive(store.current[shown], live.current);
+      if (typed !== undefined) store.current[shown] = typed;
+    }
+    return anyDirty(Object.values(store.current));
+  }, []);
+
+  const unsavedPlatforms = useCallback((): Platform[] => {
+    hasUnsaved();
+    return (Object.keys(store.current) as Platform[]).filter(
+      (p) => dirtyFieldsOf(store.current[p]).length > 0,
+    );
+  }, [hasUnsaved]);
+
   return {
+    hasUnsavedDrafts: hasUnsaved,
+    unsavedPlatforms,
     variantTitle: title,
     setVariantTitle: setTitle,
     variantSummary: summary,

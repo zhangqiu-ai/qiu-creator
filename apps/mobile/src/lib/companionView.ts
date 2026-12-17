@@ -47,6 +47,16 @@ export function isNearEnd(
 }
 
 /**
+ * Whether the list keeps following its end after a scroll event. Only the author's own
+ * finger moves the answer: the list scrolling itself while its content grows (items
+ * measured late) reports a position that is not "near the end" yet, and must not read
+ * as the author scrolling up.
+ */
+export function followsEnd(previous: boolean, byAuthor: boolean, nearEnd: boolean): boolean {
+  return byAuthor ? nearEnd : previous;
+}
+
+/**
  * What a reply's result card may say. `restorable` turning false does not say why (undone here, or
  * the work moved on since), so without our own undo the card only says it is not current.
  */

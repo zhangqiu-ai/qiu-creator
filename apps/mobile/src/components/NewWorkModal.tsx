@@ -81,7 +81,8 @@ export function NewWorkModal({
           title: cleanTitle,
           type: workType,
           source: 'ios-app',
-          markdown: workType === 'article' ? `# ${cleanTitle}\n\n` : '',
+          // Blank, like on the Mac: 「用 AI 起草」 only accepts a work with no text yet.
+          markdown: '',
           project_ids: selectedProjectId !== null ? [selectedProjectId] : undefined,
         },
         { idempotencyKey: createIdempotencyKey('create-work') },

@@ -121,3 +121,38 @@ void test('a retried rewrite keeps its key, a changed one gets a new key', () =>
   assert.notEqual(guard.keyFor('doc', requestFingerprint({ request: req, revision: 'r2' })), a);
   guard.finish('doc');
 });
+
+void test('a work an older build created holds only its title heading', async () => {
+  const { onlyTitleHeading } = await import('../src/lib/docSync.ts');
+  const doc = (body: string) => ({ title: '薄荷', frontMatter: '', body });
+  assert.equal(onlyTitleHeading(doc('# 薄荷\n\n')), true);
+  assert.equal(onlyTitleHeading(doc('')), false); // truly blank: nothing to clear
+  assert.equal(onlyTitleHeading(doc('# 薄荷\n\n第一段')), false);
+  assert.equal(onlyTitleHeading(doc('# 别的标题\n\n')), false);
+});
+
+void test('after the title heading is cleared a draft sees a clean editor, and typing still counts', async () => {
+  const { rewriteMayWrite } = await import('../src/lib/docSync.ts');
+  const sent = { title: '老文章', frontMatter: '', body: '' };
+  // the editor follows the cleared text: the draft may write
+  assert.equal(rewriteMayWrite(sent, { ...sent }), true);
+  // typed while it ran: kept for the author's word
+  assert.equal(rewriteMayWrite(sent, { ...sent, body: '我又写了' }), false);
+  // the stale editor (heading still there) is what wrongly read as typed
+  assert.equal(rewriteMayWrite(sent, { ...sent, body: '# 老文章\n\n' }), false);
+});
+
+void test('only an unsaved edit counts as the author typing during a rewrite or draft', async () => {
+  const { authorTyped } = await import('../src/lib/docSync.ts');
+  const blank = { title: '新稿', frontMatter: '', body: '' };
+  const draft = { ...blank, body: 'AI 写的草稿' };
+  // result handled first: the screen is still what was sent
+  assert.equal(authorTyped(blank, blank, blank), false);
+  // the change event first: the page reloaded the service's draft (screen and base are the draft)
+  assert.equal(authorTyped(blank, draft, draft), false);
+  // either order, the author typed during the run
+  assert.equal(authorTyped(blank, { ...blank, body: '我写的' }, blank), true);
+  assert.equal(authorTyped(blank, { ...blank, body: '我写的' }, draft), true);
+  // typed on top of the reloaded draft
+  assert.equal(authorTyped(blank, { ...draft, body: '草稿加我写的' }, draft), true);
+});
