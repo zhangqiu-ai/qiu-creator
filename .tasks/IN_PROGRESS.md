@@ -10,6 +10,8 @@
 
 使用者 2026-12-17 要求，方便手動發布到短視頻平台：標題、描述、標籤各自一鍵複製，標籤帶 # 號，另有一鍵複製全部三項。
 
+手機端已合併（2026-12-17），Mac 端進行中。
+
 ## QC-286: Bot 回覆的等待動畫、原地重試與卡片式內容
 
 **Priority:** P1 | **Assignee:** qc-prototype（原型）、qc-bugfix、qc-frontend | **Tags:** prototype, mobile, frontend
