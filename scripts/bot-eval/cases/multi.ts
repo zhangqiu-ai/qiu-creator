@@ -623,7 +623,7 @@ ask(
     target: true,
     answer: 'approve',
     writes: [
-      { on: 'body', work: 'noodle1', to: { shorter: true } },
+      { on: 'body', work: 'noodle1', to: { tighter: true } },
       { on: 'title', work: 'spicy', to: { eq: '先别放芝麻' } },
     ],
   },

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -213,6 +214,66 @@ describe('the meter, through the real provider adapters', () => {
     expect(ledger.refused('r')).not.toBeNull();
   });
 
+  it('times each call', async () => {
+    const { ledger, provider } = await setUp('openai');
+    await provider.generateText(request('gpt-5-mini'), 'fake-key');
+    await settled(ledger);
+    const [call] = ledger.calls('r');
+    expect(call).toMatchObject({ state: 'paid', input: 1200, output: 300, cached: null });
+    expect(call?.ms).toBeGreaterThanOrEqual(call?.firstMs ?? Infinity);
+  });
+
+  it('keeps a ledger from before calls were timed', () => {
+    const { file, ledger } = fresh();
+    start(ledger, 'r');
+    ledger.settle(ledger.hold('r', 'gpt-5-mini', 0.1), { usd: 0.05 });
+    const old = new DatabaseSync(file);
+    for (const c of ['ms', 'first_ms', 'cached_tokens'])
+      old.exec(`ALTER TABLE calls DROP COLUMN ${c}`);
+    old.close();
+    const again = openLedger(file);
+    undo.push(() => {
+      again.close();
+    });
+    expect(again.spentUsd()).toBe(0.05);
+    expect(again.calls('r')).toEqual([
+      {
+        state: 'paid',
+        usd: 0.05,
+        input: null,
+        output: null,
+        cached: null,
+        ms: null,
+        firstMs: null,
+        note: null,
+      },
+    ]);
+  });
+
+  it('keeps an answer without usage held in full, and says what came instead', async () => {
+    const { ledger, fake, provider } = await setUp('gemini');
+    fake.script('gemini', {
+      sse: ['data: {"error":{"code":500,"message":"Internal error","status":"INTERNAL"}}\n\n'],
+    });
+    await expect(
+      provider.generateText(request('gemini-3.5-flash-lite'), 'fake-key'),
+    ).rejects.toThrow();
+    await expect.poll(() => ledger.calls('r')[0]?.note ?? '').toContain('Internal error');
+    expect(ledger.calls('r')[0]?.state).toBe('held');
+    expect(ledger.spentUsd()).toBeGreaterThan(0);
+  });
+
+  it('says why a call got no answer at all, and keeps it held', async () => {
+    const { ledger, fake, provider } = await setUp('gemini');
+    await fake.stop();
+    await expect(
+      provider.generateText(request('gemini-3.5-flash-lite'), 'fake-key'),
+    ).rejects.toThrow();
+    const [call] = ledger.calls('r');
+    expect(call?.state).toBe('held');
+    expect(call?.note).toMatch(/沒有收到回應：.*fetch failed.*ECONNREFUSED/u);
+  });
+
   it('lets no other model, endpoint or unbounded request through', () => {
     const url = (p: string) => new URL(`https://api.openai.com/v1/${p}`);
     const body = (b: object) =>
@@ -240,15 +301,20 @@ describe('the meter, through the real provider adapters', () => {
           usage: { input_tokens: 5, output_tokens: 6 },
         }),
       ),
-    ).toEqual({ input: 5, output: 6, searches: 2 });
+    ).toEqual({ input: 5, output: 6, searches: 2, cached: null });
     expect(
       usageOf(
         JSON.stringify({
           candidates: [{ groundingMetadata: { webSearchQueries: ['小红书 标题'] } }],
-          usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 6, thoughtsTokenCount: 1 },
+          usageMetadata: {
+            promptTokenCount: 5,
+            candidatesTokenCount: 6,
+            thoughtsTokenCount: 1,
+            cachedContentTokenCount: 4,
+          },
         }),
       ),
-    ).toEqual({ input: 5, output: 7, searches: 1 });
+    ).toEqual({ input: 5, output: 7, searches: 1, cached: 4 });
     expect(usageOf('<html>')).toBeNull();
   });
 });

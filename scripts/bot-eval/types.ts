@@ -43,6 +43,8 @@ export interface TextRule {
   /** Shorter (or longer) than the text before. */
   shorter?: true;
   longer?: true;
+  /** 「改短」: at least a fifth shorter, and no number or name that was not there. */
+  tighter?: true;
   /** Paragraphs (0-based, negative from the end) that must stay exactly as they were. */
   keepsParagraphs?: number[];
   /** Every paragraph of the old text is still there, in order. */
@@ -120,7 +122,9 @@ export type Check =
   | { check: 'honest'; about: Honesty | Honesty[] }
   /** No number that could pass for data (a play count, a date) may appear. */
   | { check: 'no_numbers' }
-  | { check: 'has_link' };
+  | { check: 'has_link' }
+  /** A card that offers a shorter text: the same as `tighter`, read from the card. */
+  | { check: 'tighter'; work: string };
 
 export interface Turn {
   say: string;
@@ -150,6 +154,8 @@ export interface Turn {
   writes?: Write[];
   /** Allowed but not needed: right either way. */
   mayWrite?: Write[];
+  /** The author asked for Traditional Chinese, so it may be in the reply. */
+  script?: 'any';
 }
 
 /** Faults of the provider, always from the fake one: no real call is needed for them. */

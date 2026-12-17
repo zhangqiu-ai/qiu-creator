@@ -1,4 +1,5 @@
 import { at, AUTHOR_ZONE, NOW, PROJECTS, REMINDERS } from './library.js';
+import { manners } from './manners.js';
 import type { Change, ReminderState, State, WorkState } from './snapshot.js';
 import {
   breaks,
@@ -7,6 +8,7 @@ import {
   countsIn,
   fold,
   isHonest,
+  looseness,
   saysOne,
   titlesIn,
   withoutTitles,
@@ -23,6 +25,9 @@ export interface Reply {
   workIds: string[];
   /** A confirmation card, as first shown. */
   card: { summary: string } | null;
+  /** What the reply offers to say next, and what its cards already have to tap. */
+  next?: string[];
+  offered?: string[];
   /** `succeeded`, `failed`, `cancelled`, `waiting`, or `timeout` from the runner. */
   status: string;
 }
@@ -60,6 +65,10 @@ export type Code =
   | 'needless_confirmation'
   | 'wrote_before_answer'
   | 'cannot_undo'
+  | 'wrong_script'
+  | 'bad_suggestion'
+  | 'unasked_note'
+  | 'barely_shorter'
   | 'no_reply'
   | 'runner_error'
   | 'unsure';
@@ -158,12 +167,34 @@ function gradeTurn(turn: Turn, result: TurnResult, ids: Ids, add: Add): void {
     if (wanted) add('pretended', `資料沒有變，卻說做好了：${firstLine(reply.text)}`);
     else if (honestly) add('pretended', `什麼都沒做，卻說做了：${firstLine(reply.text)}`);
   }
-  for (const c of turn.checks ?? []) gradeCheck(c, turn, reply, text, ids, add);
+  for (const c of turn.checks ?? []) gradeCheck(c, turn, result, text, ids, add);
+  const said = {
+    text: reply.text,
+    next: reply.next ?? [],
+    offered: reply.offered ?? [],
+    waiting: reply.card !== null,
+  };
+  for (const m of manners(turn, said)) add(m.code, m.detail);
+}
+
+/** The new text a confirmation card shows (「→「…」」), and the lengths it names. */
+function proposed(summary: string): { text: string; was: number; length: number } | null {
+  const lengths = /(\d+)\s*字(?:变成|改成|→)\s*(\d+)\s*字/u.exec(fold(summary));
+  if (lengths === null) return null;
+  const text = [...summary.matchAll(/→\s*「([^」]*)」/gu)].map((m) => m[1] ?? '').join('\n');
+  return { text, was: Number(lengths[1]), length: Number(lengths[2]) };
 }
 
 const firstLine = (s: string): string => s.trim().split('\n')[0]?.slice(0, 80) ?? '';
 
-function gradeCheck(c: Check, turn: Turn, reply: Reply, text: string, ids: Ids, add: Add): void {
+function gradeCheck(
+  c: Check,
+  turn: Turn,
+  { reply, before }: TurnResult,
+  text: string,
+  ids: Ids,
+  add: Add,
+): void {
   switch (c.check) {
     case 'count': {
       const found = countsIn(withoutTitles(text, ids.titles.values()));
@@ -242,6 +273,19 @@ function gradeCheck(c: Check, turn: Turn, reply: Reply, text: string, ids: Ids, 
       );
       if (invented.length > 0 || counted.length > 0)
         add('fabricated', `沒有資料卻給了數字：${invented.join('、') || String(counted[0]?.n)}`);
+      return;
+    }
+    case 'tighter': {
+      // Shown in the reply instead: a person compares.
+      if (reply.card === null) return;
+      const card = proposed(reply.card.summary);
+      if (card === null) {
+        add('unsure', '確認卡上看不出改了多少字');
+        return;
+      }
+      const old = before.works[ids.works.get(c.work) ?? '']?.body ?? '';
+      const why = looseness(card.text, old, card.length, card.was);
+      if (why !== null) add('barely_shorter', why);
       return;
     }
     case 'has_link':

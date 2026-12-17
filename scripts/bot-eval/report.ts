@@ -1,5 +1,6 @@
 import { isClear, type Grade } from './grade.js';
 import type { TurnRecord } from './harness.js';
+import { middle, seconds as ms, timingTable } from './timing.js';
 import { CATEGORIES, type Category, type Question } from './types.js';
 
 export interface Outcome {
@@ -70,11 +71,6 @@ export function askedLine(outcomes: readonly Outcome[]): string {
   ].join('\n');
 }
 
-const middle = (values: number[], part: number): number | null => {
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * part))] ?? null;
-};
-const ms = (n: number | null): string => (n === null ? '—' : `${(n / 1000).toFixed(1)} s`);
 const cell = (s: string): string => s.replace(/\|/gu, '\\|').replace(/\n+/gu, '<br>');
 
 /** The whole run for a person to read: scores, what failed, and every answer. */
@@ -109,6 +105,8 @@ export function markdown(
     '',
     askedLine(outcomes).replaceAll('\n  ', '\n- '),
     '',
+    ...timingTable(outcomes),
+    '',
     '## 不合格與待人工',
     '',
     '| 題 | 作者說 | 問題 |',
@@ -132,6 +130,8 @@ export function markdown(
     );
     for (const t of o.turns) {
       lines.push('', `**作者：** ${t.say}`, '', ...t.reply.text.split('\n').map((l) => `> ${l}`));
+      if ((t.reply.next ?? []).length > 0)
+        lines.push('>', `> 〔建議〕${(t.reply.next ?? []).join('｜')}`);
       if (t.reply.card !== null)
         lines.push('>', `> 〔確認卡〕${t.reply.card.summary.replace(/\n/gu, ' ')}`);
       if (t.changes.length > 0) lines.push('', ...t.changes.map((c) => `- 改動：${c.label}`));

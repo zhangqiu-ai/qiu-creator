@@ -2,9 +2,12 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import { brain, type BrainName } from './brains.js';
 import { MustStop, needsModel, planRun, refusal, SAMPLE } from './budget.js';
+import { sheet } from './by-hand.js';
+import { timingLine } from './timing.js';
 import { DEFAULT_LEDGER, openLedger, type Ledger } from '../ai-budget/ledger.mjs';
 import { QUESTIONS } from './cases/index.js';
 import { priority, representatives } from './choose.js';
@@ -12,6 +15,7 @@ import { FakeModel } from './fake-model.js';
 import { grade } from './grade.js';
 import { ask, idsOf, openSession, seedLibrary, tryUndo, type ModelChoice } from './harness.js';
 import { askedLine, markdown, scores, type Outcome } from './report.js';
+import { databaseOf } from './snapshot.js';
 import { CATEGORIES, type Question } from './types.js';
 
 const { values } = parseArgs({
@@ -53,6 +57,9 @@ const provider = values.provider;
 if (provider !== 'openai' && provider !== 'anthropic' && provider !== 'gemini')
   throw new Error('--provider 是 openai、anthropic 或 gemini');
 
+// The product's own setting (agent/thinking.ts); the service reads it itself.
+const level = process.env['CREATORHUB_BOT_THINKING']?.trim() || '產品預設';
+
 // A rehearsal goes through everything a real run does, with the fake model
 // and a ledger of its own.
 const rehearse = values.rehearse;
@@ -88,7 +95,7 @@ if (values.real || rehearse) {
   console.log(
     [
       rehearse ? '演練（假模型，不花錢）：' : '真實模型（內容會送到第三方，會產生費用）：',
-      `  模型        ${rehearse ? 'openai' : provider} / ${model}`,
+      `  模型        ${rehearse ? 'openai' : provider} / ${model}，思考程度 ${level}`,
       `  題數與輪數  ${String(plan.questions)} 題、${String(plan.turns)} 輪，最多 ${String(plan.maxCalls)} 次呼叫`,
       `  預估費用    US$${plan.usd.toFixed(4)}（${plan.basis === 'measured' ? '依實測，加三成' : '還沒有實測，到這個數就停'}；最壞 US$${plan.worstUsd.toFixed(2)}）`,
       `  帳上        已用 US$${ledger.spentUsd().toFixed(4)}，${round === 'first' ? '第一輪' : '連同重跑'}還可用 US$${leftUsd.toFixed(4)}`,
@@ -127,6 +134,25 @@ async function settled(on: { ledger: Ledger; run: string }): Promise<void> {
     await new Promise((r) => setTimeout(r, 50));
 }
 
+/**
+ * What the bot did step by step, for a person working out why an answer is
+ * wrong. Only kept with the report; the judging never looks at it.
+ */
+function keepTrace(id: string, home: string, out: string): void {
+  const db = new DatabaseSync(databaseOf(home), { readOnly: true });
+  try {
+    const all = (sql: string): unknown[] => db.prepare(sql).all();
+    const trace = {
+      turns: all('SELECT seq, request, state FROM bot_tasks ORDER BY seq'),
+      jobs: all('SELECT * FROM ai_jobs WHERE input IS NOT NULL'),
+    };
+    fs.mkdirSync(path.join(out, 'trace'), { recursive: true });
+    fs.writeFileSync(path.join(out, 'trace', `${id}.json`), JSON.stringify(trace, null, 2));
+  } finally {
+    db.close();
+  }
+}
+
 async function one(question: Question, fake: FakeModel): Promise<Outcome> {
   fake.reset();
   fake.fault = question.fault ?? null;
@@ -144,6 +170,7 @@ async function one(question: Question, fake: FakeModel): Promise<Outcome> {
       ...(paid === null
         ? {}
         : {
+            calls: () => paid.ledger.calls(paid.run),
             spentUsd: async () => {
               await settled(paid);
               return paid.ledger.spentUsd(paid.run);
@@ -173,6 +200,7 @@ async function one(question: Question, fake: FakeModel): Promise<Outcome> {
       calls: choice.fakeUrl === null ? null : fake.calls,
     };
   } finally {
+    if (values.out !== undefined) keepTrace(question.id, session.home, values.out);
     await session.close();
   }
 }
@@ -218,7 +246,7 @@ try {
     turns: outcomes
       .filter((o) => needsModel(o.question))
       .reduce((sum, o) => sum + o.turns.length, 0),
-    note: ended.early,
+    note: [`思考 ${level}`, ended.early].filter((x) => x !== null).join('；'),
   });
   seeded.remove();
 }
@@ -228,7 +256,7 @@ outcomes.sort((a, b) => (order.get(a.question.id) ?? 0) - (order.get(b.question.
 const title =
   !values.real || money === null
     ? `假模型（${values.brain}）：只證明執行器與判分可用，不代表 Bot 的能力`
-    : `真實模型 ${provider} / ${values.model}，實際費用 US$${money.ledger.spentUsd(money.run).toFixed(4)}`;
+    : `真實模型 ${provider} / ${values.model}，思考程度 ${level}，實際費用 US$${money.ledger.spentUsd(money.run).toFixed(4)}`;
 console.table(
   scores(outcomes).map((s) => ({
     類別: s.category,
@@ -240,6 +268,7 @@ console.table(
   })),
 );
 console.log(askedLine(outcomes));
+console.log(timingLine(outcomes));
 if (ended.early !== null) console.log(`提早停止：${ended.early}`);
 if (money !== null)
   console.log(
@@ -251,6 +280,7 @@ if (values.out !== undefined) {
     path.join(values.out, 'report.md'),
     markdown(outcomes, { title, stopped: ended.early, asked: chosen.length }),
   );
+  fs.writeFileSync(path.join(values.out, '人工檢查表.md'), sheet(outcomes, title));
   const rows = outcomes.map((o) => ({
     id: o.question.id,
     ...o.grade,

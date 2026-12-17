@@ -17,6 +17,18 @@ export interface LedgerRun {
   unknown: number;
   usd: number;
 }
+export interface Call {
+  state: 'held' | 'paid' | 'failed';
+  usd: number;
+  input: number | null;
+  output: number | null;
+  /** Of `input`, what the provider had kept; null when it did not say. */
+  cached: number | null;
+  /** Until the answer was complete, and until its first piece. */
+  ms: number | null;
+  firstMs: number | null;
+  note: string | null;
+}
 export interface Ledger {
   file: string;
   left(round: Round): number;
@@ -32,8 +44,13 @@ export interface Ledger {
       input?: number | null;
       output?: number | null;
       note?: string | null;
+      ms?: number | null;
+      firstMs?: number | null;
+      cached?: number | null;
     },
   ): void;
+  note(id: number, note: string, ms?: number | null, firstMs?: number | null): void;
+  calls(run: string): Call[];
   refused(run: string): string | null;
   count(run: string, state: 'held' | 'paid' | 'failed' | 'refused'): number;
   perTurn(suite: string, model: string): { turns: number; usd: number } | null;

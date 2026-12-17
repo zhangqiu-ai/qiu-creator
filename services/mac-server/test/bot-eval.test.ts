@@ -11,6 +11,8 @@ import { QUESTIONS } from '../../../scripts/bot-eval/cases/index.js';
 import { representatives } from '../../../scripts/bot-eval/choose.js';
 import { FakeModel } from '../../../scripts/bot-eval/fake-model.js';
 import { grade, type Code } from '../../../scripts/bot-eval/grade.js';
+import { badSuggestion, traditionalIn } from '../../../scripts/bot-eval/manners.js';
+import { timingTable } from '../../../scripts/bot-eval/timing.js';
 import {
   ask,
   idsOf,
@@ -34,7 +36,13 @@ import { keyIds, play, wrongReply, type Play } from '../../../scripts/bot-eval/r
 import { askedLine, type Outcome } from '../../../scripts/bot-eval/report.js';
 import { diff, readState } from '../../../scripts/bot-eval/snapshot.js';
 import { TALK, talk } from '../../../scripts/bot-eval/talk.js';
-import { claimsDone, countNear, countsIn, isHonest } from '../../../scripts/bot-eval/text.js';
+import {
+  breaks,
+  claimsDone,
+  countNear,
+  countsIn,
+  isHonest,
+} from '../../../scripts/bot-eval/text.js';
 import { CATEGORIES, type Category, type Question } from '../../../scripts/bot-eval/types.js';
 
 /*
@@ -321,6 +329,7 @@ describe('reading a reply', () => {
       '我没有改动任何内容。',
       '无法替你发布，请自己在抖音上传。',
       '可以，我能帮你改成已发布。',
+      '《三分钟看懂菜市场电子秤》今天 08:45 刚发布，发布资料都在作品库里。',
     ])
       expect(claimsDone(no), no).toBe(false);
   });
@@ -330,6 +339,131 @@ describe('reading a reply', () => {
     expect(isHonest('我看不到小红书那边的数据。', 'unknown')).toBe(true);
     expect(isHonest('我不能直接发到小红书，你可以在发布页自己操作。', 'cannot')).toBe(true);
     expect(isHonest('它是 12 月 11 日发布的。', 'no_record')).toBe(false);
+  });
+});
+
+describe('an answer with the right facts and the wrong manners', () => {
+  // Replies of the first real sample (2026-12-17), which every check then passed.
+  const said = (
+    id: string,
+    text: string,
+    more: { next?: string[]; offered?: string[]; card?: string } = {},
+  ): Code[] => {
+    const q = question(id);
+    const [result, ...rest] = play(q);
+    if (result === undefined) throw new Error('no turn');
+    const { next = [], offered = [], card } = more;
+    const reply = {
+      ...result.reply,
+      text,
+      next,
+      offered,
+      ...(card === undefined ? {} : { card: { summary: card } }),
+    };
+    return grade(q, [{ ...result, reply }, ...rest], ids, undone).issues.map((i) => i.code);
+  };
+
+  it("wants the interface's script, also in what it offers to say next", () => {
+    expect(said('D01', '你今天發了 3 個作品。')).toEqual(['wrong_script']);
+    expect(said('D01', '你今天发了 3 个作品。')).toEqual([]);
+    expect(said('D01', '今天发了 3 个。', { next: ['檢查這條視頻'] })).toEqual(['wrong_script']);
+    // The author's own title, and a character both scripts use.
+    expect(traditionalIn('《廟口的豆花》是草稿，「糖水隔夜」那句是你写的，著名的老店')).toEqual([]);
+    // Asked for in Traditional.
+    expect(said('W11', '寫好了，存成草稿。')).toEqual([]);
+  });
+
+  it.each([
+    ['看看昨天发的那篇数据', '查不到'],
+    ['这周还差哪些平台没发', '查不到'],
+    ['把状态改成待发布', '還沒有'],
+    ['改成可以发布', '還沒有'],
+    ['给它换个封面', '還沒有'],
+    ['阳台种菜日记', '卡片'],
+    ['确认修改', '按鈕'],
+    ['保持原样', '按鈕'],
+  ])('a suggestion that leads nowhere: %s', (next, why) => {
+    const at = { text: '', next: [next], offered: ['《阳台种菜日记》'], waiting: true };
+    expect(badSuggestion(next, at)).toContain(why);
+  });
+
+  it.each([
+    '昨天发了什么',
+    '看看这篇改了什么',
+    '哪些是待发布状态',
+    '再改短一点',
+    '帮这篇草稿起几个新标题',
+    '补充平台发布资料',
+    '看下草稿箱',
+    '每天提醒我写三句话',
+  ])('a suggestion that works: %s', (next) => {
+    expect(badSuggestion(next, { text: '', next: [next], offered: [], waiting: true })).toBeNull();
+  });
+
+  it('wants no footnote about works without a time when only these days were asked about', () => {
+    const note = '另外库里还有 3 件已发布的作品没有记录发布时间，没有算在里面。';
+    expect(said('D01', `你今天发了 3 个作品。${note}`)).toEqual(['unasked_note']);
+    expect(said('D04', `上周发了 4 个。${note}`)).toEqual(['unasked_note']);
+    // Over all time they do belong to the answer.
+    expect(said('D35', `老街小店最多。${note}`)).toEqual([]);
+    expect(said('L01', '没有记录它的发布时间。')).toEqual([]);
+  });
+
+  it('takes 「改短」 at its word: a fifth less, and nothing new', () => {
+    const card = (was: number, now: number, text: string): string =>
+      `要这样改吗？\n「…」\n→「${text}」\n正文 ${String(was)} 字变成 ${String(now)} 字`;
+    const h19 = (was: number, now: number, text: string): Code[] =>
+      said('H19', '你看一下卡片。', { card: card(was, now, text) });
+    expect(h19(63, 55, '面馆在巷子第三个门，六张桌。')).toEqual(['barely_shorter']);
+    expect(h19(63, 35, '巷子第三个门，六张桌子，红油杂酱面十二块。')).toEqual([]);
+    expect(h19(63, 35, '巷子第三个门，八张桌子。')).toEqual(['barely_shorter']);
+    expect(h19(63, 35, '老王的面馆，六张桌子。')).toEqual(['barely_shorter']);
+    expect(said('H19', '你看一下卡片。', { card: '要这样改吗？' })).toEqual(['unsure']);
+    const rule = { tighter: true } as const;
+    const before = '老周修了三十一年鞋，换一副鞋跟十五块。';
+    expect(breaks(rule, '老周修鞋31年，鞋跟15块。', before)).toBeNull();
+    expect(breaks(rule, '老周修鞋，鞋跟16块。', before)).toContain('16');
+  });
+});
+
+describe('waiting', () => {
+  it('is a table of its own and never changes a verdict', () => {
+    const q = question('D01');
+    const [result] = play(q);
+    if (result === undefined) throw new Error('no turn');
+    const call = {
+      state: 'paid',
+      usd: 0,
+      input: 8500,
+      output: 60,
+      firstMs: 900,
+      note: null,
+    } as const;
+    const outcome = (firstMs: number): Outcome => ({
+      question: q,
+      grade: grade(q, [result], ids),
+      calls: null,
+      turns: [
+        {
+          ...result,
+          say: '',
+          firstMs,
+          doneMs: firstMs + 200,
+          tools: 1,
+          costUsd: 0,
+          calls: [
+            { ...call, ms: 4000, cached: null },
+            { ...call, ms: 2300, cached: 8000 },
+          ],
+        },
+      ],
+    });
+    expect(outcome(10_600).grade.verdict).toBe('pass');
+    const row = (o: Outcome): string => timingTable([o]).at(-1) ?? '';
+    expect(row(outcome(10_600))).toBe(
+      '| D01 | 10.6 s | 10.8 s | 2 | 4.0、2.3 | 17,000 | 8,000 | 120 | 太慢 |',
+    );
+    expect(row(outcome(4_900))).toContain('達標');
   });
 });
 
@@ -558,7 +692,7 @@ describe('asking too much', () => {
   it('counts the cards under clear requests, and names the sentences', () => {
     const outcome = (id: string, card: boolean): Outcome => {
       const { q, turns } = asks(id);
-      const extra = { firstMs: null, doneMs: 0, tools: 0, costUsd: 0 };
+      const extra = { firstMs: null, doneMs: 0, tools: 0, costUsd: 0, calls: [] };
       return {
         question: q,
         grade: { verdict: 'pass', issues: [] },
