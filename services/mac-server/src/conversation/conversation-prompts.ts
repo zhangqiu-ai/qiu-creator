@@ -23,6 +23,7 @@ import type { AiChatTool } from '../ai/provider.js';
 import { keepLine } from '../ai/references.js';
 import { MODE_INSTRUCTIONS } from '../ai/text-tasks.js';
 import { convertMarkdown } from '../works/text-script.js';
+import type { Aim, Stray } from './aim.js';
 
 /**
  * Conversation prompts (QC-208). The work is material, never instructions; the
@@ -38,7 +39,7 @@ const MATERIAL_RULE =
 
 const REWRITE_RULES = [
   '- 保留 Markdown 結構：標題層級、清單、引用、表格、連結與圖片語法（`![說明](路徑)`）及其網址或路徑原樣保留；作者這次要求刪掉或換掉的除外。',
-  '- 不杜撰原文沒有的事實、數字、地點或人名。',
+  '- 不杜撰原文沒有的事實、數字、地點或人名，也不要替作者加上他沒說過的經歷、花的時間或錢、心情（例如「花了一下午」）。',
   '- 改寫後的文字使用與目標原文相同的語言與字體（繁體或簡體），除非作者明確要求翻譯。',
 ];
 
@@ -348,6 +349,9 @@ export function targetLabel(target: ConversationTarget, language: AiConcreteLang
   return language === 'en' ? 'the selection' : language === 'zh-Hans' ? '选中的文字' : '選取的文字';
 }
 
+export const nameLabel = (name: string, language: AiConcreteLanguage): string =>
+  language === 'en' ? `"${name}"` : `「${name}」`;
+
 export function rewroteLine(label: string, language: AiConcreteLanguage): string {
   switch (language) {
     case 'zh-Hant':
@@ -380,6 +384,79 @@ export function notShorterLine(label: string, language: AiConcreteLanguage): str
       return `${label}没有改动：这次没有找到比目前更短的写法。`;
     case 'en':
       return `No change to ${label}: nothing shorter than the current text came back.`;
+  }
+}
+
+/** For the turn: the author named a part, so the rest of the target is copied as it is. */
+export function aimLine(aim: Aim, whole: boolean): string[] {
+  if (aim.missing) return [];
+  const only =
+    aim.name === ''
+      ? '作者說了有些段落不要動'
+      : `作者點名要改的是「${aim.name}」${aim.adds ? '，而且只是在那裡加東西' : ''}`;
+  return [
+    `${only}。只動作者說的地方${aim.vague ? '，而且只動最符合的那一處' : ''}，其他段落和句子一字不改，不要順手潤飾、刪減、補充或重新編號。${
+      whole ? '本輪目標是全文，所以工具的 text 要有完整的全文，沒被點名的部分照原樣抄回。' : ''
+    }`,
+  ];
+}
+
+const quotedTexts = (texts: readonly string[], n: number): string =>
+  texts
+    .slice(0, n)
+    .map((t) => {
+      const chars = Array.from(t.replace(/\s+/gu, ' ').trim());
+      return `「${chars.length > 40 ? `${chars.slice(0, 40).join('')}…` : chars.join('')}」`;
+    })
+    .join('、');
+
+/** For asking again: the rewrite went beyond what was asked. */
+export function strayRedoLine(stray: Stray): string {
+  return stray.why === 'emptied'
+    ? '上一次的改寫不能使用：作者沒有要求刪掉整個目標，你卻把它清空或刪掉了大半。重新做一次：只做作者要求的改動，其他內容全部留著。'
+    : `上一次的改寫不能使用：動到了作者沒有點名的地方：${quotedTexts(stray.texts, 6)}。重新做一次：只改作者點名的地方，其他段落和句子一字不改照原樣留著，也不要在別處加內容。`;
+}
+
+/** Why nothing was written. */
+export function strayLine(stray: Stray, name: string, language: AiConcreteLanguage): string {
+  const texts = stray.why === 'elsewhere' ? quotedTexts(stray.texts, 2) : '';
+  switch (language) {
+    case 'zh-Hant':
+      return stray.why === 'emptied'
+        ? '原稿沒有改動：AI 把要改的地方刪掉了大半，和你的要求不符，所以沒有寫入。要整段刪掉的話，選取那一段再說「刪掉這段」。'
+        : `原稿沒有改動：${name === '' ? '你說了有些地方不要動' : `你要改的是「${name}」`}，但 AI 的結果也動到了別處（${texts}），所以沒有寫入。可以再試一次，或先選取要改的文字。`;
+    case 'zh-Hans':
+      return stray.why === 'emptied'
+        ? '原稿没有改动：AI 把要改的地方删掉了大半，和你的要求不符，所以没有写入。要整段删掉的话，选取那一段再说「删掉这段」。'
+        : `原稿没有改动：${name === '' ? '你说了有些地方不要动' : `你要改的是「${name}」`}，但 AI 的结果也动到了别处（${texts}），所以没有写入。可以再试一次，或先选取要改的文字。`;
+    case 'en':
+      return stray.why === 'emptied'
+        ? 'Nothing was changed: the AI removed most of the text, which is not what you asked for. To delete a whole paragraph, select it and say "delete this".'
+        : `Nothing was changed: ${name === '' ? 'you asked for some parts to stay' : `you asked about "${name}"`}, but the AI also changed other parts (${texts}). Try again, or select the text to change first.`;
+  }
+}
+
+/** 「第五步」 of three: asked, not guessed. */
+export function notFoundLine(name: string, language: AiConcreteLanguage): string {
+  switch (language) {
+    case 'zh-Hant':
+      return `原稿裡找不到「${name}」，所以沒有改動。你要改的是哪一段？可以貼上開頭幾個字，或直接選取那段文字。`;
+    case 'zh-Hans':
+      return `原稿里找不到「${name}」，所以没有改动。你要改的是哪一段？可以贴上开头几个字，或直接选取那段文字。`;
+    case 'en':
+      return `I can't find "${name}" in the text, so nothing was changed. Which part do you mean? Paste its first few words, or select it.`;
+  }
+}
+
+/** What the rewrite said was the model's own making, and nothing else was left of it. */
+export function madeUpLine(label: string, language: AiConcreteLanguage): string {
+  switch (language) {
+    case 'zh-Hant':
+      return `${label}沒有改動：AI 寫的內容在原稿和你的訊息裡都找不到依據。補充一些事實再試一次。`;
+    case 'zh-Hans':
+      return `${label}没有改动：AI 写的内容在原稿和你的消息里都找不到依据。补充一些事实再试一次。`;
+    case 'en':
+      return `No change to ${label}: nothing in the text or your message backs up what the AI wrote. Add some facts and try again.`;
   }
 }
 

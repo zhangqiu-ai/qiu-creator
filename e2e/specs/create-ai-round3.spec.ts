@@ -127,7 +127,8 @@ test('v2 選取範圍只算真的選到的段落：選單字數、送出、寫�
     await showSideTab(page, 'AI');
     await p('今年春天').click({ clickCount: 3 });
     await expect(page.getByRole('button', { name: /^本輪目標/ })).toContainText('19');
-    const made = '对话改写的一句。';
+    // Says nothing new: what does is checked with a request of its own.
+    const made = P1.replace('今年春天', '春天');
     upstream.script('anthropic', rewriteReply('anthropic', made));
     await yejianRewrite(page, '潤色');
     await expect.poll(markdown).toBe(BODY.replace(P1, made));
