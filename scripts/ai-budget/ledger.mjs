@@ -155,12 +155,18 @@ export function openLedger(file = DEFAULT_LEDGER) {
       one("SELECT note FROM calls WHERE run = ? AND state = 'refused' LIMIT 1", run)?.note ?? null,
     count: (run, state) =>
       one('SELECT count(*) AS n FROM calls WHERE run = ? AND state = ?', run, state).n,
+    /** Why a held call was not settled; the amount stays as it is. */
+    note(id, note, ms = null, firstMs = null) {
+      db.prepare(
+        "UPDATE calls SET note = ?, ms = ?, first_ms = ? WHERE id = ? AND state = 'held'",
+      ).run(note, ms, firstMs, id);
+    },
     /** The calls of a run that were sent, in order. */
     calls: (run) =>
       db
         .prepare(
           `SELECT state, micro / 1e6 AS usd, input_tokens AS input, output_tokens AS output,
-             cached_tokens AS cached, ms, first_ms AS firstMs
+             cached_tokens AS cached, ms, first_ms AS firstMs, note
            FROM calls WHERE run = ? AND state != 'refused' ORDER BY id`,
         )
         .all(run),

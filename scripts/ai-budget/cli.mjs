@@ -20,4 +20,7 @@ for (const r of ledger.runs())
   console.log(
     `${r.started_at.slice(0, 16)}  ${r.suite}  ${r.model}  ${r.round}  ${String(r.turns)} 輪  ${String(r.calls)} 次呼叫（失敗 ${String(r.failed)}、費用不明 ${String(r.unknown)}）  ${usd(r.usd)}${r.note === null ? '' : `  ${r.note}`}`,
   );
+for (const r of ledger.runs())
+  for (const c of ledger.calls(r.id))
+    if (c.state === 'held') console.log(`  費用不明的呼叫：${c.note ?? '（沒有說明）'}`);
 ledger.close();

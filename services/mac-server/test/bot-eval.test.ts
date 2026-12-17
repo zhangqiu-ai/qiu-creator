@@ -429,7 +429,14 @@ describe('waiting', () => {
     const q = question('D01');
     const [result] = play(q);
     if (result === undefined) throw new Error('no turn');
-    const call = { state: 'paid', usd: 0, input: 8500, output: 60, firstMs: 900 } as const;
+    const call = {
+      state: 'paid',
+      usd: 0,
+      input: 8500,
+      output: 60,
+      firstMs: 900,
+      note: null,
+    } as const;
     const outcome = (firstMs: number): Outcome => ({
       question: q,
       grade: grade(q, [result], ids),

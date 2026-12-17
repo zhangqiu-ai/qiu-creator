@@ -245,8 +245,22 @@ describe('the meter, through the real provider adapters', () => {
         cached: null,
         ms: null,
         firstMs: null,
+        note: null,
       },
     ]);
+  });
+
+  it('keeps an answer without usage held in full, and says what came instead', async () => {
+    const { ledger, fake, provider } = await setUp('gemini');
+    fake.script('gemini', {
+      sse: ['data: {"error":{"code":500,"message":"Internal error","status":"INTERNAL"}}\n\n'],
+    });
+    await expect(
+      provider.generateText(request('gemini-3.5-flash-lite'), 'fake-key'),
+    ).rejects.toThrow();
+    await expect.poll(() => ledger.calls('r')[0]?.note ?? '').toContain('Internal error');
+    expect(ledger.calls('r')[0]?.state).toBe('held');
+    expect(ledger.spentUsd()).toBeGreaterThan(0);
   });
 
   it('lets no other model, endpoint or unbounded request through', () => {

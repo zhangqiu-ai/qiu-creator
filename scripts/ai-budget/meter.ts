@@ -180,7 +180,11 @@ export function metered(send: typeof fetch, options: MeterOptions): typeof fetch
       .then(({ text, firstMs }) => {
         const used = usageOf(text);
         const price = AI_PRICE_TABLE[model];
-        if (used === null || price === undefined) return;
+        if (used === null || price === undefined) {
+          // Still held in full; say what came instead (an error in the stream, a cut).
+          ledger.note(id, `沒有用量，回應開頭：${text.slice(0, 400)}`, since(), firstMs);
+          return;
+        }
         ledger.settle(id, {
           usd: costUsd(price, used.input, used.output) + used.searches * SEARCH_USD,
           input: used.input,
@@ -192,7 +196,9 @@ export function metered(send: typeof fetch, options: MeterOptions): typeof fetch
         });
       })
       // Cut off on the way: the amount stays held.
-      .catch(() => undefined);
+      .catch((err: unknown) => {
+        ledger.note(id, `回應讀到一半中斷：${String(err).slice(0, 300)}`, since(), null);
+      });
     return response;
   };
 }

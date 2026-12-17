@@ -27,6 +27,7 @@ export interface Call {
   /** Until the answer was complete, and until its first piece. */
   ms: number | null;
   firstMs: number | null;
+  note: string | null;
 }
 export interface Ledger {
   file: string;
@@ -48,6 +49,7 @@ export interface Ledger {
       cached?: number | null;
     },
   ): void;
+  note(id: number, note: string, ms?: number | null, firstMs?: number | null): void;
   calls(run: string): Call[];
   refused(run: string): string | null;
   count(run: string, state: 'held' | 'paid' | 'failed' | 'refused'): number;
