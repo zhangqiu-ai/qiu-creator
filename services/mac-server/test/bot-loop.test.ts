@@ -501,6 +501,40 @@ describe('taking back', () => {
     expect((await s.client.bot.get(t.id)).cards).toMatchObject([{ change: { can_undo: false } }]);
   });
 
+  it('names the work as it is called after taking its title back', async () => {
+    const { s, fake } = await start();
+    const work = await s.client.works.create({ title: '河流', markdown: '河水向東。' });
+    const author_words = '標題改成大河，正文的向東改成向西';
+    fake.script(
+      'openai',
+      uses(['work_read', { work_id: work.id }]),
+      uses([
+        'article_edit',
+        {
+          work_id: work.id,
+          title: '大河',
+          edits: [{ find: '向東', replace: '向西' }],
+          author_words,
+        },
+      ]),
+      says('改好了。'),
+    );
+    const t = await ask(s, author_words, { work_id: work.id });
+    const [card] = t.cards ?? [];
+    expect(card).toMatchObject({ kind: 'edit', work: { title: '大河' } });
+    const change_id = card?.kind === 'edit' ? card.change.id : '';
+    const named = async (redo: boolean) => {
+      const { cards } = await s.client.bot.undo(t.id, { change_id, redo });
+      const [shown] = cards ?? [];
+      return [
+        shown?.kind === 'edit' ? shown.work.title : null,
+        (await s.client.works.get(work.id)).title,
+      ];
+    };
+    expect(await named(false)).toEqual(['河流', '河流']);
+    expect(await named(true)).toEqual(['大河', '大河']);
+  });
+
   it('puts a new article in the trash and back', async () => {
     const { s, fake } = await start();
     fake.script('openai', create(), says('寫好了。'));

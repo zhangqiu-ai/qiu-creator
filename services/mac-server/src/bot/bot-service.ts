@@ -804,7 +804,8 @@ export class BotService {
         throw CONFLICT('This turn cannot be tried again as it is');
       const changed = this.targetChanged(r);
       if (changed !== null) {
-        if (!input.use_latest)
+        // A step done again starts from the latest text, and its card said that it changed.
+        if (!input.use_latest && input.change_id === undefined)
           throw CONFLICT('The work changed since', { current_revision: changed });
         forget(r);
         r.revision = changed;
@@ -855,7 +856,7 @@ export class BotService {
           change: record.change.id,
           note: `（系統：其他都處理過了，作者只要你重做沒成功的這一步：${record.change.label}${
             record.work === null ? '' : `《${record.work.title}》（id ${record.work.id}）`
-          }。先用 work_read 讀最新內容，再照作者原來的要求改；其他不要做。）`,
+          }。先用 work_read 讀最新內容，再照作者原來的要求改；其他不要做。前面的回覆還在，作者看得到，只說這一步的結果，不要重複。）`,
         };
         r.prefix = task.reply === '' ? '' : `${task.reply}\n\n`;
         r.phase = 'model';
@@ -950,6 +951,10 @@ export class BotService {
       record.change.state = input.redo ? 'done' : 'undone';
       if ('proposal' in record) record.proposal.undo = next;
       else record.undo = next;
+      // Its title may have gone back with the text.
+      if (next.kind === 'text')
+        for (const c of now.changes)
+          if (c.work?.id === next.work_id) c.work = rowOf(next.work_id, this.deps);
       if (next.kind === 'text' && now.task.work_id === next.work_id) {
         now.revision = next.after;
         now.seen = Object.fromEntries(
@@ -1638,7 +1643,17 @@ export class BotService {
               'To be exact: nothing was changed this time.',
             )
         : '';
-    this.finish(r, paragraphs(`${r.prefix ?? ''}${text}`, missing));
+    const prefix = r.prefix ?? '';
+    // Done again: what the reply already says is not said twice.
+    const before = prefix.split(/\n{2,}/u).map((p) => p.trim());
+    const rest =
+      r.redo === undefined
+        ? text
+        : text
+            .split(/\n{2,}/u)
+            .filter((p) => !before.includes(p.trim()))
+            .join('\n\n');
+    this.finish(r, paragraphs(`${prefix}${rest}`.trimEnd(), missing));
   }
   /** When the model runs out of steps or words: what there is, and no more. */
   private unfinished(r: Run): string {
@@ -2146,7 +2161,20 @@ export class BotService {
         const p = now.proposals.find((x) => x.card.id === confirmed.approved);
         const why = now.calls.flatMap((c) => c.why ?? []).join(t('；', '；', '; '));
         if (p && why !== '') {
+          const broken = now.broken;
           this.notDone(now, p, why, why, why);
+          // The answer stands: what was not done is a step of its own, tried again by itself.
+          const alone = now.calls.every(
+            (c) =>
+              c.why === undefined ||
+              now.changes.some(
+                (x) =>
+                  x.change.state === 'failed' &&
+                  x.again?.name === c.call.name &&
+                  x.work?.id === (c.call.input as { work_id?: string }).work_id,
+              ),
+          );
+          if (alone && broken !== true) delete now.broken;
         } else if (p) p.card.outcome = t('照你說的做了', '照你说的做了', 'Done');
         now.calls = [];
         now.phase = 'wait';

@@ -83,6 +83,19 @@ describe('a change that met a newer text', () => {
     expect(sent(fake.seen.at(-1))).toContain('船往北');
   });
 
+  it('leaves the reply as it was said, not said twice', async () => {
+    const { fake, work, words, retry } = await conflict();
+    fake.script(
+      'openai',
+      read(work.id),
+      edit(work.id, '向東', '向西', words),
+      says('你剛改過，我沒有動。\n\n這次改好了。'),
+    );
+    const t = await retry();
+    expect(t.reply).toBe('你剛改過，我沒有動。\n\n這次改好了。');
+    expect(sent(fake.seen.at(-1))).toContain('前面的回覆還在');
+  });
+
   it('is said to have failed when it fails again', async () => {
     const { fake, work, words, retry, text } = await conflict();
     fake.script(

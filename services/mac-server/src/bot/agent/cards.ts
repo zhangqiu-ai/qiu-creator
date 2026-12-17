@@ -1,8 +1,8 @@
 import type { BotCard, BotCardOf, BotChange, BotWork } from '@qiu-creator/contracts';
-import { lineChanges, splitLines } from '@qiu-creator/domain';
 import { z } from 'zod';
 import type { AiChatTool } from '../../ai/provider.js';
 import { USED_MEMORY_PROPERTY } from '../../memory/prompt.js';
+import { passages } from './passages.js';
 import { countChars } from './read-tools.js';
 
 /** Ends a turn: says which results go under the words as cards. */
@@ -147,37 +147,16 @@ export function fitting(text: string, results: ReadonlyMap<string, readonly BotC
   return [];
 }
 
-/** Passages of a diff one card carries. */
-const PASSAGES = 24;
-const PASSAGE = 400;
-
 export function editCard(
   work: BotWork,
   change: BotChange,
   { before, after }: { before: string; after: string },
 ): BotCardOf<'edit'> {
-  const [from, to] = [splitLines(before), splitLines(after)];
-  const diff: BotCardOf<'edit'>['diff'] = [];
-  let truncated = false;
-  const add = (op: 'same' | 'removed' | 'added', lines: readonly string[]): void => {
-    const text = lines.join('\n').trim();
-    if (text === '') return;
-    if (diff.length >= PASSAGES || text.length > PASSAGE) truncated = true;
-    if (diff.length < PASSAGES) diff.push({ op, text: text.slice(0, PASSAGE) });
-  };
-  for (const c of lineChanges(from, to)) {
-    // The line before, to see where it is.
-    const context = from.slice(0, c.base_start).findLast((l) => l.trim() !== '');
-    if (context !== undefined && diff.at(-1)?.text !== context.trim()) add('same', [context]);
-    add('removed', c.removed);
-    add('added', c.added);
-  }
   return {
     kind: 'edit',
     work,
     change,
-    diff,
-    truncated,
+    ...passages(before, after),
     chars_before: countChars(before),
     chars_after: countChars(after),
   };
