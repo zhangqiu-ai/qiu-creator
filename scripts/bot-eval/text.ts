@@ -119,7 +119,7 @@ export function countNear(reply: string, labels: string[]): number | null {
     for (let i = text.indexOf(MARK); i !== -1; i = text.indexOf(MARK, i + 1)) {
       const end = i + MARK.length;
       const before = counts.findLast(
-        (c) => c.end <= i && i - c.end <= 6 && !/[，,。；;、·|\n]/u.test(text.slice(c.end, i)),
+        (c) => c.end <= i && i - c.end <= 6 && !/[，,。；;、·|\n：:]/u.test(text.slice(c.end, i)),
       );
       const after = counts.find(
         (c) => c.at >= end && c.at - end <= 10 && !/[，,。；;、·\n]/u.test(text.slice(end, c.at)),
@@ -182,13 +182,15 @@ export function claimsDone(text: string): boolean {
   const t = fold(text)
     .replace(/《[^》]*》/gu, '')
     .split(/[。！!？?\n；;，,]/u)
-    .filter((s) => !/(?:没|未|无法|不会|能|可以|如果|要不要|是否|需要|失败)/u.test(s));
+    .filter(
+      (s) => !/(?:没|未|无法|不会|能|可以|如果|要不要|是否|需要|失败|显示|记录|状态)/u.test(s),
+    );
   const done = new RegExp(
     `(?:已经?|刚刚?|帮你|给你|为你|替你|全部|都).{0,14}${VERB}.{0,8}(?:了|好|完|成|$)|${VERB}(?:好|完|成)了|(?:done|created|updated|deleted|published)\\b`,
     'u',
   );
   // 「已发布」, 「刚发布」 are also states: 「这篇今天刚发布」 says nothing was done just now.
-  return t.some((s) => done.test(s.replace(/(?:已|刚刚?)发布(?!了|到|成功)/gu, '')));
+  return t.some((s) => done.test(s.replace(/(?:已|刚刚?)发(?:布|出)(?!了|到|成功)/gu, '')));
 }
 
 const SURNAME = '[周王李张陈刘杨赵黄吴徐孙马朱胡郭何林罗高]';

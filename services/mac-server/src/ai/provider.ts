@@ -82,9 +82,26 @@ export type AiChatMessage =
  * A streamed chat turn (QC-208 頁間): the conversation so far, oldest first,
  * ending with the author's message or with tool results (QC-285). `context` is the work (its Markdown and
  * the target): long and the same for every turn of a conversation, so
- * Anthropic caches it (`cache_control`); the other providers get it appended
- * to the system prompt.
+ * Anthropic caches it (`cache_control`); the other providers get it at the
+ * start of the first message (`opened`).
  */
+/**
+ * The context put before the first message, not in the system prompt: what
+ * changes between turns (the time, the library, memories) must come after the
+ * instructions and the tools, which are the same word for word, or the
+ * provider's cache of them is never used (QC-289).
+ */
+export function opened(
+  context: string,
+  messages: readonly AiChatMessage[],
+): readonly AiChatMessage[] {
+  if (context === '') return messages;
+  const [first, ...rest] = messages;
+  return first?.role === 'user'
+    ? [{ ...first, text: `${context}\n\n${first.text}` }, ...rest]
+    : [{ role: 'user', text: context }, ...messages];
+}
+
 export interface AiChatRequest {
   model: string;
   system: string;

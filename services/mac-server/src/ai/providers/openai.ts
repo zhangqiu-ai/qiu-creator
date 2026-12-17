@@ -22,6 +22,7 @@ import {
   type AiTextResult,
   type AiToolCall,
   unavailable,
+  opened,
 } from '../provider.js';
 import type { AdapterOptions } from './anthropic.js';
 import { effectiveTimeout, fetchRelayModels } from './relay-models.js';
@@ -133,8 +134,8 @@ export class OpenAIProvider implements AIProvider {
       const stream = await client.responses.create(
         {
           model: req.model,
-          instructions: `${req.system}\n\n${req.context}`,
-          input: toInput(req.messages),
+          instructions: req.system,
+          input: toInput(opened(req.context, req.messages)),
           max_output_tokens: req.maxOutputTokens,
           ...(req.effort !== undefined && REASONS.test(req.model)
             ? { reasoning: { effort: req.effort } }
@@ -322,8 +323,8 @@ export class NewApiProvider implements AIProvider {
           model: req.model,
           max_completion_tokens: req.maxOutputTokens,
           messages: [
-            { role: 'system' as const, content: `${req.system}\n\n${req.context}` },
-            ...toCompletion(req.messages),
+            { role: 'system' as const, content: req.system },
+            ...toCompletion(opened(req.context, req.messages)),
           ],
           ...(req.tools === undefined
             ? {}

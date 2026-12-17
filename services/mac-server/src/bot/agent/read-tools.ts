@@ -14,6 +14,7 @@ import { groupsOf, workGroupsOf } from '../../projects/project-groups.js';
 import type { DatedWork } from '../../works/work-service.js';
 import { describeReminder } from '../reminder-tools.js';
 import { calculate } from './calculate.js';
+import { namedInSnapshot } from './snapshot.js';
 import {
   findWorks,
   groupWorks,
@@ -30,6 +31,39 @@ import { clockOf, RANGE_HELP, weekdayOf } from './time.js';
 import { tool, ToolError, type ToolContext, type ToolOutcome } from './tool.js';
 
 /** Works the model sees at once; the card may hold more. */
+
+/**
+ * A search for the whole title of a work the model only saw in the snapshot,
+ * when nobody in the conversation named it (QC-289): the author described a
+ * work, and several may fit. Looked up by their words, they choose.
+ */
+function onlyFromSnapshot(text: string | undefined, ctx: ToolContext): void {
+  if (text === undefined) return;
+  const asked = fold(text).replace(/\s+/gu, '');
+  if (asked.length < 2) return;
+  const said = fold(
+    [ctx.words, ctx.asked, ...ctx.history.flatMap((t) => [t.text, t.reply])].join('\n'),
+  ).replace(/\s+/gu, '');
+  const seen = namedInSnapshot(ctx).find((w) => {
+    const title = fold(w.title).replace(/\s+/gu, '');
+    return (
+      w.id !== ctx.openWork &&
+      !ctx.found.has(w.id) &&
+      title.length >= 2 &&
+      asked.includes(title) &&
+      !said.includes(title)
+    );
+  });
+  if (seen === undefined) return;
+  throw new ToolError(
+    ctx.t(
+      `作者沒有說《${seen.title}》，它只是作品庫現況裡的一篇。用作者自己描述的詞查；有好幾篇符合，就列出來請作者選。`,
+      `作者没有说《${seen.title}》，它只是作品库现况里的一篇。用作者自己描述的词查；有好几篇符合，就列出来请作者选。`,
+      `The author did not name “${seen.title}”; it is only in the snapshot of the library. Look up the author's own words, and if several works fit, let them choose.`,
+    ),
+  );
+}
+
 const SHOWN = 20;
 /** Characters of a text at once. */
 const TEXT = 30_000;
@@ -114,6 +148,7 @@ const find = tool({
   }),
   run: async (input, ctx) => {
     const { limit, sort, group_by, ...filter } = input;
+    onlyFromSnapshot(input.text, ctx);
     const found = await findWorks(filter, ctx);
     const by =
       input.sort_by ??

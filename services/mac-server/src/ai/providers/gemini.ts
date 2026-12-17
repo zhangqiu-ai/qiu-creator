@@ -27,6 +27,7 @@ import {
   type AiTextResult,
   type AiToolCall,
   unavailable,
+  opened,
 } from '../provider.js';
 import type { AdapterOptions } from './anthropic.js';
 import { effectiveTimeout, fetchModelList } from './relay-models.js';
@@ -141,11 +142,11 @@ export class GeminiProvider implements AIProvider {
     try {
       const stream = await ai.models.generateContentStream({
         model: req.model,
-        contents: toContents(req.messages),
+        contents: toContents(opened(req.context, req.messages)),
         config: {
           maxOutputTokens: req.maxOutputTokens,
           abortSignal: req.signal,
-          systemInstruction: `${req.system}\n\n${req.context}`,
+          systemInstruction: req.system,
           ...(req.effort !== undefined && takesLevel(req.model, req.effort)
             ? { thinkingConfig: { thinkingLevel: LEVELS[req.effort] } }
             : {}),
