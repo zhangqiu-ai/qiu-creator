@@ -6744,7 +6744,7 @@
     },
     {
       "id": "PT-20261217-002",
-      "title": "Bot 的回覆：等待動畫、原地重試、卡片式內容",
+      "title": "Bot 的回覆：等待與逐字出現、幾件事一起、卡片、先確認、每日簡報",
       "date": "2026-12-17",
       "status": "pending_user",
       "model": "claude-opus-5-5",
@@ -6775,13 +6775,20 @@
           "cases/openbot-daily-brief-action-summary",
           "cases/kubai-999-020-choice-controls（concept）",
           "cases/kubai-999-022-empty-states（concept）",
-          "patterns/waiting-feedback"
+          "patterns/waiting-feedback",
+          "cases/kubai-999-030-streaming-text（concept）",
+          "cases/grok-bot-watch-voice-session",
+          "cases/hark-chat-persistent-data-cards",
+          "cases/jackywine-progressive-disclosure-briefing",
+          "cases/agent-risk-confirmation-button-semantics",
+          "patterns/agent-action-visibility-control"
         ]
       },
       "notVerified": [
         "NOT_VERIFIED 等待時間和 AI 回答都是示意",
         "NOT_VERIFIED iPhone 是照元件程式碼和既有截圖手繪，沒有在模擬器逐張對照",
-        "NOT_VERIFIED 真機、VoiceOver、iPad 版面"
+        "NOT_VERIFIED 真機、VoiceOver、iPad 版面",
+        "NOT_VERIFIED 背景定時工作的確認和設定裡的簡報開關還沒畫"
       ]
     }
   ]

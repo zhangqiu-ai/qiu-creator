@@ -17,6 +17,9 @@
   --b-fill: var(--qc-sunken);
   --b-inset: var(--qc-bg);
   --b-hover: var(--qc-sunken);
+  --b-new: color-mix(in srgb, var(--qc-ok) 18%, var(--qc-surface));
+  --b-figure: 24px;
+  --b-above: 8px;
   --b-size: 14px;
   --b-mid: 13px;
   --b-small: 12px;
@@ -84,6 +87,21 @@
 }
 .bot-thread .bx-ask .bx-foot {
   justify-content: flex-start;
+}
+/* a wide row has room for its buttons at the end */
+.bot-thread .bx-did {
+  grid-template-columns: 20px 1fr auto;
+  align-items: center;
+  padding-block: 8px;
+}
+.bot-thread .bx-acts {
+  grid-column: 3;
+}
+.bot-thread .bx-tiles {
+  grid-template-columns: repeat(5, 1fr);
+}
+.bot-thread > .bx-hello .bx-starts {
+  max-width: 420px;
 }
 .bot-thread .bx-inline {
   animation: bm-in 0.22s ease-out;

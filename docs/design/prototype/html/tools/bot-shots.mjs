@@ -15,10 +15,21 @@ const dir = path.resolve(here, '../bot');
 const out = path.join(dir, 'shots');
 const only = process.argv[2] ?? '';
 const STATES =
-  'home wait wait8 wait20 stopped failed stale2 tech today detail one todo all week group oldest missing choose picked empty long used menu time memory settled remind reminded'.split(
+  'home newhome brief briefdone say cut join work look undone partial cutwork edit later2 stats assets web source noweb weekly batch trash trashed draft image expired wait wait8 wait20 stopped failed stale2 tech today detail one todo all week group oldest missing choose picked empty long used menu time memory settled remind reminded'.split(
     ' ',
   );
-const LANGS = ['wait20', 'stale2', 'today', 'detail', 'memory', 'reminded'];
+const LANGS = [
+  'wait20',
+  'stale2',
+  'today',
+  'detail',
+  'memory',
+  'reminded',
+  'work',
+  'trash',
+  'later2',
+  'briefdone',
+];
 const SIZE = { 'phone.html': [402, 874], 'mac.html': [1440, 900] };
 const exe = process.env.PROTO_CHROME;
 const browser = await chromium.launch(exe ? { executablePath: exe } : {});
@@ -56,6 +67,8 @@ for (const [name, d, query] of ['flow', 'film'].includes(only) ? [] : SHOTS) {
     [...globalThis.document.querySelectorAll('.bx, .bx *, .bp-sheet *')]
       .filter(
         (x) =>
+          // its unseen touch area is wider than the number on purpose
+          !x.matches('.bx-cite') &&
           x.scrollWidth > x.clientWidth + 1 &&
           globalThis.getComputedStyle(x).overflowX === 'visible' &&
           x.clientWidth > 0 &&
@@ -105,8 +118,11 @@ if (only === '' || only === 'film') {
   const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
   const answer = await film('film-answer', 'phone.html', 'show=home', 2.2, async (p) => {
     await wait(700);
-    await p.locator('.bx-hello button').first().click();
-    await wait(4600);
+    await p.locator('#input').fill('我今天发了几个作品');
+    await wait(500);
+    await p.locator('#send').click();
+    await p.locator('[data-act="work"]').first().waitFor();
+    await wait(1600);
     await p.locator('[data-act="work"]').nth(1).click();
     await wait(1500);
     await p.locator('.bx-copy').first().click();
@@ -117,16 +133,36 @@ if (only === '' || only === 'film') {
     await p.locator('[data-act="retry"]').click();
     await p.locator('[data-act="work"]').first().waitFor();
   });
-  await film('film-mac', 'mac.html', 'show=play', 1.6, async (p) => {
-    await p.locator('[data-act="work"]').first().waitFor();
+  const work = await film('film-work', 'phone.html', 'show=home', 2.4, async (p) => {
+    await wait(500);
+    await p.locator('#input').fill('把冬天阳台那篇改短，补齐抖音资料，明早提醒我发');
+    await wait(500);
+    await p.locator('#send').click();
+    await wait(1800);
+    await p.locator('#input').fill('开头也口语一点');
+    await wait(400);
+    await p.locator('#send').click();
+    await p.locator('[data-act="view"]').first().waitFor();
+    await wait(1800);
+    await p.locator('[data-act="view"]').first().click();
+    await wait(1800);
+    await p.locator('.bp-sheet [data-close]').click();
+    await wait(500);
+    await p.locator('[data-act="settle"]').click();
+  });
+  await film('film-mac', 'mac.html', 'show=dowork', 1.6, async (p) => {
+    await p.locator('[data-act="view"]').first().waitFor();
     await wait(1400);
-    await p.locator('[data-act="work"]').nth(1).click();
-    await wait(1200);
+    await p.locator('[data-act="view"]').first().click();
+    await wait(1600);
+    await p.locator('[data-act="undone"]').first().click();
+    await wait(900);
   });
   // the same films as eight stills, for reading without playing
   for (const [file, from, every] of [
-    [answer, 0.75, 1.15],
+    [answer, 1.2, 1.15],
     [retry, 2.5, 0.62],
+    [work, 1, 1.6],
   ])
     execFileSync('ffmpeg', [
       ...['-v', 'error', '-y', '-ss', String(from), '-i', file],
@@ -148,11 +184,12 @@ if (only === '' || only === 'flow') {
       const wait = await p.locator('.bx').last().innerText();
       assert.ok(!/处理|执行中|gemini|步/.test(wait), `${page}: the wait shows ${wait}`);
       await p.getByText('今天发布了 2 件，都是视频。').first().waitFor();
+      await p.locator('[data-act="work"]').first().waitFor();
       assert.equal(await p.locator('[data-act="work"]').count(), 2);
       await p.locator('[data-act="work"]').nth(1).click();
-      await p.getByText('阳台种番茄，一百天见红果').waitFor();
+      await p.getByText('阳台种番茄，一百天见红果').first().waitFor();
       await p.getByRole('tab', { name: '视频号' }).click();
-      await p.getByText('阳台番茄一百天记录').waitFor();
+      await p.getByText('阳台番茄一百天记录').first().waitFor();
       await p.locator('.bx-foot [data-act="copy"]').click();
       await p.getByText('已复制').first().waitFor();
       if (phone) {
@@ -188,13 +225,101 @@ if (only === '' || only === 'flow') {
       await p.locator(ask).fill('以后标题不超过 18 字');
       await p.locator(ask).press('Enter');
       await p.locator('[data-act="settle"]').click();
-      await p.getByText('已记住').first().waitFor();
+      await p.locator('.bx').getByText('已记住').first().waitFor();
       await p.locator(ask).fill('这周发了什么');
       await p.locator(ask).press('Enter');
       await p.locator(phone ? '#send' : '.bot-compose .dialog__primary').click();
-      await p.getByText('已停止').waitFor();
+      await p.getByText('已停止').first().waitFor();
       assert.deepEqual(bad, []);
       await p.close();
+    }
+    // words come one after another and those already there stay where they are; stop, go on, interrupt
+    {
+      const { p, bad } = await open(page, 'show=long&pace=30', { motion: true });
+      await p.locator(ask).fill('开头怎么写才不像说明书');
+      await p.locator(ask).press('Enter');
+      const bub = p.locator('.bx-bub').last();
+      await bub.getByText('比如').first().waitFor();
+      const early = (await bub.innerText()).length;
+      // where the first line sits inside its bubble, and how tall it is
+      const line = () =>
+        bub.evaluate((el) => {
+          const a = el.getBoundingClientRect();
+          const b = el.querySelector('p').getBoundingClientRect();
+          return [b.x - a.x, b.y - a.y, b.height].map(Math.round).join();
+        });
+      const before = await line();
+      await p.waitForTimeout(400);
+      const later = (await bub.innerText()).length;
+      assert.ok(later > early, `${page}: no new words`);
+      assert.equal(await line(), before, `${page}: words already there moved`);
+      await p.locator(phone ? '#send' : '.bot-compose .dialog__primary').click();
+      const held = await bub.innerText();
+      await p.waitForTimeout(300);
+      assert.equal(await bub.innerText(), held, 'stopped means stopped');
+      await p.locator('[data-act="resume"]').click();
+      await p.waitForTimeout(300);
+      assert.ok((await bub.innerText()).startsWith(held.trim().slice(0, 30)));
+      // a new question while it speaks: what was said stays, and the new one is answered
+      await p.locator(ask).fill('我今天发了几个作品');
+      await p.locator(ask).press('Enter');
+      await p.getByText('今天发布了 2 件，都是视频。').first().waitFor();
+      assert.equal(await p.locator('.bx-turn').count(), 3);
+      assert.deepEqual(bad, []);
+      await p.close();
+    }
+    // several things at once: one more wish while waiting, then each is seen, undone and confirmed by itself
+    {
+      const { p, bad } = await open(page, 'show=dowork', { motion: true });
+      await p.locator('.bx-wait').waitFor();
+      await p.locator(ask).fill('开头也口语一点');
+      await p.locator(ask).press('Enter');
+      await p.getByText('开头也换得口语一点').first().waitFor();
+      assert.equal(await p.locator('.bx-turn').count(), 1);
+      assert.equal(await p.locator('.bx-me').count(), 2);
+      await p.locator('[data-act="view"]').first().click();
+      await p.locator('.bx-diff ins').first().waitFor();
+      if (phone) await p.keyboard.press('Escape');
+      await p.locator('[data-act="undone"]').first().click();
+      await p.getByText('已恢复成原来的').first().waitFor();
+      assert.equal(await p.locator('[data-act="undone"]').count(), 1, 'only that one is undone');
+      await p.locator('[data-act="settle"]').click();
+      await p.locator('.bx').getByText('提醒已设置').first().waitFor();
+      assert.deepEqual(bad, []);
+      await p.close();
+    }
+    // stopped with some of it done; one that failed is tried again; the brief; a source
+    {
+      const a = await open(page, 'show=dowork&ms=1500', { motion: true });
+      await a.p.locator('.bx-wait').waitFor();
+      await a.p.waitForTimeout(1000);
+      await a.p.locator(phone ? '#send' : '.bot-compose .dialog__primary').click();
+      await a.p.getByText('停下来了').first().waitFor();
+      await a.p.getByRole('button', { name: '继续' }).click();
+      await a.p.getByText('抖音资料填好了').first().waitFor();
+      await a.p.close();
+      const b = await open(page, 'show=partial&ms=500');
+      await b.p.locator('[data-act="again"]').click();
+      await b.p.getByText('抖音资料填好了').first().waitFor();
+      await b.p.close();
+      const c = await open(page, 'show=brief');
+      await c.p.locator('[data-act="publish"]').first().click();
+      await c.p.getByText('标为已发布 今天 20:06').first().waitFor();
+      await c.p.locator('[data-act="mute"]').click();
+      await c.p.getByText('好，不再提').first().waitFor();
+      await c.p.close();
+      const e = await open(page, 'show=web');
+      await e.p.locator('.bx-cite').nth(1).click();
+      assert.ok((await e.p.locator('.bx-row.is-on').innerText()).includes('小葱四季盆栽'));
+      await e.p.close();
+      const f = await open(page, 'show=trash');
+      await f.p.locator('[data-act="object"]').click();
+      await f.p.getByText('一个人吃的火锅').first().waitFor();
+      assert.deepEqual(
+        [a, b, c, e, f].flatMap((x) => x.bad),
+        [],
+      );
+      await f.p.close();
     }
     console.log(`flows ok: ${page}`);
   }

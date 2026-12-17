@@ -158,7 +158,7 @@
       }
       .films {
         display: grid;
-        grid-template-columns: 1fr 1fr 2.6fr;
+        grid-template-columns: 1fr 1fr 1fr 2.2fr;
         gap: 16px;
         align-items: start;
       }
@@ -184,6 +184,9 @@
       <p class="lead">
         點任何一張圖，打開可操作的畫面。從頭走一遍：<a href="phone.html?show=home">iPhone</a>、<a
           href="mac.html?show=home"
+          >Mac</a
+        >。幾件事一起交辦：<a href="phone.html?show=dowork">iPhone</a>、<a
+          href="mac.html?show=dowork"
           >Mac</a
         >。失敗再重試：<a href="phone.html?show=fail">iPhone</a>、<a href="mac.html?show=fail"
           >Mac</a
@@ -217,7 +220,18 @@
             playsinline
             preload="metadata"
           ></video>
-          <figcaption>問 → 等 → 回答 → 複製</figcaption>
+          <figcaption>問 → 等 → 逐字回答 → 複製</figcaption>
+        </figure>
+        <figure>
+          <video
+            src="shots/film-work.mp4"
+            controls
+            muted
+            loop
+            playsinline
+            preload="metadata"
+          ></video>
+          <figcaption>幾件事一起 → 補一句 → 看改動 → 確認</figcaption>
         </figure>
         <figure>
           <video
@@ -242,9 +256,67 @@
           <figcaption>Mac</figcaption>
         </figure>
       </div>
-      <h2>1. 等待</h2>
+      <h2>1. 打開對話</h2>
       <p class="note">
-        送出後，Bot 出現在答案將出現的位置，同一個泡泡長成答案。前 8 秒不說話；8 秒和 20
+        空的對話給 3 個建議，由 Mac
+        依目前的作品挑，下面一行說明為什麼。還沒有作品時改成兩個起步問題。每天最多一則簡報，用固定規則算，不用
+        AI，也不花錢；沒有值得說的就不出現。「不再提这类」點了就停，可以撤銷。
+      </p>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=home"
+          ><img
+            src="shots/phone-home-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-home"
+          /><span>空的對話</span></a
+        ><a class="shot" href="phone.html?show=newhome"
+          ><img
+            src="shots/phone-newhome-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-newhome"
+          /><span>還沒有作品</span></a
+        ><a class="shot" href="phone.html?show=brief"
+          ><img
+            src="shots/phone-brief-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-brief"
+          /><span>每日簡報</span></a
+        ><a class="shot" href="phone.html?show=briefdone"
+          ><img
+            src="shots/phone-briefdone-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-briefdone"
+          /><span>處理後、不再提</span></a
+        >
+      </div>
+      <div style="height: 16px"></div>
+      <div class="page">
+        <a class="shot" href="mac.html?show=home"
+          ><img src="shots/mac-home-light.jpg" alt="" loading="lazy" data-shot="mac-home" /><span
+            >空的對話</span
+          ></a
+        ><a class="shot" href="mac.html?show=brief"
+          ><img src="shots/mac-brief-light.jpg" alt="" loading="lazy" data-shot="mac-brief" /><span
+            >每日簡報</span
+          ></a
+        ><a class="shot" href="mac.html?show=briefdone"
+          ><img
+            src="shots/mac-briefdone-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-briefdone"
+          /><span>處理後、不再提</span></a
+        >
+      </div>
+      <h2>2. 等待與逐字出現</h2>
+      <p class="note">
+        送出後，Bot
+        出現在答案將出現的位置，同一個泡泡長成答案：臉淡出時第一個字浮現，之後一個詞一個詞出來，已經出現的字不動。文字說完才出卡片，外框一次到位，內容再淡入。你往上捲時畫面不跟著跑，右下有一個回到最新的按鈕。前
+        8 秒不說話；8 秒和 20
         秒各說一句。停止在輸入框右邊，打字時變回送出。系統開了「減少動態效果」時，Bot
         不動，旁邊寫「正在想」。
       </p>
@@ -301,7 +373,123 @@
           /><span>按了停止</span></a
         >
       </div>
-      <h2>2. 失敗與重試</h2>
+      <div style="height: 16px"></div>
+      <p class="note">
+        <b>中途插話。</b
+        >還在等時補一句，算同一件事，只回答一次。說到一半時停止，已經說的留著，可以繼續；說到一半又問別的，前一則停在那裡，新問題另外回答。
+      </p>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=say"
+          ><img src="shots/phone-say-light.jpg" alt="" loading="lazy" data-shot="phone-say" /><span
+            >說到一半</span
+          ></a
+        ><a class="shot" href="phone.html?show=cut"
+          ><img src="shots/phone-cut-light.jpg" alt="" loading="lazy" data-shot="phone-cut" /><span
+            >說到一半停止</span
+          ></a
+        ><a class="shot" href="phone.html?show=join"
+          ><img
+            src="shots/phone-join-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-join"
+          /><span>等待時補一句</span></a
+        ><a class="shot" href="phone.html?show=used"
+          ><img
+            src="shots/phone-used-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-used"
+          /><span>參考的記憶</span></a
+        >
+      </div>
+      <h2>3. 幾件事一起交辦</h2>
+      <p class="note">
+        等待時一樣只有動畫，最多一句「事情有点多，还在做」。做完一次說清楚，每件各自能看、能撤銷。要你確認的放在最後。有一件沒成，只重試那一件；中途停止，會說哪些做了、哪些還沒。
+      </p>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=work"
+          ><img
+            src="shots/phone-work-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-work"
+          /><span>做完了</span></a
+        ><a class="shot" href="phone.html?show=look"
+          ><img
+            src="shots/phone-look-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-look"
+          /><span>看改動</span></a
+        ><a class="shot" href="phone.html?show=undone"
+          ><img
+            src="shots/phone-undone-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-undone"
+          /><span>撤銷其中一件</span></a
+        ><a class="shot" href="phone.html?show=partial"
+          ><img
+            src="shots/phone-partial-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-partial"
+          /><span>一件沒成</span></a
+        >
+      </div>
+      <div style="height: 16px"></div>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=cutwork"
+          ><img
+            src="shots/phone-cutwork-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-cutwork"
+          /><span>做到一半停止</span></a
+        ><a class="shot" href="phone.html?show=edit"
+          ><img
+            src="shots/phone-edit-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-edit"
+          /><span>只改一篇</span></a
+        ><a class="shot" href="phone.html?show=later2"
+          ><img
+            src="shots/phone-later2-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-later2"
+          /><span>之後又改過</span></a
+        ><a class="shot" href="phone.html?show=failed"
+          ><img
+            src="shots/phone-failed-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-failed"
+          /><span>整個失敗</span></a
+        >
+      </div>
+      <div style="height: 16px"></div>
+      <div class="page">
+        <a class="shot" href="mac.html?show=work"
+          ><img src="shots/mac-work-light.jpg" alt="" loading="lazy" data-shot="mac-work" /><span
+            >做完了</span
+          ></a
+        ><a class="shot" href="mac.html?show=look"
+          ><img src="shots/mac-look-light.jpg" alt="" loading="lazy" data-shot="mac-look" /><span
+            >原地看改動</span
+          ></a
+        ><a class="shot" href="mac.html?show=partial"
+          ><img
+            src="shots/mac-partial-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="mac-partial"
+          /><span>一件沒成</span></a
+        >
+      </div>
+      <h2>4. 失敗與重試</h2>
       <p class="note">
         一句話，一個「重试」。點了在原地變回等待，再變成答案，你的問題只出現一次。只有問的作品已經改過時，才多問一句。原因、步驟和模型放在「查看技术细节」：iPhone
         長按回覆，Mac 移到回覆上按「⋯」。
@@ -359,9 +547,10 @@
           ></a
         >
       </div>
-      <h2>3. 卡片</h2>
+      <h2>5. 卡片</h2>
       <p class="note">
-        先一句直接回答，再最多一種卡片。下一步最多 3 個，只留在最新的回答下面，沒有就不顯示。
+        先直接回答，再給卡片。查詢只用一種；幾件事一起做時，是「做了什麼」加一張確認。下一步最多 3
+        個，只留在最新的回答下面，沒有就不顯示。
       </p>
       <div class="page page--phone">
         <a class="shot" href="phone.html?show=today"
@@ -443,13 +632,42 @@
             loading="lazy"
             data-shot="phone-long"
           /><span>長文字不用卡片</span></a
-        ><a class="shot" href="phone.html?show=used"
+        ><a class="shot" href="phone.html?show=stats"
           ><img
-            src="shots/phone-used-light.jpg"
+            src="shots/phone-stats-light.jpg"
             alt=""
             loading="lazy"
-            data-shot="phone-used"
-          /><span>參考的記憶</span></a
+            data-shot="phone-stats"
+          /><span>數字</span></a
+        >
+      </div>
+      <div style="height: 16px"></div>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=assets"
+          ><img
+            src="shots/phone-assets-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-assets"
+          /><span>素材</span></a
+        ><a class="shot" href="phone.html?show=web"
+          ><img src="shots/phone-web-light.jpg" alt="" loading="lazy" data-shot="phone-web" /><span
+            >網路來源</span
+          ></a
+        ><a class="shot" href="phone.html?show=source"
+          ><img
+            src="shots/phone-source-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-source"
+          /><span>點數字看來源</span></a
+        ><a class="shot" href="phone.html?show=noweb"
+          ><img
+            src="shots/phone-noweb-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-noweb"
+          /><span>這個模型不能上網</span></a
         >
       </div>
       <div style="height: 16px"></div>
@@ -471,8 +689,43 @@
           ></a
         >
       </div>
-      <h2>4. 要你點頭的事</h2>
-      <p class="note">記憶和提醒用同一種卡。記憶的字句與規則照已核准的 PT-20261217-001。</p>
+      <h2>6. 先問你的事</h2>
+      <p class="note">
+        全部用同一種卡：對象、影響、費用，按鈕位置固定，主按鈕寫明會發生什麼。20
+        分鐘沒按就失效，什麼都不做。記憶的字句與規則照已核准的 PT-20261217-001。
+      </p>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=batch"
+          ><img
+            src="shots/phone-batch-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-batch"
+          /><span>一次改 5 件</span></a
+        ><a class="shot" href="phone.html?show=trash"
+          ><img
+            src="shots/phone-trash-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-trash"
+          /><span>移到回收站</span></a
+        ><a class="shot" href="phone.html?show=draft"
+          ><img
+            src="shots/phone-draft-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-draft"
+          /><span>傳公眾號草稿箱</span></a
+        ><a class="shot" href="phone.html?show=image"
+          ><img
+            src="shots/phone-image-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-image"
+          /><span>生成封面（要花錢）</span></a
+        >
+      </div>
+      <div style="height: 16px"></div>
       <div class="page page--phone">
         <a class="shot" href="phone.html?show=memory"
           ><img
@@ -505,28 +758,57 @@
         >
       </div>
       <div style="height: 16px"></div>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?show=trashed"
+          ><img
+            src="shots/phone-trashed-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-trashed"
+          /><span>已移到回收站</span></a
+        ><a class="shot" href="phone.html?show=expired"
+          ><img
+            src="shots/phone-expired-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-expired"
+          /><span>過期了</span></a
+        ><a class="shot" href="phone.html?show=choose"
+          ><img
+            src="shots/phone-choose-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-choose"
+          /><span>選是哪一件</span></a
+        ><a class="shot" href="phone.html?show=weekly"
+          ><img
+            src="shots/phone-weekly-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-weekly"
+          /><span>每週提醒</span></a
+        >
+      </div>
+      <div style="height: 16px"></div>
       <div class="page">
-        <a class="shot" href="mac.html?show=memory"
+        <a class="shot" href="mac.html?show=trash"
+          ><img src="shots/mac-trash-light.jpg" alt="" loading="lazy" data-shot="mac-trash" /><span
+            >移到回收站</span
+          ></a
+        ><a class="shot" href="mac.html?show=memory"
           ><img
             src="shots/mac-memory-light.jpg"
             alt=""
             loading="lazy"
             data-shot="mac-memory"
           /><span>記住</span></a
-        ><a class="shot" href="mac.html?show=remind"
+        ><a class="shot" href="mac.html?show=expired"
           ><img
-            src="shots/mac-remind-light.jpg"
+            src="shots/mac-expired-light.jpg"
             alt=""
             loading="lazy"
-            data-shot="mac-remind"
-          /><span>提醒</span></a
-        ><a class="shot" href="mac.html?show=choose"
-          ><img
-            src="shots/mac-choose-light.jpg"
-            alt=""
-            loading="lazy"
-            data-shot="mac-choose"
-          /><span>選是哪一件</span></a
+            data-shot="mac-expired"
+          /><span>過期了</span></a
         >
       </div>
       <h2>每種卡片什麼時候用、要什麼欄位</h2>
@@ -583,13 +865,64 @@
             <td>選的作品 <code>id</code> 接著問下去</td>
           </tr>
           <tr>
+            <td>做了什麼 <code>done</code>（方案未列，建議加）</td>
+            <td>一次做了兩件以上</td>
+            <td>
+              <code>work_id</code>、<code>steps[]</code>：<code
+                >kind, state(ok | failed | undone | todo), note, undo_id, retry_id</code
+              >
+            </td>
+            <td>看改動或資料、撤銷、重試那一件</td>
+          </tr>
+          <tr>
+            <td>改稿 <code>edit</code></td>
+            <td>只改了一篇的文字</td>
+            <td><code>work_id, diff[], chars_before, chars_after, undo_id, can_undo</code></td>
+            <td>撤銷、打開作品；<code>can_undo</code> 為否時打開歷史</td>
+          </tr>
+          <tr>
             <td>確認 <code>confirmation</code></td>
-            <td>記憶、提醒</td>
+            <td>一次改 5 件以上、回收站、提醒、記憶、傳草稿箱、生成圖片</td>
             <td>
               現有的 <code>kind, summary, expires_at</code>，加上
-              <code>scope, rule, next_run_at</code>
+              <code>work_ids[], effect, cost_max, undoable, scope, rule, next_run_at</code>
             </td>
             <td>確認、更改、取消</td>
+          </tr>
+          <tr>
+            <td>數字 <code>stats</code></td>
+            <td>問總數，不問是哪幾件</td>
+            <td>最多 3 格 <code>rows[]</code>：<code>name, count</code>；0 的不回傳</td>
+            <td>—</td>
+          </tr>
+          <tr>
+            <td>素材 <code>assets</code></td>
+            <td>找圖片或視頻</td>
+            <td><code>total</code>、<code>items[]</code>：<code>id, name, kind, thumb</code></td>
+            <td>打開素材</td>
+          </tr>
+          <tr>
+            <td>來源 <code>sources</code></td>
+            <td>回答用了網路資料</td>
+            <td>
+              <code>items[]</code>：<code>n, title, url, site, read_at</code>；文字裡的編號對應
+              <code>n</code>
+            </td>
+            <td>文字裡的編號展開來源，再點打開網頁</td>
+          </tr>
+          <tr>
+            <td>簡報 <code>brief</code>（由 Mac 發，不經模型）</td>
+            <td>每天最多一則，有值得說的才發</td>
+            <td>
+              <code>rule, works[], action, mutable</code>；停掉的種類存 <code>muted_rules[]</code>
+            </td>
+            <td>直接處理、不再提這類</td>
+          </tr>
+          <tr>
+            <td>建議 <code>suggestions</code>（由 Mac 算）</td>
+            <td>對話是空的</td>
+            <td><code>items[]</code>：<code>text, reason</code>，最多 3 個</td>
+            <td>當成一句話送出</td>
           </tr>
           <tr>
             <td>不用卡片</td>
@@ -608,6 +941,21 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td>事件 <code>bot.stream</code></td>
+            <td>
+              依序送文字片段，再送整張卡片的資料。重新打開時用
+              <code>GET</code> 取回到目前為止的內容，已經看過的不再播一次
+            </td>
+          </tr>
+          <tr>
+            <td><code>cut_at</code></td>
+            <td>停在哪裡；按「继续」從這裡接下去</td>
+          </tr>
+          <tr>
+            <td><code>joined[]</code></td>
+            <td>等待時補的話，和原本那句算同一次交辦</td>
+          </tr>
           <tr>
             <td><code>next[]</code></td>
             <td>最多 3 句，點了就送出。沒有就給空陣列</td>
@@ -664,6 +1012,14 @@
             <td>收進「⋯」裡的技術細節</td>
           </tr>
           <tr>
+            <td>整段一次出現</td>
+            <td>逐字出現，能中途停、能繼續</td>
+          </tr>
+          <tr>
+            <td>一次只做一件</td>
+            <td>幾件事一起做，各自能撤銷</td>
+          </tr>
+          <tr>
             <td>時間下面沒有訊息也顯示</td>
             <td>沒有內容就不顯示</td>
           </tr>
@@ -677,6 +1033,10 @@
         <li>
           系統只知道作品何時標為已發布，所以寫「标为已发布」，不寫發到哪個平台，也不顯示播放量或連結。
         </li>
+        <li>
+          還沒畫：背景定時工作的確認（時間、送出的內容、每次最高費用）、設定裡關掉簡報的位置。
+        </li>
+        <li>生成封面的價錢、網路來源的網站都是示意。</li>
         <li>iPhone 是照 App 的尺寸和截圖手繪，沒有在模擬器或真機對照。</li>
       </ul>
       <h2>文字長度</h2>
@@ -688,6 +1048,8 @@
         <a href="phone.html?show=wait20&amp;lang=en">iPhone 英文 · 等待</a
         ><a href="phone.html?show=detail&amp;lang=en">iPhone 英文 · 平台資料</a
         ><a href="phone.html?show=memory&amp;lang=en">iPhone 英文 · 記住</a
+        ><a href="phone.html?show=work&amp;lang=en">iPhone 英文 · 幾件事</a
+        ><a href="phone.html?show=trash&amp;lang=en">iPhone 英文 · 回收站</a
         ><a href="mac.html?show=detail&amp;lang=en">Mac 英文 · 平台資料</a
         ><a href="phone.html?show=reminded&amp;lang=zh-Hant">iPhone 繁體 · 提醒</a>
       </div>

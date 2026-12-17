@@ -1,7 +1,7 @@
 # QC-286 Bot 回覆原型的證據
 
 - 原型：[說明與全部畫面](../../design/prototype/html/bot/index.html)。狀態：等待使用者核准。
-- 截圖、三段錄影和兩張連續畫面在 `docs/design/prototype/html/bot/shots/`：iPhone 402 × 874、Mac 1440 × 900，淺色與深色，部分有繁體與英文。
+- 截圖、四段錄影和三張連續畫面在 `docs/design/prototype/html/bot/shots/`：iPhone 402 × 874、Mac 1440 × 900，淺色與深色，部分有繁體與英文。
 - Mac 的視窗沿用 QC-277 擷取的 App 畫面（`app-snapshots/mem-botsources.js`），只換對話內容。
 
 ## 怎麼重做
@@ -17,12 +17,15 @@ node docs/design/prototype/html/tools/bot-shots.mjs
 - 問今天發了幾個、等待、2 件、點開平台資料、複製。等待時沒有步驟、模型名或「处理」。
 - 失敗、原地重試、成功；訊息數維持 1。
 - 作品改過要先確認、選是哪一件、記住、停止。
+- 逐字出現：新字一直增加，已出現的第一行位置和高度不變；停止後不再增加，「继续」接著說；說到一半問別的，各有各的回答。
+- 幾件事一起：等待時補一句仍只有一則回答；看改動、只撤銷一件、設定提醒。做到一半停止再繼續；一件沒成只重試那一件。
+- 簡報標為已發布、不再提這類；點編號打開對應的來源；批次確認能看到全部作品。
 - 真的等 24 秒，8 秒和 20 秒各出現一句（iPhone）。
 - 沒有網路請求、沒有腳本錯誤、沒有內容橫向超出。
 
 ## 設計參考庫
 
-qiuge-design `40f2fed`，關鍵字：標籤 `ai-chat`、等待／thinking／loading、生成式／generative ui／genui、重試／retry／失敗恢復。
+qiuge-design `40f2fed`，關鍵字：標籤 `ai-chat`、等待／thinking／loading、生成式／generative ui／genui、重試／retry／失敗恢復、逐字／streaming、插話／打斷、每日簡報／主動、引用來源／citation、撤銷／undo。
 
 | 卡片 | 採用的做法 |
 | --- | --- |
@@ -34,10 +37,17 @@ qiuge-design `40f2fed`，關鍵字：標籤 `ai-chat`、等待／thinking／load
 | `cases/nowdex-error-recovery-next-action`（concept） | 失敗先說人話，技術細節另外放 |
 | `cases/openbot-daily-brief-action-summary` | 分清等待確認和已完成 |
 | `cases/kubai-999-020-choice-controls`（concept） | 需要說明的選項直排 |
+| `cases/kubai-999-030-streaming-text`（concept） | 中文以詞為單位出現；已讀的不重播；往上捲就不跟；停止和送出同一個位置 |
+| `cases/grok-bot-watch-voice-session` | 同一個角色從打開對話到等待一路延續 |
+| `cases/hark-chat-persistent-data-cards` | 網路資料寫明來源和讀取時間 |
+| `cases/jackywine-progressive-disclosure-briefing` | 簡報沒人理就不再追 |
+| `cases/agent-risk-confirmation-button-semantics` | 確認按鈕位置固定，用具體動詞 |
+| `patterns/agent-action-visibility-control` | 做完才說做了什麼，並附撤銷 |
 | `cases/kubai-999-022-empty-states`（concept） | 沒有結果時說明原因，不硬塞卡片 |
 
 ## 未驗證
 
 - NOT_VERIFIED：iPhone 照元件程式碼和既有截圖手繪，沒有在模擬器逐張對照。
 - NOT_VERIFIED：真機、VoiceOver、iPad 版面。
-- 等待時間和 AI 回答都是示意。
+- 還沒畫：背景定時工作的確認、設定裡的簡報開關。
+- 等待時間、費用和 AI 回答都是示意。

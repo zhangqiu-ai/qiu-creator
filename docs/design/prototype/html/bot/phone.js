@@ -36,6 +36,9 @@ function open(title, body, back = false) {
   $('.bp-sheet').focus({ preventScroll: true });
 }
 const sheet = {
+  html(title, body) {
+    open(title, body);
+  },
   list(title, rows) {
     LIST = [title, `<ul>${rows}</ul>`];
     open(...LIST);
@@ -59,7 +62,17 @@ const send = (state) => {
   b.setAttribute('aria-label', state === 'stop' ? t('stop') : '发送');
   b.innerHTML = `<span>${state === 'stop' ? '<i></i>' : icon('send', 18)}</span>`;
 };
-const bot = start({ thread: $('#thread'), input: $('#input'), send, inline: false, sheet });
+let NOTE = 0;
+/** The prototype's own voice, not the app's. */
+function note() {
+  document.querySelector('.bp-note')?.remove();
+  document
+    .querySelector('.phone')
+    .insertAdjacentHTML('beforeend', '<p class="bp-note" role="status">原型沒有畫這一步</p>');
+  clearTimeout(NOTE);
+  NOTE = setTimeout(() => $('.bp-note')?.remove(), 1800);
+}
+const bot = start({ thread: $('#thread'), input: $('#input'), send, inline: false, sheet, note });
 $('#compose').addEventListener('submit', (e) => {
   e.preventDefault();
   bot.submit();

@@ -65,11 +65,43 @@ window.BX = (function () {
     tech: ['查看技術細節', '查看技术细节', 'View technical details'],
     techOff: ['收起技術細節', '收起技术细节', 'Hide technical details'],
     skip: ['取消本次', '取消本次', 'Not now'],
+    skipped: ['好，這次不做。', '好，这次不做。', 'OK, skipped.'],
     edit: ['更改', '更改', 'Edit'],
     correct: ['更正', '更正', 'Correct'],
     forget: ['忘記', '忘记', 'Forget'],
     off: ['取消提醒', '取消提醒', 'Cancel reminder'],
-    skipped: ['好，這次不做。', '好，这次不做。', 'OK, skipped.'],
+    resume: ['繼續', '继续', 'Continue'],
+    object: ['對象', '对象', 'For'],
+    when: ['時間', '时间', 'When'],
+    effect: ['影響', '影响', 'Effect'],
+    cost: ['費用', '费用', 'Cost'],
+    free: ['不花錢', '不花钱', 'Free'],
+    expired: [
+      '這個確認過期了，什麼都沒做',
+      '这个确认过期了，什么都没做',
+      'This expired. Nothing was done',
+    ],
+    restore: ['恢復', '恢复', 'Restore'],
+    undo: ['撤銷', '撤销', 'Undo'],
+    redo: ['重做', '重做', 'Redo'],
+    undone: ['已恢復成原來的', '已恢复成原来的', 'Back to how it was'],
+    doing: ['正在重試', '正在重试', 'Retrying'],
+    todo: ['還沒做', '还没做', 'Not done yet'],
+    see: ['看改動', '看改动', 'See changes'],
+    seeInfo: ['看資料', '看资料', 'See details'],
+    chars: ['{a} 字改成 {b} 字', '{a} 字改成 {b} 字', '{a} to {b} characters'],
+    later: [
+      '這篇之後又改過，不能直接撤銷。可以到歷史裡挑一版恢復。',
+      '这篇之后又改过，不能直接撤销。可以到历史里挑一版恢复。',
+      'This post changed later, so it cannot simply be undone. Pick a version in its history.',
+    ],
+    history: ['打開歷史', '打开历史', 'Open history'],
+    publish: ['標為已發布', '标为已发布', 'Mark published'],
+    mute: ['不再提這類', '不再提这类', 'Stop these'],
+    muted: ['好，不再提「可以發布」', '好，不再提“可以发布”', 'OK, no more of these'],
+    sources: ['來源', '来源', 'Sources'],
+    read: ['{x} 讀取', '{x} 读取', 'Read {x}'],
+    latestMsg: ['回到最新', '回到最新', 'Back to latest'],
   };
   const t = (k, v = {}) => TEXT[k][at].replace(/\{(\w+)\}/g, (_, x) => String(v[x] ?? ''));
 
@@ -171,6 +203,14 @@ window.BX = (function () {
     },
     w3: {
       title: '阳台朝南，六平米能种什么',
+      platforms: {
+        wechat_mp: {
+          title: '阳台朝南，六平米能种什么',
+          summary: '番茄、生菜和小葱，按光照分三层。',
+          tags: [],
+          missing: [],
+        },
+      },
       type: 'article',
       project: '阳台种菜',
       cover: 'pot',
@@ -267,6 +307,14 @@ window.BX = (function () {
       status: 'ready',
       day: '12 月 14 日',
       time: '',
+      platforms: {
+        douyin: {
+          title: '宇治的老茶铺',
+          summary: '三代人守着的一家茶铺，石臼还在转。',
+          tags: ['宇治', '抹茶'],
+          missing: [],
+        },
+      },
     },
     d6: {
       title: '萝卜皮别扔',
@@ -291,9 +339,17 @@ window.BX = (function () {
       type: 'video',
       project: '厨房实验',
       cover: 'board',
-      status: 'drafting',
+      status: 'ready',
       day: '12 月 9 日',
       time: '',
+      platforms: {
+        douyin: {
+          title: '菜刀这样磨',
+          summary: '先粗后细，角度不变，每面二十下。',
+          tags: ['厨房', '磨刀'],
+          missing: [],
+        },
+      },
     },
     d9: {
       title: '换盆的时机',
@@ -355,6 +411,20 @@ window.BX = (function () {
   const TODO = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9', 'd10', 'd11', 'd12'];
   const WEEK = ['v2', 'v1', 'w3', 'w4', 'w5', 'w6', 'w7'];
   const of = (ids, p) => ids.filter((id) => W[id].project === p);
+
+  const REMIND = (what, effect) => ({
+    kind: 'confirm',
+    icon: 'alertCircle',
+    ask: t('askRemind'),
+    label: 'when',
+    what,
+    effect,
+    main: t('remind'),
+    did: t('reminded'),
+    back: t('off'),
+    fix: t('edit'),
+  });
+  const TOMORROW = REMIND('发布“冬天阳台还能种什么”', `明天 09:00，只提醒一次\n${t('remindTo')}`);
 
   /** One question, one answer: a sentence first, then at most one kind of card, then at most three next steps. */
   const ASK = {
@@ -425,14 +495,24 @@ window.BX = (function () {
     },
     memory: {
       q: '以后标题不超过 18 字',
-      say: '',
-      card: { kind: 'memory', text: '标题不超过 18 字' },
+      say: '好，确认后我就记住。',
+      card: {
+        kind: 'confirm',
+        icon: 'spark',
+        ask: t('askMemory'),
+        what: '标题不超过 18 字',
+        effect: `${t('memWhere')}\n${t('memRule')}`,
+        main: t('remember'),
+        did: t('remembered'),
+        back: t('forget'),
+        fix: t('correct'),
+      },
       next: [],
     },
     remind: {
       q: '每天晚上八点提醒我写作',
-      say: '',
-      card: { kind: 'remind', text: '写作' },
+      say: '好，确认后就按这个时间提醒。',
+      card: REMIND('写作', `${t('remindWhen')}\n${t('remindTo')}`),
       next: [],
     },
     long: {
@@ -444,10 +524,219 @@ window.BX = (function () {
     },
     weekly: {
       q: '每周一提醒我更新它',
-      say: '',
-      card: { kind: 'remind', text: '更新“厨房小工具”', weekly: true },
+      say: '好，确认后就按这个时间提醒。',
+      card: REMIND('更新“厨房小工具”', `每周一 20:00 · 下次是 12 月 21 日\n${t('remindTo')}`),
+      next: [],
+    },
+    // ---------------- several things at once, and what is left when one of them fails ----------------
+    work: {
+      q: '把冬天阳台那篇改短，补齐抖音资料，明早提醒我发',
+      say: `改短了，抖音资料也填好了，只差封面。提醒要你确认一下。`,
+      cards: [{ kind: 'done', id: 'd7', rows: ['short', 'info'] }, TOMORROW],
+      next: [],
+      late: { wait8: '事情有点多，还在做' },
+      tech: ['读作品', '改正文', '填抖音资料', '检查抖音资料', '准备提醒'],
+    },
+    worktone: {
+      say: '改短了，开头也换得口语一点。抖音资料填好了，只差封面。提醒要你确认一下。',
+      cards: [{ kind: 'done', id: 'd7', rows: ['short', 'info'] }, TOMORROW],
+      next: [],
+    },
+    partial: {
+      q: '把冬天阳台那篇改短，补齐抖音资料，明早提醒我发',
+      say: '正文改短了。抖音资料没补成，原来的内容没有动。',
+      cards: [{ kind: 'done', id: 'd7', rows: ['short', 'info'], fail: 'info' }, TOMORROW],
+      next: [],
+    },
+    cutwork: {
+      say: '停下来了。正文已经改短，抖音资料和提醒还没做。',
+      card: { kind: 'done', id: 'd7', rows: ['short', 'info', 'remind'], from: 1 },
+      next: ['继续'],
+    },
+    rest: {
+      q: '继续',
+      say: '抖音资料填好了，只差封面。提醒要你确认一下。',
+      cards: [{ kind: 'done', id: 'd7', rows: ['info'] }, TOMORROW],
+      next: [],
+    },
+    edit: {
+      q: '番茄叶子发黄那篇，开头改短一点',
+      say: '开头改短了，先说原因，再讲怎么看。',
+      card: { kind: 'edit', id: 'd2' },
+      next: [],
+    },
+    // ---------------- asks first: the same card for all of them ----------------
+    trash: {
+      q: '把没封面的草稿都移到回收站',
+      say: '找到 3 件没有封面的草稿。',
+      card: {
+        kind: 'confirm',
+        icon: 'trash',
+        ask: '把这 3 件移到回收站？',
+        ids: ['d7', 'd9', 'd11'],
+        effect: '30 天内可以恢复，之后自动删除',
+        main: '移到回收站',
+        did: '3 件已移到回收站',
+        back: t('restore'),
+      },
+      next: [],
+    },
+    batch: {
+      q: '京都旅行的都加上“旅行”标签',
+      say: '“京都旅行”里有 5 件。',
+      card: {
+        kind: 'confirm',
+        icon: 'tag',
+        ask: '给这 5 件加上“旅行”标签？',
+        ids: ['d4', 'w5', 'w6', 'd5', 'd10'],
+        effect: '只加标签，其他内容不变',
+        main: '加上标签',
+        did: '5 件已加上“旅行”标签',
+        back: t('undo'),
+      },
+      next: [],
+    },
+    draft: {
+      q: '把阳台朝南那篇传到公众号草稿箱',
+      say: '可以传，正文和资料都齐了。',
+      card: {
+        kind: 'confirm',
+        icon: 'upload',
+        ask: '传到公众号草稿箱？',
+        ids: ['w3'],
+        effect: '正文和图片会传给公众号，只存成草稿，不会发布\n要删掉得到公众号后台',
+        main: '传到草稿箱',
+        did: '已传到公众号草稿箱',
+      },
+      next: [],
+    },
+    image: {
+      q: '给冬天阳台那篇做一张封面',
+      say: '好，先看一下要花多少。',
+      card: {
+        kind: 'confirm',
+        icon: 'image',
+        ask: '生成 1 张封面？',
+        ids: ['d7'],
+        effect: '标题和正文开头会送给 AI',
+        cost: '最多约 $0.04',
+        main: '生成封面',
+        did: '封面已生成并放到作品里',
+        back: t('undo'),
+      },
+      next: [],
+    },
+    // ---------------- other kinds of answer ----------------
+    web: {
+      q: '冬天阳台种什么好活',
+      say: '生菜、菠菜和小葱都合适，夜里不低于 5 °C 就能慢慢长[1]。\n\n你的阳台朝南，白天够暖，可以先种生菜。朝北的话，小葱更稳[2]。',
+      card: {
+        kind: 'sources',
+        items: [
+          { title: '冬季阳台蔬菜的温度和光照', site: 'garden.example', at: '今天 20:06' },
+          { title: '小葱四季盆栽', site: 'balcony.example', at: '今天 20:06' },
+        ],
+      },
+      next: [],
+    },
+    noweb: {
+      q: '冬天阳台种什么好活',
+      say: '现在用的模型不能上网查。可以换一个能上网的，或者把网页的文字贴给我。',
+      card: null,
+      next: [],
+    },
+    stats: {
+      q: '这个月做了多少',
+      say: '到今天为止，这个月发布了 11 件，又开了 14 件新的。',
+      card: {
+        kind: 'stats',
+        rows: [
+          ['发布', 11],
+          ['新建', 14],
+          ['还没发', 12],
+        ],
+      },
+      next: ['这周发了什么'],
+    },
+    assets: {
+      q: '找几张番茄的照片',
+      say: '素材库里找到 5 张。',
+      card: {
+        kind: 'assets',
+        items: [
+          ['tomato', '第一批红果'],
+          ['board', '切开的番茄'],
+          ['pot', '番茄苗'],
+          ['jar', '番茄泡菜'],
+          ['tomato', '挂在架上的番茄'],
+        ],
+      },
+      next: [],
+    },
+    can: {
+      q: '你能做什么',
+      say: '查作品、写和改正文、补平台资料、找素材、设提醒，也能上网查资料。\n\n直接说想要的结果就行，几件事可以一起说。改过的都能撤销，影响大的我会先问你。',
+      card: null,
+      next: ['帮我写第一篇'],
+    },
+    first: {
+      q: '帮我写第一篇',
+      say: '好。这篇想写什么？一句话就够，比如“阳台种番茄的第一个月”。',
+      card: null,
+      next: [],
+    },
+    // what the Bot says by itself: at most one a day, worked out on the Mac without any AI
+    brief: {
+      say: '“宇治的茶铺”和“菜刀怎么磨”资料都齐了，可以发布。',
+      card: { kind: 'works', ids: ['d5', 'd8'], show: 'status', publish: true },
+      mute: true,
       next: [],
     },
   };
-  return { Q, LANG, t, COVER, P, TYPE, STATUS, W, ASK };
+  /** One row of work done: what, its figures, and what opens when it is looked at. */
+  const DID = {
+    short: { name: '正文改短了', was: '正文', view: 'edit' },
+    info: {
+      name: '抖音资料填好了',
+      note: '标题、描述、3 个标签；还缺封面',
+      view: 'info',
+      was: '抖音资料',
+    },
+    remind: { name: '明早的提醒', was: '明早的提醒' },
+  };
+  // the changes themselves; the figures on the cards are counted from these
+  const EDIT = {
+    d7: [
+      ['=', '冬天的阳台不一定要空着。'],
+      [
+        '-',
+        '很多朋友都会觉得，一到冬天气温降下来以后，阳台上就什么也种不了了，其实这个想法并不完全正确，只要挑对了品种，还是有不少蔬菜可以慢慢长起来的。',
+      ],
+      ['+', '挑耐寒的种，照样有菜吃。'],
+      ['=', '生菜、菠菜和小葱都行，'],
+      ['-', '它们对温度的要求并不是特别高，所以相对来说是比较适合新手朋友们去尝试的。'],
+      ['+', '新手也种得活。'],
+    ],
+    d2: [
+      [
+        '-',
+        '最近有不少人来问我，说自己家里种的番茄叶子突然开始发黄了，不知道到底是怎么一回事，也不知道应该从什么地方开始检查。',
+      ],
+      ['+', '番茄叶子发黄，多半是水浇多了。'],
+      ['=', '先看发黄的是哪一层叶子。'],
+    ],
+  };
+  W.d7.filled = {
+    title: '冬天阳台还能种这些',
+    summary: '生菜、菠菜、小葱，夜里不低于 5 °C 就能长。',
+    tags: ['阳台种菜', '冬天', '新手'],
+    missing: ['cover'],
+  };
+  /** The rules on the Mac pick these from the works there are; the small line says why. */
+  const HELLO = [
+    ['missing', '待发布，还缺描述和封面'],
+    ['week', '7 件标为已发布'],
+    ['oldest', '有个项目 57 天没动过'],
+  ];
+  return { Q, LANG, t, COVER, P, TYPE, STATUS, W, ASK, DID, EDIT, HELLO };
 })();

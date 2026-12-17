@@ -23,11 +23,11 @@ const send = (state) => {
   button.toggleAttribute('data-disabled', state === 'idle');
   button.innerHTML = state === 'stop' ? t('stop') : `发送${icon('send', 14)}`;
 };
-const bot = start({ thread, input, send, inline: true });
+const note = () => window.QCP.toast('原型沒有畫這一步');
+const bot = start({ thread, input, send, inline: true, note });
 button.addEventListener('click', () => bot.submit());
 document.addEventListener('click', (e) => {
-  if (e.target.closest('#root') && !e.target.closest('.bot-thread, .bot-compose, .pctl'))
-    window.QCP.toast('原型沒有畫這一步');
+  if (e.target.closest('#root') && !e.target.closest('.bot-thread, .bot-compose, .pctl')) note();
 });
 
 window.BOT_CONTROLS($('#ctlRows'));

@@ -20,6 +20,9 @@
   --b-fill: #efeff2;
   --b-inset: #fafafb;
   --b-hover: rgb(120 120 128 / 0.06);
+  --b-new: #d9f0e2;
+  --b-figure: 28px;
+  --b-above: 152px;
   --b-size: 17px;
   --b-mid: 15px;
   --b-small: 13px;
@@ -49,6 +52,7 @@
   --b-bar: #1f7fb8;
   --b-ok: #64c89b;
   --b-warn: #e5b66d;
+  --b-new: #1d4230;
   --b-fill: #2a2a2d;
   --b-inset: #1c1c1e;
 }
@@ -74,7 +78,28 @@
 }
 .bp-thread > .bx-hello {
   flex: 1;
-  justify-content: flex-end;
+  gap: 28px;
+}
+.bp-sheet .bx-diff,
+.bp-sheet .bx-pad {
+  padding-inline: 20px;
+}
+.bp-note {
+  position: absolute;
+  bottom: 156px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  padding: 8px 14px;
+  border: 1px dashed #8c8c97;
+  border-radius: 14px;
+  background: #fffbe6;
+  color: #5b4a00;
+  font-size: 13px;
+  white-space: nowrap;
+}
+body.clean .bp-note {
+  display: none;
 }
 .bp-thread > .bx-hello + .bx {
   display: none;
