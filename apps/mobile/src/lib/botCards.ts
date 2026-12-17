@@ -295,20 +295,53 @@ export function awaitsConfirmation(task: {
 }
 
 /**
- * The service marks the whole turn failed when only the confirmed change could not be written
- * (the answer came out and every step finished). The confirmation card then says what happened
- * and keeps the retry, so the bubble must not also say "no answer".
+ * The service marks the whole turn failed when only the confirmed change (or one step of it) could
+ * not be written: the answer is all there, every step of the turn finished, and no provider error
+ * came with it. The card says what happened and keeps its own retry, so the bubble must not also
+ * say "no answer". A reply that broke off (a step undone, or the provider's own error) is not this.
  */
 export function failureShownOnCard(task: {
   status: string;
   reply: string;
+  error?: { code: string } | null | undefined;
+  details?: { error?: string | null | undefined } | undefined;
   steps: readonly { status: string }[];
-  cards?: readonly { kind: string; state?: string }[] | undefined;
+  cards?:
+    | readonly {
+        kind: string;
+        state?: string;
+        steps?: readonly { state: string; can_retry?: boolean }[];
+      }[]
+    | undefined;
 }): boolean {
   return (
     task.status === 'failed' &&
     task.reply !== '' &&
+    task.error?.code === 'unknown' &&
+    !task.details?.error &&
     !task.steps.some((step) => step.status === 'failed') &&
-    (task.cards ?? []).some((card) => card.kind === 'confirmation' && card.state === 'failed')
+    (task.cards ?? []).some(
+      (card) =>
+        (card.kind === 'confirmation' && card.state === 'failed') ||
+        (card.kind === 'done' &&
+          (card.steps ?? []).some((step) => step.state === 'failed' && step.can_retry === true)),
+    )
+  );
+}
+
+/**
+ * Whether the bubble offers the whole reply again. When it does, the failed step of a card offers
+ * nothing of its own (one 重試, the whole one); when the whole cannot be retried the step keeps its.
+ */
+export function wholeRetryOffered(
+  task: Parameters<typeof failureShownOnCard>[0] & {
+    attempt?: number | undefined;
+    retry?: { can_retry: boolean } | undefined;
+  },
+): boolean {
+  return (
+    task.status === 'failed' &&
+    !failureShownOnCard(task) &&
+    (task.attempt === undefined || task.retry?.can_retry !== false)
   );
 }
