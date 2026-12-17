@@ -238,6 +238,13 @@
         <a href="ai/phone.html">iPhone</a>
       </div>
 
+      <h2>記憶（QC-277，等待核准）</h2>
+      <div class="states">
+        <a href="memory/index.html">說明與全部畫面</a>
+        <a href="memory/mac.html">Mac</a>
+        <a href="memory/phone.html">iPhone</a>
+      </div>
+
       <h2>外出連線（Mac 設定、iPhone）</h2>
       <div class="states">
         <a href="relay/index.html">全部畫面</a>
@@ -268,7 +275,7 @@
           .forEach((i) => (i.src = `${i.dataset.src}-${theme}.jpg`));
         document
           .querySelectorAll(
-            'a[href^="yejian/"], a[href^="app/"], a[href^="relay/"], a[href^="ai/"]',
+            'a[href^="yejian/"], a[href^="app/"], a[href^="relay/"], a[href^="ai/"], a[href^="memory/"]',
           )
           .forEach((a) => {
             const u = new URL(a.getAttribute('href'), location.href);

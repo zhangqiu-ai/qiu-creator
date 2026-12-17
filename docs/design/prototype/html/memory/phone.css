@@ -1,0 +1,876 @@
+/*
+ * QC-277 on iPhone. Colours come from relay/phone.css (the app's mobile palettes); sizes from CreateParts,
+ * AiFillParts, BotToolCards, MemorySettings and InsetGroup in apps/mobile.
+ */
+:root {
+  --ai: #6c58a8;
+  --ai-soft: #efecf7;
+  --me: #0099ff;
+  --said: #ededed;
+}
+:root[data-theme='dark'] {
+  --ai: #b5a4ed;
+  --ai-soft: #2b2738;
+  --said: #212121;
+}
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', sans-serif;
+}
+textarea,
+input {
+  font: inherit;
+  color: inherit;
+}
+.mp {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+.mp-body {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 190px 20px 120px;
+}
+.mp-body > * {
+  flex: none;
+}
+.mp-top {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 10;
+  padding: 62px 16px 12px;
+  background: var(--surface);
+}
+.mp-nav {
+  position: relative;
+  height: 46px;
+  display: flex;
+  align-items: center;
+}
+.mp-nav b {
+  position: absolute;
+  inset: 0 60px;
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+  pointer-events: none;
+}
+.mp-bar {
+  display: flex;
+  gap: 8px;
+  margin-top: 18px;
+}
+.mp-seg {
+  flex: 1;
+  display: flex;
+  height: 36px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--fill);
+}
+.mp-seg button,
+.mp-tool {
+  font-size: 13px;
+  color: var(--ink2);
+}
+.mp-seg button {
+  flex: 1;
+  border-radius: 8px;
+}
+.mp-seg button[aria-pressed='true'] {
+  background: var(--thumb);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}
+.mp-tool {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  min-width: 36px;
+  padding: 0 9px;
+  border-radius: 10px;
+  background: var(--fill);
+  color: var(--ink);
+  font-weight: 600;
+}
+.mp-chips {
+  display: flex;
+  gap: 8px;
+}
+.mp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: var(--fill);
+  font-size: 12px;
+  color: var(--ink2);
+}
+.mp-title {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 700;
+}
+.mp-p {
+  font-size: 17px;
+  line-height: 28px;
+}
+.mp-foot {
+  position: absolute;
+  inset: auto 0 0;
+  height: 74px;
+  padding: 8px 14px 30px;
+  display: flex;
+  align-items: center;
+  background: var(--surface);
+  font-size: 12px;
+  color: var(--ink2);
+}
+.mp-foot .mp-seg {
+  flex: none;
+  width: 96px;
+  height: 32px;
+  border-radius: 16px;
+}
+.mp-foot .mp-seg button {
+  border-radius: 14px;
+  font-size: 12px;
+}
+.mp-foot > span {
+  flex: 1;
+  text-align: center;
+}
+
+/* ---------------- what AI and memory add ---------------- */
+.mp-ai,
+.mp-ai2 {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 22px;
+  background: var(--ai-soft);
+  color: var(--ai);
+  font-size: 15px;
+  font-weight: 600;
+}
+.mp-ai:disabled {
+  opacity: 0.6;
+}
+.mp-ai--link {
+  background: none;
+  padding: 0;
+}
+/* the same button, with what it should look at behind the arrow */
+.mp-split {
+  display: inline-flex;
+}
+.mp-split .mp-ai:not(.mp-ai--link) {
+  border-radius: 22px 0 0 22px;
+  padding-right: 10px;
+}
+.mp-split .mp-ai2 {
+  width: 44px;
+  padding: 0 4px 0 0;
+  border-radius: 0 22px 22px 0;
+}
+.mp-split .mp-ai--link + .mp-ai2 {
+  background: none;
+}
+.mp-fieldbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.mp-undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 8px;
+  font-size: 14px;
+  color: var(--ink2);
+}
+.mp-count {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--ink3);
+}
+.mp-count.is-over {
+  color: var(--bad);
+}
+.mp-unmet {
+  display: flex;
+  align-items: center;
+  gap: 0 4px;
+  min-height: 44px;
+  font-size: 13.5px;
+  line-height: 20px;
+  color: var(--ink2);
+}
+.mp-unmet > svg {
+  color: var(--warn);
+}
+.mp-unmet span {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.mp-unmet button {
+  flex: none;
+  min-height: 44px;
+  padding: 0 2px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.mp-unmet button.x {
+  width: 44px;
+  margin: 0 -16px 0 auto;
+  display: grid;
+  place-items: center;
+  color: var(--ink3);
+}
+.mp-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 14px;
+  color: var(--ok);
+}
+.mp-note button,
+.mp-link {
+  color: var(--accent);
+  font-weight: 600;
+}
+.mp-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 14px;
+}
+.mp-quiet {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink3);
+}
+.mp-brief {
+  padding: 16px;
+  border: 0.5px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mp-brief small {
+  font-size: 13px;
+  color: var(--ink2);
+}
+.mp-brief textarea {
+  min-height: 84px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: none;
+  font-size: 16px;
+  line-height: 23px;
+}
+.mp-len {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--ink3);
+}
+.mp-len button {
+  min-height: 32px;
+  min-width: 40px;
+  padding: 0 12px;
+  border-radius: 16px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink3);
+}
+.mp-len button[aria-pressed='true'] {
+  background: var(--fill);
+  color: var(--ink);
+}
+.mp-len span {
+  margin-left: auto;
+}
+.mp-brief .mp-ai {
+  align-self: flex-end;
+}
+/* 參考我的記憶: the box is one control, the count beside it another */
+.mp-use {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.mp-use > button:first-child {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 15px;
+  text-align: left;
+}
+.mp-box {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  border: 1.5px solid var(--ink3);
+  color: transparent;
+}
+[aria-checked='true'] > .mp-box {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+}
+.mp-n {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  font-size: 14px;
+  color: var(--ink2);
+}
+.mp-list {
+  margin: 0;
+  padding: 0 0 4px 32px;
+  list-style: none;
+  font-size: 14px;
+  line-height: 24px;
+}
+.mp-list small {
+  margin-left: 6px;
+  font-size: 12.5px;
+  color: var(--ink3);
+}
+
+/* ---------------- Bot ---------------- */
+.mp--chat,
+.mp--chat .mp-body {
+  background: var(--canvas);
+}
+.mp-head {
+  position: absolute;
+  inset: 70px 16px auto;
+  z-index: 10;
+  display: flex;
+  justify-content: space-between;
+}
+.mp-head .pill {
+  min-height: 40px;
+  font-weight: 600;
+}
+.mp-face {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--me);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.mp-face i {
+  width: 4px;
+  height: 6px;
+  border-radius: 2px;
+  background: #fff;
+}
+.mp--chat .mp-body {
+  gap: 16px;
+  padding: 134px 16px 170px;
+}
+.mp-me,
+.mp-it {
+  max-width: 80%;
+  padding: 12px 16px;
+  border-radius: 24px;
+  font-size: 16px;
+  line-height: 23px;
+}
+.mp-me {
+  align-self: flex-end;
+  background: var(--me);
+  color: #fff;
+}
+.mp-it {
+  align-self: flex-start;
+  background: var(--said);
+  color: var(--text);
+}
+.mp-it ol {
+  padding-left: 20px;
+}
+.mp-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mp-src {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: 13px;
+  color: var(--ink2);
+}
+.mp-card {
+  padding: 16px;
+  border: 0.5px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mp-card__h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.mp-card > p {
+  font-size: 16px;
+  line-height: 23px;
+}
+.mp-card .mp-big {
+  min-height: 44px;
+  margin-top: 4px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 15px;
+  font-weight: 600;
+}
+.mp-pair {
+  display: flex;
+}
+.mp-pair button {
+  flex: 1;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.mp-compose {
+  position: absolute;
+  inset: auto 16px 88px;
+  z-index: 10;
+}
+.mp-compose .glass {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 50px;
+  padding: 0 14px;
+  border-radius: 25px;
+  font-size: 16px;
+  color: var(--ink3);
+}
+.mp-compose .glass span {
+  flex: 1;
+}
+.mp-compose .glass.has-text span {
+  color: var(--text);
+}
+.mp-compose > p {
+  padding: 0 14px 8px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.mp-send {
+  width: 44px;
+  height: 44px;
+  margin-right: -10px;
+  display: grid;
+  place-items: center;
+}
+.mp-send > svg {
+  transform: rotate(-90deg);
+}
+.has-text .mp-send > svg {
+  box-sizing: content-box;
+  padding: 7px;
+  border-radius: 50%;
+  background: var(--send);
+  color: var(--on-send);
+}
+.mp-tabs {
+  position: absolute;
+  inset: auto 0 22px;
+  z-index: 11;
+  display: flex;
+  justify-content: space-around;
+  padding: 0 20px;
+  color: var(--ink2);
+}
+.mp-tabs > * {
+  width: 60px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 22px;
+}
+.mp-tabs .is-on {
+  background: var(--fill);
+}
+
+/* ---------------- sheets, menu, alert ---------------- */
+.mp-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: rgb(0 0 0 / 0.45);
+}
+.mp-panel {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 31;
+  max-height: 780px;
+  overflow: auto;
+  padding: 8px 16px 40px;
+  border-radius: 24px 24px 0 0;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.mp-panel::before,
+.mp-sheet__top::before {
+  content: '';
+  flex: none;
+  align-self: center;
+  width: 38px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--fill);
+}
+.mp-panel h2 {
+  font-size: 17px;
+  font-weight: 600;
+  text-align: center;
+}
+.mp-group {
+  flex: none;
+  border: 0.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.mp-row {
+  width: 100%;
+  min-height: 50px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 16px;
+  text-align: left;
+}
+.mp-row + .mp-row {
+  border-top: 0.5px solid var(--line);
+}
+.mp-row > svg {
+  color: var(--ink2);
+}
+.mp-row small {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--ink3);
+}
+.mp-row--2 {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  padding: 7px 16px;
+}
+.mp-row--2 small {
+  margin: 0;
+}
+.mp-group .mp-use {
+  padding: 0 16px;
+}
+.mp-group .mp-list {
+  padding: 0 16px 10px 48px;
+}
+.mp-panel .mp-quiet {
+  padding: 0 4px;
+}
+.mp-go {
+  min-height: 50px;
+  border-radius: 14px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 16px;
+  font-weight: 600;
+}
+.mp-menu {
+  position: absolute;
+  top: 46px;
+  left: 0;
+  z-index: 12;
+  width: 250px;
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: var(--sheet-shadow);
+  font-size: 16px;
+  color: var(--ink);
+}
+.mp-menu .mp-row {
+  min-height: 46px;
+}
+.mp-alert {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 33;
+  width: 300px;
+  transform: translate(-50%, -50%);
+  padding: 22px 16px 16px;
+  border-radius: 30px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.mp-alert h2 {
+  padding: 0 6px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.mp-alert p {
+  padding: 8px 6px 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink2);
+}
+.mp-alert div {
+  display: flex;
+  gap: 8px;
+  margin-top: 18px;
+}
+.mp-alert button {
+  flex: 1;
+  min-height: 48px;
+  border-radius: 24px;
+  background: var(--fill);
+  font-size: 16px;
+  font-weight: 600;
+}
+.mp-alert .bad {
+  color: var(--bad);
+}
+
+/* ---------------- 記憶 in settings, a full sheet ---------------- */
+.mp-sheet {
+  position: absolute;
+  inset: 62px 0 0;
+  z-index: 31;
+  border-radius: 24px 24px 0 0;
+  background: var(--bg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.mp-sheet__top {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 16px 0;
+  background: var(--surface);
+  border-bottom: 0.5px solid var(--line);
+}
+.mp-sheet__top > div {
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+}
+.mp-sheet__top b {
+  flex: 1;
+  font-size: 17px;
+  text-align: center;
+}
+.mp-sheet__top button {
+  width: 60px;
+  min-height: 44px;
+  font-size: 16px;
+  color: var(--accent);
+  text-align: left;
+}
+.mp-sheet__top b + button {
+  text-align: right;
+  font-weight: 600;
+}
+.mp-sheet__body {
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: none;
+  padding: 16px 16px 60px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.mp-sheet__body > * {
+  flex: none;
+}
+.mp-choice {
+  padding: 12px 12px 12px 16px;
+}
+.mp-choice small {
+  display: block;
+  padding-bottom: 8px;
+  font-size: 13px;
+  color: var(--ink2);
+}
+.mp-choice div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mp-choice span {
+  min-height: 34px;
+  padding: 7px 13px;
+  border-radius: 17px;
+  background: var(--fill);
+  font-size: 14px;
+  line-height: 20px;
+}
+.mp-choice .is-on {
+  background: var(--ink);
+  color: var(--bg);
+}
+.mp-mem {
+  width: 100%;
+  padding: 12px 16px;
+  display: grid;
+  grid-template-columns: 1fr 16px;
+  gap: 2px 12px;
+  align-items: center;
+  text-align: left;
+}
+.mp-mem > b {
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 22px;
+}
+.mp-mem > svg {
+  grid-area: 1 / 2 / span 2;
+  color: var(--ink3);
+}
+.mp-mem small {
+  grid-column: 1;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink2);
+}
+.mp-mem small.is-note {
+  color: var(--ink);
+}
+.mp-mem.is-off b {
+  color: var(--ink3);
+}
+.mp-memwrap + .mp-memwrap {
+  border-top: 0.5px solid var(--line);
+}
+.mp-acts .mp-row {
+  padding-left: 32px;
+  border-top: 0.5px solid var(--line);
+}
+.mp-acts .bad {
+  color: var(--bad);
+}
+.mp-origin {
+  padding: 8px 16px 10px 32px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink2);
+}
+.mp-edit {
+  padding: 10px 16px 6px 32px;
+  border-top: 0.5px solid var(--line);
+}
+.mp-edit textarea {
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 0.5px solid var(--ink3);
+  border-radius: 10px;
+  resize: none;
+  background: none;
+  font-size: 16px;
+}
+.mp-empty {
+  padding: 28px 24px;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
+  color: var(--ink2);
+}
+.mp-empty b {
+  display: block;
+  padding-bottom: 4px;
+  font-size: 16px;
+  color: var(--ink);
+}
+
+/* ---------------- controls beside the phone ---------------- */
+.mp-ctl {
+  width: 320px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.mp-ctl > a {
+  margin-left: 10px;
+  color: var(--accent);
+}
+.mp-ctl .grp {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mp-ctl .grp > span {
+  width: 100%;
+  color: var(--ink2);
+}
+.mp-ctl .grp button {
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--fill);
+}
+.mp-ctl .grp button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--bg);
+}
+.mp-ctl > p {
+  margin-top: 14px;
+  color: var(--ink2);
+}
