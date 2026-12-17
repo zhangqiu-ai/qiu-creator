@@ -123,7 +123,7 @@ test('v2 空白文章起草：補充說明、長度與費用，同意前不送�
     await expect(note(page)).toContainText('發布前請核對事實 · 還有 1 處【待補充】要你補');
     // Far from the length chosen: it says why, where the count is.
     await expect(note(page)).toContainText(
-      /AI 起草了 \d+ 字 · 資料較少，所以比所選長度短；補充後可以換一版 · 發布前請核對事實/,
+      /AI 起草了 \d+ 字 · 資料較少，所以比所選長度短；撤銷後補充資料，可以重新起草 · 發布前請核對事實/,
     );
     await shot(page, 'draft-check-facts');
     // At its narrowest, beside the side panel: the words wrap, and the buttons stay whole.
@@ -189,6 +189,21 @@ test('v2 空白文章起草：補充說明、長度與費用，同意前不送�
     await shot(page, 'draft-link');
     await kept.getByRole('button').last().click();
     await expect(kept).toHaveCount(0);
+  });
+
+  await test.step('偏短的草稿自己又改過：不能撤銷了，只說原因', async () => {
+    const brief = ok('anthropic', '周六去菜市场买白菜。');
+    upstream.script('anthropic', brief, brief);
+    await start.getByRole('button', { name: '用 AI 起草' }).click();
+    await expect(note(page)).toContainText('撤銷後補充資料');
+    await content(page).locator('p').last().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type('我补一句。');
+    await expect(note(page)).toContainText('資料較少，所以比所選長度短 · 發布前請核對事實');
+    await page.keyboard.press('Meta+a');
+    await page.keyboard.press('Backspace');
+    await expect.poll(async () => (await c.works.get(work.id)).markdown.trim()).toBe('');
+    await expect(start).toBeVisible();
   });
 
   await test.step('停止：什麼都沒寫進去', async () => {

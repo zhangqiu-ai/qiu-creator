@@ -286,6 +286,8 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
   };
 
   // ---- What it did, and taking it back ------------------------------------------------------
+  /** The text is still the draft: 撤銷 can take it back. */
+  const draftAsWritten = draft?.written != null && markdown.trim() === draft.written.trim();
   const undo = async (): Promise<boolean> => {
     if (ai === null) return false;
     const kept = () => {
@@ -293,7 +295,7 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
       return false;
     };
     if (kind === 'draft') {
-      if (draft?.written == null || markdown.trim() !== draft.written.trim()) return kept();
+      if (!draftAsWritten) return kept();
       host.replaceText('');
       ai.draft.dismiss();
       await session.save();
@@ -340,7 +342,9 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
         ? {
             text: [
               t('create.drafted', { count: countWords(draft.written) }),
-              ...(draft.short ? [t('create.draftShort')] : []),
+              ...(draft.short
+                ? [t(draftAsWritten ? 'create.draftShortRedo' : 'create.draftShort')]
+                : []),
             ].join(' · '),
             tone: 'ok',
             undo: true,

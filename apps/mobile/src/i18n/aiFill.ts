@@ -404,16 +404,6 @@ const messages = {
   noteDrafted: ['AI 起草好了', 'AI 起草好了', 'AI wrote a draft'],
   noteDraftedChars: ['AI 起草了 {chars} 字', 'AI 起草了 {chars} 字', 'AI drafted {chars} chars'],
   noteCheckFacts: ['發布前請核對事實', '发布前请核对事实', 'Check the facts before publishing'],
-  noteShort: [
-    '資料較少，所以比所選長度短',
-    '资料较少，所以比所选长度短',
-    'Shorter than the length you chose, as there was little to go by',
-  ],
-  noteShortRedo: [
-    '資料較少，所以比所選長度短；撤銷後補充資料，可以重新起草',
-    '资料较少，所以比所选长度短；撤销后补充资料，可以重新起草',
-    'Shorter than the length you chose, as there was little to go by; undo, add more, then draft again',
-  ],
   noteGaps: [
     '還有 {count} 處【待補充】要你補',
     '还有 {count} 处【待补充】要你补',

@@ -326,8 +326,8 @@ export function useCreateAi(input: CreateAiInput) {
           const short = result.short !== undefined;
           setNote({
             kind: 'draft',
-            text: typed ? af('mineKept') : line(short ? af('noteShortRedo') : ''),
-            ...(short && !typed ? { keptText: line(af('noteShort')) } : {}),
+            text: typed ? af('mineKept') : line(short ? t('create.draftShortRedo') : ''),
+            ...(short && !typed ? { keptText: line(t('create.draftShort')) } : {}),
             before: source,
             written: draft.revision_id,
             ...(typed ? { historyOnly: true } : {}),
