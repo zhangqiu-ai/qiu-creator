@@ -203,7 +203,7 @@ for (const r of REMINDERS) {
     type: 'create_rule',
     goal_id: goal.id,
     trigger: r.trigger,
-    timezone: AUTHOR_ZONE,
+    timezone: process.env['BOT_EVAL_ZONE'] ?? AUTHOR_ZONE,
     condition: 'always',
     channels: ['mac', 'mobile'],
     cooldown_minutes: 0,

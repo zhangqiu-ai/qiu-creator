@@ -114,7 +114,7 @@ const choice: ModelChoice = {
 };
 
 console.log('建立合成作品庫…');
-const seeded = await seedLibrary();
+const seeded = await seedLibrary(Intl.DateTimeFormat().resolvedOptions().timeZone);
 fs.rmSync(home, { recursive: true, force: true });
 fs.cpSync(seeded.home, home, { recursive: true });
 seeded.remove();

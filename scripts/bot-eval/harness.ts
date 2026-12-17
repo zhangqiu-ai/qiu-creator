@@ -84,8 +84,8 @@ export interface Seeded {
   remove(): void;
 }
 
-/** The library, once; every question gets its own copy. */
-export async function seedLibrary(): Promise<Seeded> {
+/** The library, once; every question gets its own copy. `zone` is where its reminders were set. */
+export async function seedLibrary(zone = AUTHOR_ZONE): Promise<Seeded> {
   const home = makeHome();
   const remove = (): void => {
     fs.rmSync(home, { recursive: true, force: true });
@@ -94,6 +94,7 @@ export async function seedLibrary(): Promise<Seeded> {
     const child = launch('seed.ts', {
       CREATORHUB_HOME: home,
       CREATORHUB_TOKEN: randomBytes(24).toString('hex'),
+      BOT_EVAL_ZONE: zone,
     });
     const log = read(child);
     const code = await new Promise<number | null>((done) => child.on('close', done));
