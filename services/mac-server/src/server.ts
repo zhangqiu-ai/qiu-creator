@@ -1109,6 +1109,10 @@ async function buildExclusive(
       !!db.prepare("SELECT 1 FROM ai_jobs WHERE status='running'").get(),
   );
   reminders.start();
+  // The services that follow a job are listening now, and the runner has not started.
+  memory.onStopJob((id) => {
+    ai.cancel(id);
+  });
   bot.start(pendingRestore !== null);
   clearRestore?.();
   mounts.start();

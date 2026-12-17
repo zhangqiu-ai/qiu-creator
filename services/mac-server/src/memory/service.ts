@@ -3,6 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import Database from 'better-sqlite3';
 import type {
+  BotMessagePart,
   MemoryMode,
   MemoryScope,
   MemoryItem,
@@ -12,7 +13,8 @@ import type {
 } from '@qiu-creator/contracts';
 import type { Db } from '../db/database.js';
 import { ServiceError, notFound } from '../errors.js';
-import { LocalProvider, fold, type MemoryProvider } from './retrieval.js';
+import { LocalProvider, fold } from './retrieval.js';
+import { MemoryTraces } from './trace.js';
 export interface MemoryOptions {
   memory_mode?: MemoryMode;
   project_id?: string;
@@ -39,7 +41,10 @@ interface Source extends Scope {
 }
 type Item = Omit<MemoryItem, 'sources'>;
 type View = Omit<MemoryState['views'][number], 'previous'> & { read_set: string; status: string };
-type Cut = { sequence: number; opaque_target: string; reason_code: string; created_at: string };
+type Withdrawal = { opaque_target: string; reason_code: string; created_at: string };
+type Cut = Withdrawal & { sequence: number };
+/** Tries of one background step before it is left `failed`. */
+const OUTBOX_ATTEMPTS = 5;
 const now = () => new Date().toISOString();
 const invalid = (why: string) => new ServiceError(400, 'validation_error', why);
 const stale = () => new ServiceError(409, 'revision_conflict', '記憶已更新，請重新整理。');
@@ -83,19 +88,25 @@ function canExtract(text: string) {
 export class MemoryService {
   private timer?: NodeJS.Timeout;
   private readonly ledger: Db;
-  private readonly provider: MemoryProvider;
   private readonly local: LocalProvider;
+  private readonly traces: MemoryTraces;
   private degraded = false;
+  /** The ledger is missing, another one or behind: nothing is written to it. */
+  private readonly foreign: boolean;
+  /** What was withdrawn is not certain: no memory and no earlier turn is used. */
   private readonly isolated: boolean;
+  private stopJob?: (id: string) => void;
+  private readonly unstopped = new Set<string>();
   onWithdraw?: (id: string) => void;
   constructor(
     private readonly db: Db,
     home: string,
     restored = false,
-    provider?: MemoryProvider,
   ) {
     this.local = new LocalProvider(db);
-    this.provider = provider ?? this.local;
+    this.traces = new MemoryTraces(db, (id) => {
+      this.cancelJob(id);
+    });
     fs.mkdirSync(home, { recursive: true, mode: 0o700 });
     this.ledger = new Database(path.join(home, 'memory-revocations.sqlite'));
     this.ledger.pragma('synchronous = FULL');
@@ -109,22 +120,40 @@ export class MemoryService {
     const max =
       this.ledger.prepare<[], { n: number }>('SELECT coalesce(max(sequence),0) n FROM cuts').get()
         ?.n ?? -1;
-    this.isolated =
+    this.foreign =
       !current || !!(marker && marker !== current) || max < Number(this.config('ledger'));
-    if (!this.isolated && current) {
-      this.set('identity', current);
-      this.db.transaction(() => {
-        for (const cut of this.ledger
-          .prepare<[number], Cut>('SELECT * FROM cuts WHERE sequence>? ORDER BY sequence')
-          .all(Number(this.config('ledger'))))
-          this.replay(cut);
-        if (restored) {
-          this.invalidate();
-          this.set('backfill', '0');
-          this.db.exec('UPDATE memory_traces SET blocked=1; DELETE FROM memory_views');
-        }
-      })();
+    if (!this.foreign && current) this.set('identity', current);
+    this.isolated = this.db.transaction(() => {
+      const known = !this.foreign && this.catchUp();
+      if (restored) {
+        // The ledger says what was withdrawn since; the rest of the history is as good as before.
+        this.traces.stopPending();
+        this.set('backfill', '0');
+        this.db.exec('DELETE FROM memory_views');
+      }
+      return !known;
+    })();
+  }
+  /**
+   * How to stop a queued or running AI job. Set once the services that follow
+   * jobs are listening; what was withdrawn while opening is stopped then.
+   */
+  onStopJob(stop: (id: string) => void) {
+    this.stopJob = stop;
+    for (const id of [...this.unstopped]) {
+      this.unstopped.delete(id);
+      this.cancelJob(id);
     }
+  }
+  private cancelJob(id: string) {
+    if (
+      !this.db
+        .prepare("SELECT 1 FROM ai_jobs WHERE id=? AND status IN ('queued','running')")
+        .get(id)
+    )
+      return;
+    if (this.stopJob) this.stopJob(id);
+    else this.unstopped.add(id);
   }
   private config(key: string) {
     return (
@@ -135,12 +164,6 @@ export class MemoryService {
   }
   private set(key: string, value: string) {
     this.db.prepare('INSERT OR REPLACE INTO memory_config VALUES(?,?)').run(key, value);
-  }
-  private get epoch() {
-    return Number(this.config('epoch'));
-  }
-  private invalidate() {
-    this.set('epoch', String(this.epoch + 1));
   }
   private source(ref: string) {
     return this.db
@@ -228,43 +251,37 @@ export class MemoryService {
       })),
     };
   }
+  /** The item when it is active and `t` may see it, whether or not its time has passed. */
+  private reachable(item: Item | undefined, t: MemoryOptions): MemoryItem | null {
+    if (item?.status !== 'active' || !this.visible(item, t)) return null;
+    const own = this.sources(item.id).every((source) => {
+      const original = JSON.parse(source.options) as MemoryOptions;
+      return (
+        (!original.project_id || original.project_id === t.project_id) &&
+        (!(item.scope === 'session' && original.work_id) || original.work_id === t.work_id)
+      );
+    });
+    return own ? this.hydrate(item) : null;
+  }
+  private current(item: Pick<Item, 'valid_from' | 'valid_until'>, time = now()) {
+    return item.valid_from <= time && (!item.valid_until || item.valid_until > time);
+  }
+  private readable(t: MemoryOptions) {
+    return !this.isolated && t.memory_mode !== 'off' && this.validContext(t);
+  }
   eligible(t: Turn) {
-    if (this.isolated || t.memory_mode === 'off' || !this.validContext(t)) return [];
+    if (!this.readable(t)) return [];
     const time = now();
     return this.db
       .prepare<[string, string], Item>(
         "SELECT * FROM memory_items WHERE status='active' AND valid_from<=? AND (valid_until IS NULL OR valid_until>?) ORDER BY rowid DESC",
       )
       .all(time, time)
-      .filter((i) => this.visible(i, t))
-      .filter((i) =>
-        this.sources(i.id).every((source) => {
-          const original = JSON.parse(source.options) as MemoryOptions;
-          return (
-            (!original.project_id || original.project_id === t.project_id) &&
-            (!(i.scope === 'session' && original.work_id) || original.work_id === t.work_id)
-          );
-        }),
-      )
-      .map((i) => this.hydrate(i))
+      .map((i) => this.reachable(i, t))
       .filter((i) => i !== null);
   }
   recall(t: Turn): MemoryItem[] {
-    const eligible = this.eligible(t);
-    const pool = new Map(eligible.map((i) => [i.id, i]));
-    let ranked: MemoryItem[];
-    try {
-      ranked = this.provider.rank(t.text, structuredClone(eligible));
-      this.degraded = false;
-    } catch {
-      this.degraded = true;
-      ranked = this.local.rank(t.text, eligible);
-    }
-    return [
-      ...new Set(ranked.filter((i) => pool.get(i.id)?.revision === i.revision).map((i) => i.id)),
-    ]
-      .map((id) => pool.get(id))
-      .filter((i) => i !== undefined);
+    return this.local.rank(t.text, this.eligible(t));
   }
   personal(id: string) {
     return (
@@ -299,73 +316,83 @@ export class MemoryService {
     }
     return { notes, used };
   }
-  track(ref: string, used: MemoryUse[], jobId?: string) {
-    this.db
-      .prepare('INSERT OR REPLACE INTO memory_traces(ref,job_id,used,epoch) VALUES (?,?,?,?)')
-      .run(
-        ref,
-        jobId ?? null,
-        JSON.stringify(used.map((u) => (u.kind === 'memory' ? { ...u, title: '' } : u))),
-        this.epoch,
+  track(t: Turn, used: MemoryUse[], jobId?: string) {
+    this.traces.record(t.ref, jobId ?? null, t.channel, options(t), used);
+  }
+  /** The request `from` is sent again as `to`. */
+  trackAgain(from: string, to: string) {
+    this.traces.copy(from, to);
+  }
+  /** What a turn used, as its citations show it now. */
+  used(ref: string): MemoryUse[] {
+    if (this.isolated) return [];
+    const uses = new Map<string, MemoryUse>();
+    for (const trace of this.traces.ofTurn(ref)) {
+      if (trace.blocked) continue;
+      for (const { kind, id, title, revision, used } of trace.items) {
+        if (!used) continue;
+        if (kind !== 'memory') {
+          uses.set(kind + ':' + id, { kind, id, title, revision });
+          continue;
+        }
+        const item = this.getItem(id);
+        if (item?.status === 'active' && this.current(item) && this.hydrate(item))
+          uses.set(kind + ':' + id, { kind, id, title: item.content.slice(0, 64), revision });
+      }
+    }
+    return [...uses.values()];
+  }
+  /** Whether a job may be sent: everything it was given may still be shown to a model. */
+  canSend(job: string) {
+    return this.traces
+      .ofJob(job)
+      .every(
+        (trace) =>
+          !trace.stale &&
+          !trace.blocked &&
+          trace.items.every((i) => i.kind !== 'memory' || this.usable(i.id, trace.context)),
       );
   }
-  used(ref: string): MemoryUse[] {
-    const row = this.db
-      .prepare<[string], { used: string }>(
-        'SELECT used FROM memory_traces WHERE ref=? AND blocked=0',
+  /** Whether what a turn proposed may be done now: it rests on the versions it read. */
+  canReuse(ref: string) {
+    const traces = this.traces.ofTurn(ref);
+    return (
+      traces.length > 0 &&
+      traces.every(
+        (trace) =>
+          !trace.blocked &&
+          this.validContext(trace.context) &&
+          trace.items
+            .filter((i) => i.used)
+            .every((i) =>
+              i.kind === 'memory'
+                ? this.usable(i.id, trace.context)
+                : this.cited(i.kind, i.id) === i.revision,
+            ),
       )
-      .get(ref);
-    if (!row || this.isolated) return [];
-    return (JSON.parse(row.used) as MemoryUse[]).flatMap((u) => {
-      if (u.kind !== 'memory') return [u];
-      const item = this.getItem(u.id);
-      return item &&
-        item.status === 'active' &&
-        item.valid_from <= now() &&
-        (!item.valid_until || item.valid_until > now()) &&
-        String(item.revision) === u.revision &&
-        this.hydrate(item)
-        ? [{ ...u, title: item.content.slice(0, 64) }]
-        : [];
-    });
-  }
-  canSend(job: string) {
-    const row = this.db
-      .prepare<[string], { ref: string; used: string; blocked: number; epoch: number }>(
-        'SELECT * FROM memory_traces WHERE job_id=?',
-      )
-      .get(job);
-    return !row || this.traceValid(row);
-  }
-  canReuse(ref: string, required = true) {
-    const row = this.db
-      .prepare<[string], { ref: string; used: string; blocked: number; epoch: number }>(
-        'SELECT * FROM memory_traces WHERE ref=?',
-      )
-      .get(ref);
-    return row ? this.traceValid(row) : !required;
-  }
-  private traceValid(row: { ref: string; used: string; blocked: number; epoch: number }) {
-    const opts = this.options(row.ref);
-    if (row.blocked || !this.validContext(opts) || row.epoch !== this.epoch) return false;
-    const uses = JSON.parse(row.used) as MemoryUse[];
-    if (!uses.length) return true;
-    if (this.isolated) return false;
-    const items = this.eligible({ ...opts, ref: row.ref, text: '', channel: 'bot' });
-    return uses.every((u) =>
-      u.kind === 'memory'
-        ? items.some((i) => i.id === u.id && String(i.revision) === u.revision)
-        : u.kind === 'work'
-          ? !!this.db
-              .prepare(
-                'SELECT 1 FROM works WHERE id=? AND current_revision_id=? AND deleted_at IS NULL',
-              )
-              .get(u.id, u.revision)
-          : !!this.db
-              .prepare('SELECT 1 FROM assets WHERE id=? AND revision=? AND deleted_at IS NULL')
-              .get(u.id, u.revision),
     );
   }
+  private usable(id: string, t: MemoryOptions) {
+    const item = this.getItem(id);
+    return !!item && this.current(item) && this.readable(t) && this.reachable(item, t) !== null;
+  }
+  /** The current version of a cited work or asset, or null once it is deleted. */
+  private cited(kind: 'work' | 'asset', id: string) {
+    return (
+      this.db
+        .prepare<[string], { revision: string }>(
+          kind === 'work'
+            ? 'SELECT current_revision_id revision FROM works WHERE id=? AND deleted_at IS NULL'
+            : 'SELECT CAST(revision AS TEXT) revision FROM assets WHERE id=? AND deleted_at IS NULL',
+        )
+        .get(id)?.revision ?? null
+    );
+  }
+  /**
+   * Whether the turn `ref` may be shown to the model in the turn `t`. A memory
+   * said again, one that ran out and a work saved since change nothing: the turn
+   * is what was said then.
+   */
   historyAllowed(ref: string, t: MemoryOptions) {
     if (this.isolated || t.memory_mode === 'off') return false;
     const s = this.source(ref);
@@ -373,7 +400,11 @@ export class MemoryService {
       return (
         !t.project_id &&
         !t.session_id &&
-        !this.db.prepare('SELECT 1 FROM memory_revocations WHERE opaque_target=?').get(ref)
+        !this.db
+          .prepare(
+            "SELECT 1 FROM memory_revocations WHERE opaque_target=? AND reason_code<>'reply_deleted'",
+          )
+          .get(ref)
       );
     if (explicit.test(s.text) || s.source_type === 'human_correction') return false;
     const old = this.options(ref);
@@ -384,7 +415,19 @@ export class MemoryService {
       old.project_id === t.project_id &&
       old.session_id === t.session_id &&
       (!old.work_id || old.work_id === t.work_id) &&
-      this.canReuse(ref, false)
+      this.traces
+        .ofTurn(ref)
+        .every(
+          (trace) =>
+            !trace.blocked &&
+            trace.items.every(
+              (i) =>
+                !i.used ||
+                (i.kind === 'memory'
+                  ? this.reachable(this.getItem(i.id), t) !== null
+                  : this.cited(i.kind, i.id) !== null),
+            ),
+        )
     );
   }
   recordSource(t: Turn, scope = target(t), type: string = t.channel) {
@@ -440,6 +483,16 @@ export class MemoryService {
     )
       throw stale();
     this.assertContext(t);
+    // One source stands for one memory: forgetting it must not block another's evidence.
+    const held = this.db
+      .prepare<[string], Item>(
+        'SELECT i.* FROM memory_items i JOIN memory_evidence e ON i.id=e.item_id WHERE e.source_id=?',
+      )
+      .get(s.id);
+    if (held) {
+      if (held.scope === scope && held.content === content) return held.id;
+      throw stale();
+    }
     const scope_id =
       scope === 'personal'
         ? null
@@ -456,12 +509,6 @@ export class MemoryService {
   private syncIndex(id: string, content?: string) {
     if (content === undefined) this.local.remove(id);
     else this.local.index(id, content);
-    if (this.provider !== this.local)
-      this.enqueue(
-        id,
-        this.getItem(id)?.revision ?? 0,
-        'sync:' + String(this.epoch) + (content === undefined ? ':remove' : ':index'),
-      );
   }
   private enqueue(id: string, revision: number, op: string) {
     this.db
@@ -545,41 +592,61 @@ export class MemoryService {
     return id;
   }
 
+  /** Withdraw something: in the ledger first, so that no restore brings it back. */
   private cut(id: string, reason: string) {
-    const at = now();
-    const seq = Number(
+    const w: Withdrawal = { opaque_target: id, reason_code: reason, created_at: now() };
+    if (!this.foreign)
       this.ledger
         .prepare('INSERT INTO cuts(opaque_target,reason_code,created_at) VALUES(?,?,?)')
-        .run(id, reason, at).lastInsertRowid,
-    );
-    this.replay({ sequence: seq, opaque_target: id, reason_code: reason, created_at: at });
+        .run(w.opaque_target, w.reason_code, w.created_at);
+    // Isolated, the ledger has an entry that is not understood yet. Its place is kept,
+    // so a version that does understand it goes on from there, over this one too.
+    if (this.isolated) this.carryOut(w);
+    else this.catchUp();
   }
-  private replay(c: Cut) {
-    const id = c.opaque_target;
-    this.db
-      .prepare('INSERT OR IGNORE INTO memory_revocations VALUES(?,?,?,?)')
-      .run(c.sequence, id, c.reason_code, c.created_at);
-    this.set('ledger', String(c.sequence));
-    if (c.reason_code === 'policy') {
-      this.set('project:' + id, '0');
-      this.db.exec('DELETE FROM memory_views');
-    } else if (c.reason_code === 'disable') {
+  /**
+   * Carry out every ledger entry the database has not seen, in order: what was
+   * withdrawn since a backup, and what a failed transaction rolled back. False at
+   * an entry this version does not know; it and what follows stay pending.
+   */
+  private catchUp(): boolean {
+    for (const c of this.ledger
+      .prepare<[number], Cut>('SELECT * FROM cuts WHERE sequence>? ORDER BY sequence')
+      .all(Number(this.config('ledger')))) {
+      if (!this.carryOut(c)) return false;
       this.db
-        .prepare("UPDATE memory_items SET status='disabled',revision=revision+1 WHERE id=?")
-        .run(id);
-      this.syncIndex(id);
-      this.cleanup(id);
-      this.db
-        .prepare(
-          'UPDATE memory_sources SET blocked=2 WHERE id IN (SELECT source_id FROM memory_evidence WHERE item_id=?) AND blocked=0',
-        )
-        .run(id);
-    } else if (c.reason_code === 'source' || c.reason_code === 'delete') {
-      const s = this.source(id);
-      this.db.prepare("UPDATE memory_sources SET blocked=1,text='' WHERE source_ref=?").run(id);
-      if (s)
-        this.db.prepare("UPDATE memory_outbox SET status='withdrawn' WHERE source_id=?").run(s.id);
-      if (c.reason_code === 'delete') {
+        .prepare('INSERT OR IGNORE INTO memory_revocations VALUES(?,?,?,?)')
+        .run(c.sequence, c.opaque_target, c.reason_code, c.created_at);
+      this.set('ledger', String(c.sequence));
+    }
+    return true;
+  }
+  /** Repeatable. False, and nothing changed, for a reason this version does not know. */
+  private carryOut(w: Withdrawal): boolean {
+    const id = w.opaque_target;
+    switch (w.reason_code) {
+      case 'policy':
+        this.set('project:' + id, '0');
+        this.db.exec('DELETE FROM memory_views');
+        return true;
+      case 'disable':
+        // Nothing is erased: what used it is left out while it is off.
+        this.db
+          .prepare("UPDATE memory_items SET status='disabled',revision=revision+1 WHERE id=?")
+          .run(id);
+        this.syncIndex(id);
+        this.dropViews(id);
+        this.db
+          .prepare(
+            'UPDATE memory_sources SET blocked=2 WHERE id IN (SELECT source_id FROM memory_evidence WHERE item_id=?) AND blocked=0',
+          )
+          .run(id);
+        return true;
+      case 'source':
+        this.blockSource(id);
+        return true;
+      case 'delete':
+        this.blockSource(id);
         this.db
           .prepare(
             "UPDATE bot_tasks SET request=json_set(request,'$.text','已刪除'),state=json_set(state,'$.task.text','已刪除','$.task.reply','','$.task.steps',json_array()) WHERE id=?",
@@ -589,33 +656,86 @@ export class MemoryService {
           .prepare('DELETE FROM work_conversation_messages WHERE id=? OR reply_to=?')
           .run(id, id);
         this.db.prepare('DELETE FROM idempotency_records WHERE instr(response_body,?)>0').run(id);
-      }
-      this.scrub(id);
-    } else {
-      this.cleanup(id);
-      this.syncIndex(id);
-      this.db.prepare('DELETE FROM memory_items WHERE id=?').run(id);
-      if (c.reason_code === 'forget') {
-        if (this.onWithdraw) this.onWithdraw(id);
-        else this.db.prepare('DELETE FROM reminder_goals WHERE memory_id=?').run(id);
-      }
+        return true;
+      case 'author_recalled':
+        this.removeAgain(id, 'text', w.created_at);
+        return true;
+      case 'reply_deleted':
+        this.removeAgain(id, 'reply', w.created_at);
+        return true;
+      case 'forget':
+      case 'correct':
+      case 'retract':
+        this.dropViews(id);
+        this.traces.withdrawMemory(id);
+        this.syncIndex(id);
+        this.db.prepare('DELETE FROM memory_items WHERE id=?').run(id);
+        if (w.reason_code === 'forget') {
+          if (this.onWithdraw) this.onWithdraw(id);
+          else this.db.prepare('DELETE FROM reminder_goals WHERE memory_id=?').run(id);
+        }
+        return true;
+      default:
+        return false;
     }
-    this.invalidate();
   }
-  private scrub(ref: string) {
+  private blockSource(ref: string) {
+    const s = this.source(ref);
+    this.db.prepare("UPDATE memory_sources SET blocked=1,text='' WHERE source_ref=?").run(ref);
+    if (s)
+      this.db.prepare("UPDATE memory_outbox SET status='withdrawn' WHERE source_id=?").run(s.id);
+    this.traces.withdrawTurn(ref);
+  }
+  /**
+   * Remove one part of a Bot turn that a restored backup, or a rolled back
+   * transaction, still has. A part already removed keeps its time. A turn still
+   * in progress ends here, without the reply it had not finished.
+   */
+  private removeAgain(id: string, part: BotMessagePart, at: string) {
+    const row = this.db
+      .prepare<
+        [string],
+        { text: string | null; reply: string | null; status: string; job_id: string | null }
+      >(
+        `SELECT text_recalled_at text,reply_deleted_at reply,job_id,
+           json_extract(state,'$.task.status') status FROM bot_tasks WHERE id=?`,
+      )
+      .get(id);
+    if (!row || row[part] !== null) return;
+    const open = ['queued', 'running', 'waiting'].includes(row.status);
+    if (part === 'text')
+      this.db
+        .prepare(
+          `UPDATE bot_tasks SET text_recalled_at=?,request=json_set(request,'$.text','已撤回'),
+             state=json_set(state,'$.task.text','') WHERE id=?`,
+        )
+        .run(at, id);
+    if (part === 'reply' || (open && row.reply === null))
+      this.db
+        .prepare(
+          `UPDATE bot_tasks SET reply_deleted_at=?,
+             state=json_remove(json_set(state,'$.task.reply','','$.task.steps',json_array()),
+               '$.task.results','$.task.confirmation','$.task.memory_used','$.pending','$.resolution')
+           WHERE id=?`,
+        )
+        .run(at, id);
+    if (!open) return;
+    if (row.job_id !== null) this.cancelJob(row.job_id);
+    // A claimed task still has its receipt to settle.
     this.db
       .prepare(
-        "UPDATE ai_jobs SET input=?,cache_key=NULL,result=NULL,status=CASE WHEN status IN ('queued','running') THEN 'cancelled' ELSE status END WHERE id IN (SELECT job_id FROM memory_traces WHERE ref=?)",
+        `UPDATE bot_tasks SET job_id=NULL,
+           due_at=CASE WHEN json_extract(state,'$.claimed') OR json_extract(state,'$.phase')='claiming'
+             THEN ? END,
+           state=json_set(state,'$.task.status','cancelled','$.task.next_run_at',NULL,
+             '$.phase',CASE WHEN json_extract(state,'$.claimed') OR json_extract(state,'$.phase')='claiming'
+               THEN 'settle' ELSE 'done' END)
+         WHERE id=?`,
       )
-      .run(JSON.stringify({ system: '', prompt: '已撤回', max_output_tokens: 16 }), ref);
-    this.db.prepare("UPDATE memory_traces SET used='[]',blocked=1 WHERE ref=?").run(ref);
+      .run(at, id);
   }
-  private cleanup(id: string) {
+  private dropViews(id: string) {
     this.db.prepare('DELETE FROM memory_views WHERE instr(read_set,?)>0').run(id);
-    for (const trace of this.db
-      .prepare<[string], { ref: string }>('SELECT ref FROM memory_traces WHERE instr(used,?)>0')
-      .all(id))
-      this.scrub(trace.ref);
   }
   private withdraw(item: Item, why: string) {
     for (const source of this.sources(item.id)) this.cut(source.source_ref, 'source');
@@ -656,6 +776,13 @@ export class MemoryService {
         }
       this.cut(ref, 'source');
     })();
+  }
+  /**
+   * The Bot turn `id` lost this part: noted in the ledger, so that restoring an
+   * older backup removes it again. The caller has already removed it here.
+   */
+  messageRemoved(id: string, part: BotMessagePart) {
+    this.cut(id, part === 'text' ? 'author_recalled' : 'reply_deleted');
   }
   private manual(scope: Scope, content: string, until?: string, old?: Item) {
     if (!this.active(scope)) throw invalid('請選擇有效範圍');
@@ -703,7 +830,6 @@ export class MemoryService {
           this.assertContext(action);
           if (!action.inherit) this.cut(action.project_id, 'policy');
           else this.set('project:' + action.project_id, '1');
-          this.invalidate();
           break;
         case 'background':
           this.set('background', action.enabled ? '1' : '0');
@@ -739,7 +865,6 @@ export class MemoryService {
               .run(item.id);
             this.syncIndex(item.id, item.content);
             this.enqueue(item.id, item.revision + 1, 'summarize');
-            this.invalidate();
           }
         }
       }
@@ -849,10 +974,12 @@ export class MemoryService {
     )
       return;
     const evidence = this.db
-      .prepare<[string, string | null, string], Source>(
-        'SELECT * FROM memory_sources WHERE blocked=0 AND scope=? AND scope_id IS ? AND search_fold(text)=search_fold(?) ORDER BY recorded_at',
+      .prepare<[string, string | null, string, string], Source>(
+        `SELECT * FROM memory_sources s WHERE blocked=0 AND scope=? AND scope_id IS ? AND search_fold(text)=search_fold(?)
+         AND NOT EXISTS(SELECT 1 FROM memory_evidence e JOIN memory_items i ON i.id=e.item_id WHERE e.source_id=s.id AND i.content<>?)
+         ORDER BY recorded_at`,
       )
-      .all(s.scope, s.scope_id, text);
+      .all(s.scope, s.scope_id, text, text);
     const origin = JSON.parse(s.options) as MemoryOptions;
     const independent = evidence.filter((row) => {
       const original = JSON.parse(row.options) as MemoryOptions;
@@ -871,7 +998,6 @@ export class MemoryService {
   }
   private readSet(items: MemoryItem[]) {
     return JSON.stringify({
-      epoch: this.epoch,
       items: items.map((i) => [i.id, i.revision, i.sources.map((s) => s.id)]),
     });
   }
@@ -981,7 +1107,7 @@ export class MemoryService {
   FROM bot_tasks WHERE seq<=(SELECT CAST(value AS INTEGER) FROM memory_config WHERE key='legacyBot')
   AND coalesce(json_extract(request,'$.memory_mode'),'normal')='normal'
   ) h WHERE NOT EXISTS(SELECT 1 FROM memory_sources WHERE source_ref=h.ref)
-  AND NOT EXISTS(SELECT 1 FROM memory_revocations WHERE opaque_target=h.ref)
+  AND NOT EXISTS(SELECT 1 FROM memory_revocations WHERE opaque_target=h.ref AND reason_code<>'reply_deleted')
   AND CASE WHEN ? IS NULL THEN (SELECT count(*) FROM work_projects WHERE work_id=h.work_id)<2
            ELSE EXISTS(SELECT 1 FROM work_projects WHERE work_id=h.work_id AND project_id=?) END
   ORDER BY event_at,ref LIMIT 20`,
@@ -1040,12 +1166,7 @@ export class MemoryService {
     for (const job of jobs) {
       try {
         this.db.transaction(() => {
-          if (job.operation.startsWith('sync:')) {
-            const item = this.getItem(job.source_id);
-            if (item?.status === 'active' && this.hydrate(item))
-              this.provider.index(item.id, item.content);
-            else this.provider.remove(job.source_id);
-          } else if (job.operation === 'extract') {
+          if (job.operation === 'extract') {
             const s = this.db
               .prepare<[string, number], Source>(
                 'SELECT * FROM memory_sources WHERE id=? AND source_revision=? AND blocked=0',
@@ -1078,8 +1199,12 @@ export class MemoryService {
         })();
       } catch {
         this.db
-          .prepare('UPDATE memory_outbox SET attempts=attempts+1,run_at=? WHERE id=?')
-          .run(Date.now() + Math.min(3600000, 1000 * 2 ** job.attempts), job.id);
+          .prepare('UPDATE memory_outbox SET attempts=attempts+1,run_at=?,status=? WHERE id=?')
+          .run(
+            Date.now() + Math.min(3600000, 1000 * 2 ** job.attempts),
+            job.attempts + 1 < OUTBOX_ATTEMPTS ? 'pending' : 'failed',
+            job.id,
+          );
       }
     }
     this.db
@@ -1093,6 +1218,7 @@ export class MemoryService {
       if (suspended()) return;
       try {
         this.tick();
+        this.degraded = false;
       } catch {
         this.degraded = true;
       }

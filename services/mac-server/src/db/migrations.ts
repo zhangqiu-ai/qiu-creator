@@ -1,5 +1,4 @@
-import { REMINDER_SQL } from '../reminders/schema.js';
-import { MEMORY_SQL } from '../memory/schema.js';
+import { SHARED_MEMORY_0035 } from './migration-0035.js';
 export interface Migration {
   /** Monotonic, zero-padded id; never renumber or edit an applied migration. */
   id: string;
@@ -1079,7 +1078,7 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX bot_due ON bot_tasks(due_at) WHERE due_at IS NOT NULL;
     `,
   },
-  { id: '0035', name: 'shared_memory', sql: MEMORY_SQL + REMINDER_SQL },
+  { id: '0035', name: 'shared_memory', sql: SHARED_MEMORY_0035 },
   {
     id: '0036',
     name: 'bot_message_removal',
@@ -1114,6 +1113,75 @@ export const migrations: readonly Migration[] = [
         revoked_at    TEXT
       );
       CREATE INDEX device_certificates_device ON device_certificates (device_id);
+    `,
+  },
+  {
+    id: '0038',
+    name: 'memory_traces_v3',
+    sql: /* sql */ `
+      -- QC-278: one row per memory, work or asset a turn was given, so that
+      -- forgetting a memory only reaches the turns and jobs that had it. The
+      -- global epoch, which made every earlier turn and queued job invalid at any
+      -- change, is gone. See MEMORY_TRACES_V3_ROLLBACK_SQL.
+      DROP TRIGGER memory_detach;
+      DROP TRIGGER memory_attach;
+
+      ALTER TABLE memory_traces RENAME TO memory_traces_old;
+      CREATE TABLE memory_traces (
+        id         INTEGER PRIMARY KEY,
+        -- The turn, or 'job:<job id>' for a writing task without one.
+        ref        TEXT NOT NULL,
+        job_id     TEXT,
+        entry      TEXT NOT NULL,
+        -- MemoryOptions at the time.
+        context    TEXT NOT NULL,
+        -- The model said which notes it used.
+        reported   INTEGER NOT NULL DEFAULT 0,
+        -- The stored input was redacted: never send it again.
+        stale      INTEGER NOT NULL DEFAULT 0,
+        -- Kept out of later history.
+        blocked    INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX memory_trace_ref ON memory_traces (ref);
+      CREATE INDEX memory_trace_job ON memory_traces (job_id);
+      CREATE TABLE memory_trace_items (
+        trace_id  INTEGER NOT NULL REFERENCES memory_traces (id) ON DELETE CASCADE,
+        kind      TEXT NOT NULL,
+        target_id TEXT NOT NULL,
+        revision  TEXT NOT NULL,
+        -- Always '' for a memory.
+        title     TEXT NOT NULL DEFAULT '',
+        alias     TEXT,
+        used      INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (trace_id, kind, target_id)
+      );
+      CREATE INDEX memory_trace_target ON memory_trace_items (kind, target_id);
+
+      -- A trace whose source is gone gets a context that allows no memory.
+      INSERT INTO memory_traces (ref, job_id, entry, context, stale, blocked, created_at)
+        SELECT o.ref, o.job_id,
+          CASE s.source_type WHEN 'home' THEN 'home' WHEN 'conversation' THEN 'conversation' ELSE 'bot' END,
+          coalesce(s.options, '{"memory_mode":"off"}'), o.blocked, o.blocked,
+          coalesce(s.recorded_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        FROM memory_traces_old o LEFT JOIN memory_sources s ON s.source_ref = o.ref;
+      -- Old lists may name the same thing twice.
+      INSERT OR IGNORE INTO memory_trace_items (trace_id, kind, target_id, revision, title, used)
+        SELECT t.id, json_extract(u.value, '$.kind'), json_extract(u.value, '$.id'),
+          json_extract(u.value, '$.revision'), coalesce(json_extract(u.value, '$.title'), ''), 1
+        FROM memory_traces_old o JOIN memory_traces t ON t.ref = o.ref, json_each(o.used) u;
+      DROP TABLE memory_traces_old;
+
+      CREATE TRIGGER memory_detach AFTER DELETE ON work_projects BEGIN
+        DELETE FROM memory_views WHERE scope_id = OLD.work_id OR scope_id = OLD.project_id;
+        UPDATE memory_sources SET blocked = 1
+          WHERE json_extract(options, '$.project_id') = OLD.project_id
+            AND json_extract(options, '$.work_id') = OLD.work_id;
+      END;
+      CREATE TRIGGER memory_attach AFTER INSERT ON work_projects BEGIN
+        DELETE FROM memory_views WHERE scope_id = NEW.work_id OR scope_id = NEW.project_id;
+      END;
+      DELETE FROM memory_config WHERE key = 'epoch';
     `,
   },
 ];
@@ -1457,4 +1525,44 @@ export const DEVICE_CERTIFICATES_ROLLBACK_SQL = /* sql */ `
   DROP TABLE device_certificates;
   DELETE FROM app_settings WHERE key = 'relay';
   DELETE FROM schema_migrations WHERE id = '0037';
+`;
+
+/**
+ * Undoes `0038_memory_traces_v3`. Memories, their sources and the ledger stay.
+ * The old table cannot say what is still safe to reuse, so every trace comes
+ * back blocked: earlier turns leave the history and their jobs are not sent.
+ * A turn had one row there; its earlier requests keep theirs under another ref,
+ * so the older build still refuses and redacts those jobs.
+ */
+export const MEMORY_TRACES_V3_ROLLBACK_SQL = /* sql */ `
+  DROP TRIGGER memory_detach;
+  DROP TRIGGER memory_attach;
+  ALTER TABLE memory_traces RENAME TO memory_traces_v3;
+  CREATE TABLE memory_traces (
+   ref TEXT PRIMARY KEY,job_id TEXT,used TEXT NOT NULL, epoch INTEGER NOT NULL, blocked INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX memory_job ON memory_traces(job_id);
+  INSERT INTO memory_traces (ref, job_id, used, epoch, blocked)
+    SELECT
+      CASE WHEN t.id = (SELECT max(id) FROM memory_traces_v3 WHERE ref = t.ref)
+        THEN t.ref ELSE t.ref || '#' || t.id END,
+      t.job_id,
+      (SELECT json_group_array(json_object(
+         'kind', i.kind, 'id', i.target_id, 'revision', i.revision, 'title', i.title))
+       FROM memory_trace_items i WHERE i.trace_id = t.id AND i.used = 1),
+      1, 1
+    FROM memory_traces_v3 t;
+  DROP TABLE memory_trace_items;
+  DROP TABLE memory_traces_v3;
+  INSERT INTO memory_config VALUES ('epoch', '1');
+  CREATE TRIGGER memory_detach AFTER DELETE ON work_projects BEGIN
+   UPDATE memory_config SET value=value+1 WHERE key='epoch';
+   DELETE FROM memory_views WHERE scope_id=OLD.work_id OR scope_id=OLD.project_id;
+   UPDATE memory_sources SET blocked=1 WHERE json_extract(options,'$.project_id')=OLD.project_id AND json_extract(options,'$.work_id')=OLD.work_id;
+  END;
+  CREATE TRIGGER memory_attach AFTER INSERT ON work_projects BEGIN
+   UPDATE memory_config SET value=value+1 WHERE key='epoch';
+   DELETE FROM memory_views WHERE scope_id=NEW.work_id OR scope_id=NEW.project_id;
+  END;
+  DELETE FROM schema_migrations WHERE id = '0038';
 `;

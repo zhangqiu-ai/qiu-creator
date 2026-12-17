@@ -68,6 +68,7 @@ import {
   outputLimit,
   ProviderError,
   providerError,
+  contextChanged,
   retryLimit,
   type AIProvider,
   type AiChatEvents,
@@ -1512,8 +1513,7 @@ export class AiService {
         apiKey = savedCredential;
       }
       const task = row.task === null ? null : AiTaskSchema.parse(JSON.parse(row.task));
-      if (this.beforeDispatch && !this.beforeDispatch(row.id))
-        throw providerError('bad_request', 'Context changed before dispatch');
+      if (this.beforeDispatch && !this.beforeDispatch(row.id)) throw contextChanged();
       const execute = task === null ? undefined : this.executors.get(task.type);
       let result: AiTextResult =
         task !== null && execute !== undefined

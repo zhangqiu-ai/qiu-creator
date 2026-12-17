@@ -144,40 +144,25 @@ it('uses separate evidence and supports reversible suspension, view comparison a
   m.apply({ op: 'enable', id: inferred.id, revision: 2 });
   expect(m.recall(turn('短句'))[0]?.id).toBe(inferred.id);
 });
-it('keeps SQLite recall, retries a down provider with live permissions and never indexes a retracted source', () => {
-  const { m, db, home } = create();
-  m.close();
-  const indexed: string[] = [];
-  const service = new MemoryService(db, home, false, {
-    rank() {
-      throw new Error('offline');
-    },
-    index(_id, text) {
-      indexed.push(text);
-    },
-    remove() {
-      throw new Error('offline');
-    },
-  });
-  clean.push(() => {
-    service.close();
-  });
+it('never indexes or sends a withdrawn memory again, from its source, a retry or the background', () => {
+  const { m, db } = create();
   const t = turn('記住標題簡短');
-  ask(service, t);
-  const item = service.recall(turn('标题'))[0];
-  if (!item) throw new Error('Expected fallback');
-  expect(service.list().degraded).toBe(true);
+  ask(m, t);
+  const item = m.recall(turn('标题'))[0];
+  if (!item) throw new Error('Expected the memory');
+  const indexed = () => db.prepare('SELECT body FROM memory_fts').all();
+  expect(indexed()).toHaveLength(1);
   const job = randomUUID();
-  service.track(t.ref, service.buildContext(turn('标题')).used, job);
-  expect(service.canSend(job)).toBe(true);
-  service.apply({ op: 'forget', id: item.id, revision: item.revision });
-  expect(service.canSend(job)).toBe(false);
-  service.recordSource(t);
-  service.tick();
-  service.tick();
-  expect(indexed).toEqual([]);
-  expect(service.list().pending).toBeGreaterThan(0);
-  expect(service.list().items).toEqual([]);
+  m.track(t, m.buildContext(turn('标题')).used, job);
+  expect(m.canSend(job)).toBe(true);
+  m.apply({ op: 'forget', id: item.id, revision: item.revision });
+  expect(m.canSend(job)).toBe(false);
+  m.recordSource(t);
+  m.tick();
+  m.tick();
+  expect(indexed()).toEqual([]);
+  expect(m.list()).toMatchObject({ items: [], pending: 0, degraded: false });
+  expect(m.recall(turn('标题'))).toEqual([]);
 });
 it('rechecks summary evidence when a paired editor corrects a preference and does not retain a deleted source in history', () => {
   const { m } = create();

@@ -799,7 +799,7 @@ export class ConversationService {
       text: author.text,
     };
     const ctxNotes = this.memory?.buildContext(turn);
-    this.memory?.track(author.id, ctxNotes?.used ?? [], ctx.job.id);
+    this.memory?.track(turn, ctxNotes?.used ?? [], ctx.job.id);
     // What each field was when the author asked: a field changed since is theirs.
     const asked = new Map(
       PlatformSchema.options.flatMap((p) =>
