@@ -3,9 +3,9 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { br } from '../i18n/botReply';
 import {
   WORKS_CARD_LIMIT,
-  didActions,
   visibleWorks,
   type CardWork,
+  type DidAction,
   type DidState,
 } from '../lib/botCards';
 import { useTheme } from '../theme/theme';
@@ -52,6 +52,11 @@ export function WorkRow(props: {
         <Text numberOfLines={1} style={[styles.rowNote, { color: c.ink2 }]}>
           {props.work.note}
         </Text>
+        {props.work.sub !== '' && (
+          <Text numberOfLines={1} style={[styles.rowNote, { color: c.ink3 }]}>
+            {props.work.sub}
+          </Text>
+        )}
       </View>
       <SymbolIcon name="chevron.right" size={13} color={c.ink3} />
     </Pressable>
@@ -119,7 +124,6 @@ const DID_ICON = {
   ok: 'checkmark',
   undone: 'arrow.uturn.backward',
   fail: 'exclamationmark.circle',
-  busy: 'arrow.clockwise',
   todo: 'circle.dashed',
 } as const satisfies Record<DidState, string>;
 
@@ -128,14 +132,15 @@ export interface DidRow {
   state: DidState;
   name: string;
   note: string;
+  actions: readonly DidAction[];
 }
 
 /** What was done, one line each; every line can be viewed, undone or retried on its own. */
 export function DidCard(props: {
-  work: CardWork;
+  work: CardWork | null;
   rows: readonly DidRow[];
   onOpenWork: (work: CardWork) => void;
-  onAct: (row: DidRow, action: 'view' | 'undo' | 'redo' | 'retry') => void;
+  onAct: (row: DidRow, action: DidAction) => void;
 }): React.JSX.Element {
   const c = useCardColors();
   const label = {
@@ -143,10 +148,11 @@ export function DidCard(props: {
     undo: br('undo'),
     redo: br('redo'),
     retry: br('retry'),
+    history: br('openHistory'),
   } as const;
   return (
     <View style={[styles.card, { borderColor: c.border, backgroundColor: c.surface }]}>
-      <WorkRow work={props.work} onPress={props.onOpenWork} />
+      {props.work !== null && <WorkRow work={props.work} onPress={props.onOpenWork} />}
       {props.rows.map((row, i) => (
         <View
           key={row.key}
@@ -168,7 +174,7 @@ export function DidCard(props: {
               {row.note}
             </Text>
             <View style={styles.didActs}>
-              {didActions(row.state).map((action) => (
+              {row.actions.map((action) => (
                 <Pressable
                   key={action}
                   accessibilityRole="button"
@@ -307,6 +313,83 @@ export function ChoicesCard(props: {
           </Pressable>
         </View>
       ))}
+    </View>
+  );
+}
+
+/** Plain rows: a name, a line under it, and something at the end (groups, dates, assets, …). */
+export function ListCard(props: {
+  rows: readonly { key: string; title: string; sub?: string; end?: string; onPress?: () => void }[];
+}): React.JSX.Element {
+  const c = useCardColors();
+  return (
+    <View style={[styles.card, { borderColor: c.border, backgroundColor: c.surface }]}>
+      {props.rows.map((row, i) => (
+        <Pressable
+          key={row.key}
+          accessibilityRole={row.onPress === undefined ? 'text' : 'button'}
+          disabled={row.onPress === undefined}
+          onPress={row.onPress}
+          style={[
+            styles.row,
+            { minHeight: 52 },
+            i === props.rows.length - 1
+              ? null
+              : { borderBottomColor: c.border, borderBottomWidth: c.hairline },
+          ]}
+        >
+          <View style={styles.rowText}>
+            <Text numberOfLines={2} style={[styles.rowTitle, { color: c.ink }]}>
+              {row.title}
+            </Text>
+            {row.sub !== undefined && row.sub !== '' && (
+              <Text numberOfLines={1} style={[styles.rowNote, { color: c.ink2 }]}>
+                {row.sub}
+              </Text>
+            )}
+          </View>
+          {row.end !== undefined && (
+            <Text style={[styles.rowNote, { color: c.ink2 }]}>{row.end}</Text>
+          )}
+          {row.onPress !== undefined && (
+            <SymbolIcon name="chevron.right" size={13} color={c.ink3} />
+          )}
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+/** The changed passages of one work: what stayed, what went (struck), what came (marked). */
+export function DiffCard(props: {
+  work: CardWork;
+  summary: string;
+  parts: readonly { op: 'same' | 'removed' | 'added'; text: string }[];
+  onOpenWork: (work: CardWork) => void;
+}): React.JSX.Element {
+  const c = useCardColors();
+  return (
+    <View style={[styles.card, { borderColor: c.border, backgroundColor: c.surface }]}>
+      <WorkRow work={props.work} onPress={props.onOpenWork} />
+      <Text style={[styles.rowNote, { paddingHorizontal: 16, paddingTop: 8, color: c.ink2 }]}>
+        {props.summary}
+      </Text>
+      <Text style={{ padding: 16, paddingTop: 6, fontSize: 15, lineHeight: 22, color: c.ink }}>
+        {props.parts.map((part, i) => (
+          <Text
+            key={String(i)}
+            style={
+              part.op === 'removed'
+                ? { color: c.bad, textDecorationLine: 'line-through' }
+                : part.op === 'added'
+                  ? { color: c.ok, fontWeight: '600' }
+                  : undefined
+            }
+          >
+            {part.text}
+          </Text>
+        ))}
+      </Text>
     </View>
   );
 }

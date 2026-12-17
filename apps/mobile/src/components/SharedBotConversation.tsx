@@ -33,7 +33,9 @@ import { useTheme } from '../theme/theme';
 import { br } from '../i18n/botReply';
 import { previousVisibleIndex, turnHasContent } from '../lib/botThread';
 import { BotReplyLine } from './BotReplyLine';
+import { BotReplyCards } from './BotReplyCards';
 import { BotToolCards } from './BotToolCards';
+import { usesLegacyBlocks } from '../lib/botCards';
 import { BotWaitBubble } from './BotWaitBubble';
 import { TypewriterText } from './TypewriterText';
 import { Sources } from './ChatMemoryControls';
@@ -63,6 +65,8 @@ export interface SharedBotConversationProps {
   onOpen: (id: string) => void;
   onRetry: (task: BotTask) => void;
   onPrompt: (text: string) => void;
+  /** A work was picked on a choices card: the next message goes to it. */
+  onPickWork?: (workId: string) => void;
   /** Optional override for top content padding (defaults to clearing the floating hero header). */
   contentInsetTop?: number;
   /** The Bot cleaning up messages (recall, delete); without it the menu offers neither. */
@@ -283,11 +287,12 @@ function TaskReply({
   onOpen,
   onRetry,
   onPrompt,
+  onPickWork,
   cleanup,
   reducedMotion,
 }: Pick<
   SharedBotConversationProps,
-  'bot' | 'state' | 'online' | 'onOpen' | 'onRetry' | 'onPrompt' | 'cleanup'
+  'bot' | 'state' | 'online' | 'onOpen' | 'onRetry' | 'onPrompt' | 'onPickWork' | 'cleanup'
 > & {
   reducedMotion: boolean;
   task: BotTask;
@@ -312,7 +317,30 @@ function TaskReply({
     !confirming && (task.status !== 'succeeded' || (!task.reply && !task.results?.length));
   const failedSteps = task.steps.filter((step) => step.status === 'failed');
   const hasDetails = task.created_at !== '' || task.steps.length > 0;
-  const canRetry = failed && online && !state.sending && !state.unconfirmed;
+  const inPlace = task.retry?.can_retry === true;
+  const canRetry =
+    failed && online && !state.sending && !state.unconfirmed && (task.retry?.can_retry ?? true);
+  // A service that answers in place retries the same turn; an older one sends the message again.
+  const retryNow = (mode: 'retry' | 'continue' = 'retry') => {
+    if (!inPlace) {
+      onRetry(task);
+      return;
+    }
+    if (task.retry?.target_changed === true) {
+      Alert.alert(br('workChangedTitle'), br('workChangedBody'), [
+        { text: t('common.cancel') },
+        {
+          text: br('useLatest'),
+          onPress: () => {
+            void bot.retry(task, { mode, useLatest: true });
+          },
+        },
+      ]);
+      return;
+    }
+    void bot.retry(task, { mode });
+  };
+  const cutShort = stopped && typeof task.cut_at === 'number' && task.reply !== '';
   const muted = { color: colors.ink2 };
   const danger = { color: colors.bad };
   const chat = chatPalette(isDark);
@@ -597,12 +625,15 @@ function TaskReply({
                   {(failed || stopped) && (
                     <BotReplyLine
                       kind={failed ? 'failed' : 'stopped'}
+                      actionLabel={cutShort ? br('resume') : undefined}
                       actionDisabled={failed ? !canRetry : !online || state.sending}
                       actionA11y={
                         (failed ? t('bot.retryTitle') : br('askAgain')) + ' · ' + task.text
                       }
                       onAction={() => {
-                        if (failed) onRetry(task);
+                        if (failed) retryNow();
+                        else if (cutShort) retryNow('continue');
+                        else if (inPlace) retryNow();
                         else onPrompt(task.text);
                       }}
                       details={failedSteps.map(
@@ -635,7 +666,35 @@ function TaskReply({
               )}
             </CleanupBubble>
           )}
-          {(confirming || !!task.results?.length) && (
+          {!usesLegacyBlocks(task) && (
+            <BotReplyCards
+              task={task}
+              handlers={{
+                onOpenWork: onOpen,
+                onPick: (id) => {
+                  onPickWork?.(id);
+                },
+                onResolve: (id, approve) => {
+                  if (task.confirmation?.id === id) void bot.resolve(task, approve);
+                },
+                onEditConfirmation: () => {
+                  onPrompt(bot.snapshot().draft || task.text);
+                },
+                onUndo: (change, redo) => {
+                  void bot.undo(task, change, redo);
+                },
+                onRetryChange: (change) => {
+                  void bot.retry(task, { changeId: change.id });
+                },
+                onHistory: onOpen,
+                onViewChange: (id) => {
+                  onOpen(id);
+                },
+                online,
+              }}
+            />
+          )}
+          {usesLegacyBlocks(task) && (confirming || !!task.results?.length) && (
             <BotToolCards
               task={task}
               online={online}
@@ -790,6 +849,7 @@ export function SharedBotConversation({
   onOpen,
   onRetry,
   onPrompt,
+  onPickWork,
   contentInsetTop,
   contentInsetBottom,
   scrollButtonBottom,
@@ -1007,6 +1067,7 @@ export function SharedBotConversation({
               onOpen={onOpen}
               onRetry={onRetry}
               onPrompt={onPrompt}
+              onPickWork={onPickWork}
               cleanup={cleanup}
               reducedMotion={reducedMotion}
             />

@@ -2032,6 +2032,10 @@ function AssistantSession({
             online={isConnected && !feed.unsupported}
             onOpen={openEditor}
             onRetry={(task) => void checkBotTarget(task.work_id, task)}
+            onPickWork={(id) => {
+              void checkBotTarget(id);
+              composer.current?.focus();
+            }}
             onPrompt={(text) => {
               bot.setDraft(text);
               composer.current?.focus();
