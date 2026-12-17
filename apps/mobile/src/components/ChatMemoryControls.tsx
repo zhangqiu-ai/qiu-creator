@@ -81,6 +81,8 @@ export function ChatMemoryControls({
   );
 }
 
+const sourcesRowStyle = { alignSelf: 'stretch', minWidth: 240 } as const;
+
 export function Sources({ uses }: { uses?: MemoryUse[] }) {
   useLocale();
   const [open, setOpen] = useState(false);
@@ -97,14 +99,17 @@ export function Sources({ uses }: { uses?: MemoryUse[] }) {
       : mt('manySources', { count: uses.length });
   return (
     <>
-      <InsetRow
-        title={title}
-        isLast
-        chevron
-        onPress={() => {
-          setOpen(true);
-        }}
-      />
+      {/* The reply column aligns children to the start; without this the row shrinks to nothing. */}
+      <View style={sourcesRowStyle}>
+        <InsetRow
+          title={title}
+          isLast
+          chevron
+          onPress={() => {
+            setOpen(true);
+          }}
+        />
+      </View>
       {open && (
         <Sheet
           title={mt('answerSources')}

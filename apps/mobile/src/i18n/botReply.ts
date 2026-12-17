@@ -83,6 +83,7 @@ const messages = {
   free: ['不花錢', '不花钱', 'Free'],
   notNow: ['取消本次', '取消本次', 'Not now'],
   edit: ['更改', '更改', 'Edit'],
+  cancelReminder: ['取消提醒', '取消提醒', 'Cancel reminder'],
   expired: [
     '這個確認過期了，什麼都沒做',
     '这个确认过期了，什么都没做',

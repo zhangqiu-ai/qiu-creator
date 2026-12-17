@@ -352,32 +352,32 @@ function ConfirmationView(props: {
   const c = useCardColors();
   const phase = confirmationPhase(card, Date.now());
   if (phase === 'replaced') return null;
-  if (phase === 'pending' || phase === 'expired') {
-    const rows = [
-      ...(card.works.length > 0
-        ? [
-            {
-              label: br('confirmObject'),
-              value:
-                card.works
-                  .slice(0, 2)
-                  .map((w) => w.title)
-                  .join('、') + (card.works_total > 2 ? ' +' + String(card.works_total - 2) : ''),
-            },
-          ]
-        : card.subject !== null
-          ? [{ label: br('confirmObject'), value: card.subject }]
-          : []),
-      ...(card.when !== null ? [{ label: br('confirmWhen'), value: card.when }] : []),
-      ...(card.effects.length > 0
-        ? [{ label: br('confirmEffect'), value: card.effects.join('\n') }]
+  const rows = [
+    ...(card.works.length > 0
+      ? [
+          {
+            label: br('confirmObject'),
+            value:
+              card.works
+                .slice(0, 2)
+                .map((w) => w.title)
+                .join('、') + (card.works_total > 2 ? ' +' + String(card.works_total - 2) : ''),
+          },
+        ]
+      : card.subject !== null
+        ? [{ label: br('confirmObject'), value: card.subject }]
         : []),
-      {
-        label: br('confirmCost'),
-        value: card.cost_max_usd === null ? br('free') : '$' + String(card.cost_max_usd),
-      },
-    ];
-    const what = card.subject ?? card.works[0]?.title ?? card.question;
+    ...(card.when !== null ? [{ label: br('confirmWhen'), value: card.when }] : []),
+    ...(card.effects.length > 0
+      ? [{ label: br('confirmEffect'), value: card.effects.join('\n') }]
+      : []),
+    {
+      label: br('confirmCost'),
+      value: card.cost_max_usd === null ? br('free') : '$' + String(card.cost_max_usd),
+    },
+  ];
+  const what = card.subject ?? card.works[0]?.title ?? card.question;
+  if (phase === 'pending' || phase === 'expired') {
     return (
       <ConfirmCard
         action={card.action}
@@ -403,6 +403,30 @@ function ConfirmationView(props: {
         ? br('skipped')
         : (card.outcome ?? br('confirmFailed'));
   const done = phase === 'confirmed';
+  // What was set stays readable: the same card, marked done, with change and take back.
+  if (done && (card.subject !== null || card.works.length > 0)) {
+    const undo = card.change?.can_undo === true ? card.change : null;
+    return (
+      <ConfirmCard
+        action={card.action}
+        head={text}
+        what={what}
+        rows={rows.filter((row) => row.value !== what)}
+        main={card.confirm_label}
+        done
+        skipLabel={card.action === 'reminder' ? br('cancelReminder') : br('undo')}
+        onMain={() => undefined}
+        onEdit={handlers.onEditConfirmation}
+        onSkip={
+          undo === null
+            ? undefined
+            : () => {
+                if (handlers.online) handlers.onUndo(undo, false);
+              }
+        }
+      />
+    );
+  }
   return (
     <View style={[styles.result, { borderColor: c.line, backgroundColor: c.surface }]}>
       <SymbolIcon
