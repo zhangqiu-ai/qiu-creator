@@ -170,6 +170,16 @@
 .mx-src p {
   margin: 0;
 }
+.mx-src .mx-all {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+.mx-long {
+  max-height: 188px;
+  overflow: auto;
+}
 .mx-src .mx-foot {
   display: flex;
   gap: 12px;

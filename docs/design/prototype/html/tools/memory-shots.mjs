@@ -37,6 +37,8 @@ const MAC = [
   ['over'],
   ['sources', 'botsources'],
   ['opened'],
+  ['many'],
+  ['manyall'],
   ['chat', 'chat'],
   ['models', 'models'],
   ['noread'],
@@ -52,7 +54,7 @@ const MAC = [
   ['setfail'],
 ];
 const PHONE =
-  'bot saved start drafted titled fixed settings forget forgotten list off docsheet titlemenu bang plan filled over sources opened chat models noread changed none noneset alloff clash source correct startnoread startchanged setfail offline'.split(
+  'bot saved start drafted titled fixed settings forget forgotten list off docsheet titlemenu bang plan filled over sources opened many manyall chat models noread changed none noneset alloff clash source correct startnoread startchanged setfail offline'.split(
     ' ',
   );
 /** Beside the app: where today's screen is worth comparing. The narrow window and the other languages too. */
@@ -163,5 +165,30 @@ if (only === '' || only === 'flow') {
     ['[data-act="ask"]', '这条记忆和它的来源原文会删除，不能恢复。'],
     ['[data-act="gone"]', '不要用感叹号', '标题不超过 18 字'],
   ]);
+}
+if (only === '' || only === 'flow') {
+  // never 「沒有附上」 beside a short list, and a long one opens in two presses
+  const LEFT = '另有 5 条因数量限制没有附上';
+  for (const [page, src, all, w, h] of [
+    ['mac.html', '[data-act="src"]', '[data-act="all"]', 1440, 900],
+    ['phone.html', '.mp-src', '[data-act="all"]', 402, 874],
+  ]) {
+    const short = await open(page, 'show=opened', w, h);
+    assert.ok(!(await short.p.locator('body').innerText()).includes('没有附上'), page);
+    await short.p.close();
+    const { p, bad } = await open(page, 'show=many', w, h);
+    const has = async (s) => (await p.locator('body').innerText()).includes(s);
+    assert.ok((await has(LEFT)) && !(await has('楼层是六楼')), page);
+    await p.locator(all).click();
+    assert.ok(await has('楼层是六楼'), page);
+    if (page === 'phone.html') await p.getByRole('button', { name: '完成' }).last().click();
+    else await p.locator(src).click();
+    assert.ok(!(await has(LEFT)), page);
+    await p.locator(src).click();
+    assert.ok(await has(LEFT), page);
+    assert.deepEqual(bad, []);
+    await p.close();
+    console.log(`long list ok: ${page}`);
+  }
 }
 await browser.close();
