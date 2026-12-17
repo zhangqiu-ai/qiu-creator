@@ -2,7 +2,8 @@ import { MemoryUseSchema, MemoryOptions } from './memory.js';
 import { z } from 'zod';
 import { IdSchema, TimestampSchema, WorkTypeSchema } from './entities.js';
 import { AiLanguageRequestShape } from './ai-prompts.js';
-import { AiProviderSchema } from './ai.js';
+import { AiProviderSchema, AiUsageSchema } from './ai.js';
+import { BotCardSchema } from './bot-cards.js';
 import { IdempotencyKeySchema } from './imports.js';
 
 export const BotEngineSchema = z.enum(['loopx', 'local']);
@@ -16,7 +17,91 @@ export const BotResolveSchema = z.strictObject({
   approve: z.boolean(),
 });
 export type BotResolve = z.infer<typeof BotResolveSchema>;
+
+/**
+ * Why a reply failed. `reply` already says it to the author in the language of
+ * the request; the provider's own words are in `details.error`.
+ */
+export const BotErrorCodeSchema = z
+  .enum([
+    /** The provider did not answer, also after the automatic retries. */
+    'unavailable',
+    /** No key, or the author has not agreed to send content. Not worth a retry as it is. */
+    'setup_needed',
+    /** This model cannot use tools: pick another one. */
+    'tools_unsupported',
+    /** The provider refused the content. */
+    'refused',
+    /** The budget is used up. */
+    'budget',
+    /** The work, or a memory that was sent along, changed meanwhile. */
+    'changed',
+    /** The service stopped while the outcome of a step was not known. */
+    'interrupted',
+    'unknown',
+  ])
+  .catch('unknown');
+export type BotErrorCode = z.infer<typeof BotErrorCodeSchema>;
+
+/** 技術細節：never shown by themselves. */
+export const BotDetailsSchema = z.object({
+  provider: z.string().nullable(),
+  model: z.string().nullable(),
+  /** Times the model was asked, automatic retries not counted. */
+  rounds: z.number().int().nonnegative(),
+  auto_retries: z.number().int().nonnegative(),
+  duration_ms: z.number().int().nonnegative().nullable(),
+  usage: AiUsageSchema.nullable(),
+  /** Null: the model has no known price. */
+  cost_usd: z.number().nonnegative().nullable(),
+  tools: z.array(
+    z.object({
+      name: z.string(),
+      label: z.string(),
+      status: z.enum(['running', 'succeeded', 'failed', 'skipped']),
+      detail: z.string(),
+    }),
+  ),
+  error: z.string().nullable(),
+});
+export type BotDetails = z.infer<typeof BotDetailsSchema>;
+
+/**
+ * One turn: the author's message and the reply. Everything the QC-285 Bot adds
+ * is optional, and goes in new fields: apps already installed parse `status`,
+ * `origin`, `confirmation` and `results` strictly, and one value they do not
+ * know loses them the whole history. Those keep their old values and shapes.
+ */
 export const BotTaskSchema = z.object({
+  /** The cards under the text, in order. */
+  cards: z.array(BotCardSchema).optional(),
+  /** Up to three things to say next; tapping one sends it. */
+  next: z.array(z.string()).max(3).optional(),
+  /** 1, then one more for each retry or 繼續 of the same message. */
+  attempt: z.number().int().positive().optional(),
+  /** When this attempt began, for 「比平常久一點」 after the page is opened again. */
+  started_at: TimestampSchema.optional(),
+  /** The author stopped it in the middle: `reply` ends here, offer 繼續. */
+  cut_at: z.number().int().nonnegative().nullable().optional(),
+  /** What the author added while it was working, part of the same request. */
+  joined: z.array(z.object({ text: z.string(), at: TimestampSchema })).optional(),
+  /** The dates looked at for 「今天」 or 「這週」: from `start` up to, not including, `end`. */
+  range: z
+    .object({ start: TimestampSchema, end: TimestampSchema, timezone: z.string() })
+    .nullable()
+    .optional(),
+  /** Works that fit but have no record of when they were published; the text says so. */
+  undated_count: z.number().int().nonnegative().optional(),
+  /** Whether `bot.retry` works now; `target_changed`: ask before using the latest text. */
+  retry: z.object({ can_retry: z.boolean(), target_changed: z.boolean() }).optional(),
+  error: z.object({ code: BotErrorCodeSchema }).nullable().optional(),
+  details: BotDetailsSchema.optional(),
+  /** Memories given to the model; `memory_used` are those it says it used. */
+  memory_sent: z.number().int().nonnegative().optional(),
+  /**
+   * For apps before QC-285, and only its first two kinds: the first pending
+   * `confirmation` card. New apps read the cards.
+   */
   confirmation: z
     .strictObject({
       id: IdSchema,
@@ -25,6 +110,7 @@ export const BotTaskSchema = z.object({
       expires_at: TimestampSchema,
     })
     .optional(),
+  /** For apps before QC-285: the works of the first `works` or `choices` card. */
   results: z
     .array(z.strictObject({ id: IdSchema, title: z.string(), type: WorkTypeSchema }))
     .optional(),
@@ -55,6 +141,11 @@ export const BotPageSchema = z.object({
   items: z.array(BotTaskSchema),
   has_more: z.boolean(),
   engine: BotEngineSchema,
+  /** For an empty conversation, worked out by the Mac without a model (QC-288). */
+  suggestions: z
+    .array(z.object({ text: z.string(), reason: z.string() }))
+    .max(3)
+    .optional(),
 });
 export const BotQuerySchema = z.object({
   channel: z.literal('home').optional(),
@@ -93,6 +184,51 @@ export const BotSendRequestSchema = z
     message: 'a revision requires a work',
   });
 /**
+ * `POST /api/v1/bot/tasks/:id/retry`: answer the same message again, in place.
+ * What was already done is kept and not done twice. Repeating a request gives
+ * the turn as it is now.
+ */
+export const BotRetryRequestSchema = z.strictObject({
+  /** The `attempt` on screen. */
+  attempt: z.number().int().positive(),
+  /** `continue`: go on from where the author stopped it; the text so far stays. */
+  mode: z.enum(['retry', 'continue']).default('retry'),
+  /** Only this failed step of a `done` card. */
+  change_id: IdSchema.optional(),
+  /**
+   * The author agreed to use the work as it is now. Without it, 409
+   * `revision_conflict` when the work changed since the question.
+   */
+  use_latest: z.boolean().default(false),
+  /** Another model than last time. */
+  provider: AiProviderSchema.optional(),
+  model: z.string().trim().min(1).max(100).optional(),
+});
+export type BotRetryRequest = z.input<typeof BotRetryRequestSchema>;
+
+/**
+ * `POST /api/v1/bot/tasks/:id/messages`: one more wish while it is working,
+ * answered in the same reply. 409 `revision_conflict` once the reply is being
+ * written or done: send it as a message of its own.
+ */
+export const BotJoinRequestSchema = z.strictObject({
+  text: z.string().trim().min(1).max(4000),
+  idempotency_key: IdempotencyKeySchema,
+});
+export type BotJoinRequest = z.infer<typeof BotJoinRequestSchema>;
+
+/**
+ * `POST /api/v1/bot/tasks/:id/undo`: 撤銷 one change, or 重做 it. Repeating
+ * changes nothing. 409 `revision_conflict` when the same thing was changed
+ * since: nothing is overwritten.
+ */
+export const BotUndoRequestSchema = z.strictObject({
+  change_id: IdSchema,
+  redo: z.boolean().default(false),
+});
+export type BotUndoRequest = z.input<typeof BotUndoRequestSchema>;
+
+/**
  * One task is one turn: the author's message (`text`) and the reply. Recall
  * removes the author's part, delete the reply; each is soft-deleted on its own.
  */
@@ -125,3 +261,37 @@ export type BotTask = z.infer<typeof BotTaskSchema>;
 export type BotPage = z.infer<typeof BotPageSchema>;
 export type BotStep = z.infer<typeof BotStepSchema>;
 export type BotSendRequest = z.input<typeof BotSendRequestSchema>;
+
+// ---- Streaming ------------------------------------------------------------------
+
+/**
+ * SSE event name on `GET /api/v1/events?bot_stream=1`. Sent only when asked
+ * for: the stream reader of apps before QC-285 ends on an event it does not
+ * know. No `id` and never replayed: after a reconnect, or when an event does
+ * not fit the text at hand, read the turn with `GET /api/v1/bot/tasks/:id`.
+ * `applyBotStream` of the API client does all of this.
+ */
+export const BOT_STREAM_EVENT = 'bot.stream';
+
+const streamBase = { task_id: IdSchema, attempt: z.number().int().positive() };
+export const BotStreamEventSchema = z.discriminatedUnion('type', [
+  /** The whole turn: it started, its status changed, or it ended. */
+  z.object({ type: z.literal('task'), ...streamBase, task: BotTaskSchema }),
+  /** More reply text; `offset` = UTF-16 length of the text before it. */
+  z.object({
+    type: z.literal('delta'),
+    ...streamBase,
+    offset: z.number().int().nonnegative(),
+    text: z.string(),
+  }),
+  /** The reply so far is this instead: what was said before using a tool is dropped. */
+  z.object({ type: z.literal('replace'), ...streamBase, text: z.string() }),
+  /** Card number `index`, whole: new, or instead of the one there. */
+  z.object({
+    type: z.literal('card'),
+    ...streamBase,
+    index: z.number().int().nonnegative(),
+    card: BotCardSchema,
+  }),
+]);
+export type BotStreamEvent = z.infer<typeof BotStreamEventSchema>;

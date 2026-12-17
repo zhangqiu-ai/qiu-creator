@@ -93,6 +93,7 @@ import { createReminderApi } from './reminders.js';
 import { createMemoryApi } from './memory.js';
 import { createBotApi, type CreatorHubBotApi } from './bot.js';
 export type { CreatorHubBotApi } from './bot.js';
+export { applyBotStream } from './bot-stream.js';
 import { createConversationApi, type CreatorHubConversationApi } from './conversation.js';
 import { createAiApi, type CreatorHubAiApi } from './ai.js';
 import { createBackupsApi, type CreatorHubBackupsApi } from './backups.js';
