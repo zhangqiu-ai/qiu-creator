@@ -327,8 +327,11 @@ function TaskReply({
     ? task.steps.find((step) => step.status === 'running' || step.status === 'waiting')
     : undefined;
   const confirming = task.status === 'waiting' && !!task.confirmation;
+  // Once words are coming nothing else says it is working: the words are the sign.
   const showStatus =
-    !confirming && (task.status !== 'succeeded' || (!task.reply && !task.results?.length));
+    !confirming &&
+    (task.status !== 'succeeded' || (!task.reply && !task.results?.length)) &&
+    !(pending && task.reply !== '');
   const failedSteps = task.steps.filter((step) => step.status === 'failed');
   const hasDetails = task.created_at !== '' || task.steps.length > 0;
   const inPlace = task.retry?.can_retry === true;
