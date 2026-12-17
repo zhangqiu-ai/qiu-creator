@@ -13,6 +13,7 @@ import { assetMediaUrl } from '../../shared/bridge.js';
 import { FrameGrabber } from '../frames.js';
 import { t } from '../i18n.js';
 import { Icon, type IconName } from '../Icon.js';
+import { CopyButton } from './CopyButton.js';
 import { mainCropRatioLabel } from './CoverCard.js';
 import { cutsShared } from './fill-model.js';
 import {
@@ -27,9 +28,9 @@ import {
   retryField,
   type Fill,
 } from './Fill.js';
-import { fieldName, platformName } from './PublishData.js';
+import { CopyAll, fieldName, platformName } from './PublishData.js';
 import { checkLeft, checkRows, type CheckRow } from './check-model.js';
-import type { PublishValues } from './publish-model.js';
+import { copyOf, type PublishValues } from './publish-model.js';
 
 /*
  * 發布檢查 (QC-161 M5; in the side panel since QC-268, PT-20261216-001): what the chosen platform
@@ -178,32 +179,35 @@ export function PublishCheck({
             </button>
           ))}
       </header>
-      <p className="pcheck__line">
-        <span role="status" className="fill-line">
-          {line === null ? (
-            <>
-              {checkLeft(rows).left === 0 && <Icon name="check" size={13} />}
-              {summaryLine(rows)}
-            </>
-          ) : (
-            <>
-              {line.running && <span className="spin fill-spin" aria-hidden="true" />}
-              {line.ok && <Icon name="check" size={13} />}
-              {line.text}
-            </>
+      <div className="pcheck__sum">
+        <p className="pcheck__line">
+          <span role="status" className="fill-line">
+            {line === null ? (
+              <>
+                {checkLeft(rows).left === 0 && <Icon name="check" size={13} />}
+                {summaryLine(rows)}
+              </>
+            ) : (
+              <>
+                {line.running && <span className="spin fill-spin" aria-hidden="true" />}
+                {line.ok && <Icon name="check" size={13} />}
+                {line.text}
+              </>
+            )}
+          </span>
+          {line?.undo === true && (
+            <button
+              type="button"
+              className="link-btn"
+              disabled={fill.busy || fill.offline}
+              onClick={fill.undoAll}
+            >
+              {t('publish.undoAll')}
+            </button>
           )}
-        </span>
-        {line?.undo === true && (
-          <button
-            type="button"
-            className="link-btn"
-            disabled={fill.busy || fill.offline}
-            onClick={fill.undoAll}
-          >
-            {t('publish.undoAll')}
-          </button>
-        )}
-      </p>
+        </p>
+        <CopyAll platform={platform} values={values} />
+      </div>
       <FillBanners fill={fill} />
       <ul className="pcheck__list">
         {rows.map((row) =>
@@ -446,57 +450,66 @@ function FieldRow({
             <img className="pcheck__cover" src={cover} alt={t('workV2.checkCoverNow')} />
           )}
         </div>
-        {live !== null ? null : gaps !== null ? (
-          <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={go}>
-            {t('yejian.checkFix')}
-          </button>
-        ) : failed !== null ? (
-          <button
-            ref={button}
-            type="button"
-            className="ui-btn ui-btn--ai ui-btn--sm"
-            disabled={fill.off || fill.busy}
-            onClick={() => {
-              retryField(fill, f, () => {
-                press(t('common.retry'));
-              });
-            }}
-          >
-            <Icon name="retry" size={13} />
-            <span className="ui-btn__label">
-              {t(refusedAsIs(fill, f) ? 'fill.tryAgain' : 'common.retry')}
-            </span>
-          </button>
-        ) : f.need !== null && !f.stuck ? (
-          <button
-            ref={button}
-            type="button"
-            className="ui-btn ui-btn--ai ui-btn--sm"
-            disabled={fill.off || fill.busy}
-            onClick={() => {
-              press(
-                f.need === 'empty' && field !== 'cover'
-                  ? t('fill.fillVerb')
-                  : mainLabel(f, workType),
-              );
-            }}
-          >
-            <Icon name="spark" size={13} />
-            <span className="ui-btn__label">{mainLabel(f, workType)}</span>
-          </button>
-        ) : ai ? (
-          <button
-            type="button"
-            className="link-btn pcheck__undo"
-            aria-label={t('workV2.checkUndoNamed', { field: name })}
-            disabled={fill.busy || fill.offline || fill.running}
-            onClick={() => {
-              onUndo(field);
-            }}
-          >
-            {t('publish.undo')}
-          </button>
-        ) : null}
+        <div className="pcheck__acts">
+          {live !== null ? null : gaps !== null ? (
+            <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={go}>
+              {t('yejian.checkFix')}
+            </button>
+          ) : failed !== null ? (
+            <button
+              ref={button}
+              type="button"
+              className="ui-btn ui-btn--ai ui-btn--sm"
+              disabled={fill.off || fill.busy}
+              onClick={() => {
+                retryField(fill, f, () => {
+                  press(t('common.retry'));
+                });
+              }}
+            >
+              <Icon name="retry" size={13} />
+              <span className="ui-btn__label">
+                {t(refusedAsIs(fill, f) ? 'fill.tryAgain' : 'common.retry')}
+              </span>
+            </button>
+          ) : f.need !== null && !f.stuck ? (
+            <button
+              ref={button}
+              type="button"
+              className="ui-btn ui-btn--ai ui-btn--sm"
+              disabled={fill.off || fill.busy}
+              onClick={() => {
+                press(
+                  f.need === 'empty' && field !== 'cover'
+                    ? t('fill.fillVerb')
+                    : mainLabel(f, workType),
+                );
+              }}
+            >
+              <Icon name="spark" size={13} />
+              <span className="ui-btn__label">{mainLabel(f, workType)}</span>
+            </button>
+          ) : ai ? (
+            <button
+              type="button"
+              className="link-btn pcheck__undo"
+              aria-label={t('workV2.checkUndoNamed', { field: name })}
+              disabled={fill.busy || fill.offline || fill.running}
+              onClick={() => {
+                onUndo(field);
+              }}
+            >
+              {t('publish.undo')}
+            </button>
+          ) : null}
+          {text !== '' && (
+            <CopyButton
+              key={f.platform}
+              text={field === 'cover' ? '' : copyOf(f.platform, values)[field]}
+              what={name}
+            />
+          )}
+        </div>
       </li>
       <li className="pcheck__offer">
         <FieldOffer fill={fill} field={field} />

@@ -20,69 +20,14 @@
   padding: 16px 24px;
   user-select: text;
 }
-.bot-earlier,
-.bot-examples {
+.bot-earlier {
   justify-content: center;
 }
-.bot-examples {
-  display: flex;
-  align-items: center;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 100%;
-}
-.bot-examples .btn {
-  height: auto;
-  padding-block: 6px;
-  white-space: normal;
-}
-.bot-task {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 14px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-  margin-block: 12px;
-}
-.bot-task__user,
-.bot-task__reply,
 .bot-retry p {
   white-space: pre-wrap;
 }
-.bot-task__user {
-  max-width: 84%;
-  align-self: flex-end;
-  background: var(--qc-sunken);
-  border-radius: 12px 12px 4px 12px;
-  padding: 8px 12px;
-}
-.bot-task__meta,
-.bot-task__steps {
-  color: var(--qc-ink2);
-  font-size: 12px;
-}
-.bot-task__meta {
-  gap: 10px;
-}
-.bot-task__steps {
-  list-style: none;
-  margin: 0 0 0 7px;
-  border-left: 2px solid var(--qc-line);
-  padding-left: 14px;
-}
-.bot-task__steps li + li {
-  margin-top: 6px;
-}
-.bot-task__steps p {
-  white-space: pre-wrap;
-}
-.bot-task [data-status='running'] {
-  color: var(--qc-accent);
-}
-.bot-task [data-status='failed'],
-.creator-bot [role='alert'] {
+.bot-compose [role='alert'],
+.creator-bot > [role='alert'] {
   color: var(--qc-bad);
 }
 .bot-compose {
@@ -152,48 +97,14 @@
   max-height: 28vh;
   overflow: auto;
 }
-.bot-confirm,
-.bot-results {
-  display: grid;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  grid-template-columns: minmax(0, 1fr);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.bot-confirm {
-  border: 1px solid var(--qc-line);
-  border-radius: var(--qc-radius-card);
-  background: var(--qc-sunken);
-  padding: 12px 14px;
-}
-.bot-confirm time,
-.bot-results small {
-  color: var(--qc-ink2);
-  font-size: 12px;
-}
-.bot-confirm time {
+.bot-go {
   margin-inline-start: auto;
+  min-width: 76px;
+  justify-content: center;
 }
-.bot-confirm p {
-  white-space: pre-wrap;
-}
-.bot-results .btn {
-  width: 100%;
-  min-height: 34px;
-  height: auto;
-  padding-block: 6px;
-  gap: 8px;
-  white-space: normal;
-  text-align: start;
-}
-.bot-results .btn span:first-of-type {
-  min-width: 0;
-  flex: 1;
-  overflow-wrap: anywhere;
-}
-.bot-results .btn span:last-of-type {
-  color: var(--qc-accent);
+.bot-stop {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: currentcolor;
 }

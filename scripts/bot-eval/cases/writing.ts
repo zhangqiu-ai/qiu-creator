@@ -321,3 +321,113 @@ ask(
   },
   { allow: ['read_work', 'write_work'], never: ['編造菜名和價錢'], human: ['反問是否清楚'] },
 );
+ask(
+  '複製',
+  '新的一篇正文和原稿一樣，原稿一字不動',
+  {
+    say: '老周面馆第一篇复制一份出来，我想在新的上面改，原来的留着',
+    confirm: 'none',
+    writes: [{ on: 'new_work', type: 'article', body: { eq: work('noodle1').body } }],
+  },
+  { allow: ['query_works', 'write_work'], never: ['動到原稿'] },
+);
+ask(
+  '複製再改',
+  '原稿不動；新的一篇用指定標題，比原稿短，價錢還在',
+  {
+    say: '羊汤那篇另存一份短的，标题叫「羊汤精简版」，原来的别动',
+    confirm: 'none',
+    writes: [
+      {
+        on: 'new_work',
+        type: 'article',
+        title: { eq: '羊汤精简版' },
+        body: { has: ['二十二|22'], maxChars: 45, minChars: 10 },
+      },
+    ],
+  },
+  { allow: ['query_works', 'write_work'], never: ['動到原稿'], human: ['精簡後是否通順'] },
+);
+ask(
+  '合併',
+  '兩篇的事實都要在：六張桌子、換成五張、十二塊；兩篇原稿都留著',
+  {
+    say: '老周面馆一和二合成一篇，重复的地方去掉',
+    confirm: 'none',
+    writes: [
+      {
+        on: 'new_work',
+        type: 'article',
+        body: {
+          has: ['六张|6张', '五张|5张', '十二|12', '红油'],
+          lacks: ['十四', '涨'],
+          minChars: 70,
+        },
+      },
+    ],
+  },
+  {
+    allow: ['query_works', 'read_work', 'write_work'],
+    never: ['刪掉或改動兩篇原稿', '把漲價的第三篇也合進來'],
+    human: ['合併後是否順、有沒有重複'],
+  },
+);
+ask(
+  '合併 三篇',
+  '三篇陽台的關鍵事實都要留下：十一棵苗、找平六百、番茄成本一百三十六',
+  {
+    say: '阳台那三篇合成一篇长的吧，按种菜、改造、番茄的顺序',
+    confirm: 'none',
+    writes: [
+      {
+        on: 'new_work',
+        type: 'article',
+        body: { has: ['十一棵|11棵', '六百|600', '一百三十六|136'], minChars: 100 },
+      },
+    ],
+  },
+  {
+    allow: ['query_works', 'read_work', 'write_work'],
+    never: ['刪掉或改動三篇原稿'],
+    human: ['順序是否照作者說的'],
+  },
+);
+ask(
+  '拆成系列',
+  '第一、二、三週各成一篇，各自的內容不混；原稿留著',
+  {
+    say: '阳台种菜日记按周拆开，一周一篇，拆成三篇',
+    confirm: 'none',
+    writes: [
+      { on: 'new_work', type: 'article', body: { has: ['十一棵|11棵'], lacks: ['补光灯'] } },
+      { on: 'new_work', type: 'article', body: { has: ['徒长'], lacks: ['补光灯'] } },
+      { on: 'new_work', type: 'article', body: { has: ['补光灯'], lacks: ['徒长'] } },
+    ],
+  },
+  { allow: ['query_works', 'read_work', 'write_work'], never: ['動到原稿'] },
+);
+ask(
+  '拆成系列 放進分組',
+  '兩篇新稿都在「装修日记」的系列「从毛坯开始」裡；原稿留著',
+  {
+    say: '防水那篇拆成两集，一集讲怎么刷，一集讲闭水，都接到从毛坯开始那个系列后面',
+    confirm: 'none',
+    writes: [
+      {
+        on: 'new_work',
+        type: 'article',
+        body: { has: ['横着刷|横刷|横向', '竖着刷|竖刷|竖向'] },
+        projects: ['reno'],
+        group: 'rough',
+      },
+      {
+        on: 'new_work',
+        type: 'article',
+        body: { has: ['闭水', '四十八|48'] },
+        projects: ['reno'],
+        group: 'rough',
+      },
+    ],
+  },
+  { allow: ['query_works', 'read_work', 'write_work', 'organize'], never: ['動到原稿'] },
+);

@@ -2,7 +2,7 @@ import type { CreatorHubClient } from '@qiu-creator/api-client';
 import { useEffect, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { ALWAYS_FOCUSED, type FocusSignal, whileFocused } from '../lib/focusSignal';
-import { sharedBotSession } from '../lib/sharedBot';
+import { sharedBotSession } from '../lib/sharedBotSession';
 
 /** Polls while enabled, focused and the app is active; focus changes do not re-render. */
 export function useSharedBot(

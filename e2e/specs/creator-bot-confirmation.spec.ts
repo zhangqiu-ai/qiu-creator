@@ -133,8 +133,14 @@ for (const lang of LANGS) {
     await input.fill(requests[lang].text);
     await input.press('Meta+Enter');
     const reminder = dialog.getByRole('region', exact('bot.reminder'));
-    await expect(dialog.getByRole('log')).toContainText(translate(lang, 'bot.process'));
     await expect(reminder).toContainText(requests[lang].preview);
+    // What it ran is there for who asks for it.
+    await expect(dialog.getByRole('log')).not.toContainText(translate(lang, 'bot.process'));
+    await dialog.getByRole('button', exact('botReply.more')).click();
+    await page.getByRole('menuitem', exact('botReply.techShow')).click();
+    await expect(dialog.getByRole('region', exact('botReply.tech'))).toContainText(
+      translate(lang, 'bot.process'),
+    );
     await expect(dialog.getByRole('button', exact('ai.stop'))).toHaveCount(0);
     expect(bot.sent[0]).toMatchObject({
       interface_language: lang,
@@ -152,7 +158,7 @@ for (const lang of LANGS) {
     await expect(input).toHaveValue('Remember my style');
     expect(bot.decisions).toHaveLength(0);
     const firstId = bot.tasks[0]?.confirmation?.id;
-    await reminder.getByRole('button', exact('bot.decline')).press('Space');
+    await reminder.getByRole('button', exact('botReply.notNow')).press('Space');
     await expect(reminder).toHaveCount(0);
     await expect(dialog.getByRole('status')).toHaveText(translate(lang, 'bot.cancelled'));
     expect(bot.decisions).toEqual([{ confirmation_id: firstId, approve: false }]);

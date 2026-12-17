@@ -6,10 +6,12 @@ import {
   PLATFORM_LIMITS,
   platformCompletion,
   platformFields,
+  publishCopy,
   type ApplyFieldOutcome,
   type ApplySource,
   type CoverCrop,
   type Platform,
+  type PublishCopy,
   type PublishField,
   type VariantCover,
   type VariantFieldMarks,
@@ -51,6 +53,15 @@ const FIELDS_WITH_TEXT = ['title', 'summary', 'tags', 'cover'] as const;
 /** 摘要／描述 as the platform shows it. */
 export function textOf(v: PublishValues): string {
   return v.description ?? v.summary ?? '';
+}
+
+/** What each field puts on the clipboard (QC-283); a field the platform does not have is ''. */
+export function copyOf(platform: Platform, v: PublishValues): PublishCopy {
+  return publishCopy({
+    title: v.title,
+    summary: fieldsShown(platform, v).includes('summary') ? textOf(v) : null,
+    tags: v.tags,
+  });
 }
 
 /** How much fits: characters, or how many tags; null for no limit (and for the cover). */

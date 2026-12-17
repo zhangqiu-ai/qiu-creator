@@ -11,7 +11,13 @@ export const CALLS_PER_TURN = 8;
 export const CALL_TOKENS = { input: 30_000, output: 8_000 };
 
 /** Ten questions, at least one of every kind, long and short: run first, to learn what one costs. */
-export const SAMPLE = ['D01', 'D26', 'F06', 'F14', 'M04', 'M12', 'W01', 'R01', 'H06', 'L02'];
+export const SAMPLE = ['D01', 'D26', 'F06', 'F14', 'M04', 'M30', 'W01', 'R01', 'H06', 'L02'];
+/**
+ * The most the sample may cost. With no measurement the worst case is far above
+ * what questions really take, so the sample goes by this instead: the ledger
+ * stops it there, whatever happens.
+ */
+export const SAMPLE_USD = 2;
 /** More than the sample needs a measured price of at least this many turns. */
 const MEASURED_TURNS = 10;
 /** Questions differ; the rest may cost more than the sample did. */
@@ -22,8 +28,12 @@ export interface Plan {
   turns: number;
   maxCalls: number;
   usd: number;
-  /** `measured`: from what earlier runs cost; `worst`: every call as large as allowed. */
-  basis: 'measured' | 'worst';
+  /** `measured`: from what earlier runs cost; `capped`: not measured, held to `SAMPLE_USD`. */
+  basis: 'measured' | 'capped';
+  /** Every call as many and as large as allowed. */
+  worstUsd: number;
+  /** Dollars per turn the estimate goes by; null when nothing was measured. */
+  turnUsd: number | null;
 }
 
 /** Faulty-provider questions always use the fake: they cost nothing. */
@@ -39,15 +49,16 @@ export function planRun(
   const real = questions.filter(needsModel);
   const turns = real.reduce((sum, q) => sum + q.turns.length, 0);
   const known = measured !== null && measured.turns >= MEASURED_TURNS;
-  const turnUsd = known
-    ? measured.usd * MARGIN
-    : CALLS_PER_TURN * costUsd(price, CALL_TOKENS.input, CALL_TOKENS.output);
+  const worstUsd = turns * CALLS_PER_TURN * costUsd(price, CALL_TOKENS.input, CALL_TOKENS.output);
+  const turnUsd = known ? measured.usd * MARGIN : null;
   return {
     questions: real.length,
     turns,
     maxCalls: turns * CALLS_PER_TURN,
-    usd: turns * turnUsd,
-    basis: known ? 'measured' : 'worst',
+    usd: turnUsd === null ? Math.min(worstUsd, SAMPLE_USD) : turns * turnUsd,
+    basis: known ? 'measured' : 'capped',
+    worstUsd,
+    turnUsd,
   };
 }
 
@@ -56,7 +67,7 @@ export function refusal(
   plan: Plan,
   run: { confirm: boolean; leftUsd: number; capUsd: number | null },
 ): string | null {
-  if (plan.basis === 'worst' && plan.questions > SAMPLE.length)
+  if (plan.basis === 'capped' && plan.questions > SAMPLE.length)
     return `還沒有這個模型的實測費用：先跑 --sample（${String(SAMPLE.length)} 題）`;
   const most = Math.min(run.leftUsd, run.capUsd ?? Infinity);
   if (plan.usd > most)

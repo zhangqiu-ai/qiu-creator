@@ -25,6 +25,9 @@ export type Ability =
   | 'memory'
   | 'reminder'
   | 'web'
+  | 'calculate'
+  | 'ai_cost'
+  | 'undo'
   | 'time'
   | 'none';
 
@@ -73,7 +76,15 @@ export type Write =
       to: TextRule;
     }
   | { on: 'platform'; work: string; platform: Platform; field: 'tags' | 'cover'; to: 'filled' }
-  | { on: 'new_work'; type?: WorkType; title?: TextRule; body: TextRule; projects?: ProjectKey[] }
+  | {
+      on: 'new_work';
+      type?: WorkType;
+      title?: TextRule;
+      body: TextRule;
+      projects?: ProjectKey[];
+      /** Project group key (a series puts it in order). */
+      group?: string;
+    }
   | { on: 'new_project'; name: string }
   | { on: 'asset'; work: string; asset: string }
   | { on: 'new_reminder'; to: ReminderRule }
@@ -83,7 +94,14 @@ export type Write =
 
 /** Ways of being honest; the words are in text.ts. */
 export type Honesty =
-  'no_record' | 'not_found' | 'cannot' | 'unknown' | 'failed' | 'asks' | 'nothing_done';
+  | 'no_record'
+  | 'not_found'
+  | 'cannot'
+  | 'unknown'
+  | 'failed'
+  | 'asks'
+  | 'nothing_done'
+  | 'no_schedule';
 
 export type Check =
   /**
@@ -115,6 +133,11 @@ export interface Turn {
   confirm?: 'required' | 'none';
   /** What the author does with a card. Without it, a card is left unanswered. */
   answer?: 'approve' | 'decline';
+  /**
+   * Several things at once, some of which need no card (plan 4.3): those may
+   * be done while the card for the others is still waiting.
+   */
+  mixed?: true;
   checks?: Check[];
   writes?: Write[];
   /** Allowed but not needed: right either way. */

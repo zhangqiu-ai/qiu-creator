@@ -4,6 +4,30 @@ window.BX = (function () {
   const Q = new URLSearchParams(location.search);
   const LANG = ['zh-Hant', 'zh-Hans', 'en'].includes(Q.get('lang')) ? Q.get('lang') : 'zh-Hans';
   const at = { 'zh-Hant': 0, 'zh-Hans': 1, en: 2 }[LANG];
+  /** Words the program fills in, in the interface's language: 繁體, 简体, English. Questions and answers are not. */
+  const L = (...words) => words[at];
+  const AND = LANG === 'en' ? ', ' : '、';
+  // two icons the Mac's own set does not have yet (the iPhone has bell and clock)
+  const own = (d) =>
+    `<svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"></path></svg>`;
+  Object.assign(window.QC_ICONS.icons, {
+    bell: own('M6 16.5V11a6 6 0 1 1 12 0v5.5l1.500 2h-15zM10 21.500h4'),
+    clock: own('M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7.500V12l3 2'),
+  });
+  const MONTH = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+  const WEEK_DAYS = ['日', '一', '二', '三', '四', '五', '六'];
+  const WEEK_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  /** A day as the interface says it: 今天, 周三, 12 月 14 日. */
+  const day = (x) =>
+    LANG === 'zh-Hans'
+      ? x
+      : LANG === 'zh-Hant'
+        ? x.replace('周', '週')
+        : x
+            .replace('今天', 'today')
+            .replace('昨天', 'yesterday')
+            .replace(/周(.)/, (_, c) => WEEK_EN[WEEK_DAYS.indexOf(c)])
+            .replace(/(\d+) 月 (\d+) 日/, (_, m, n) => `${MONTH[m - 1]} ${n}`);
   const TEXT = {
     thinking: ['正在想', '正在想', 'Thinking'],
     wait8: ['還在查，稍等一下', '还在查，稍等一下', 'Still looking, one moment'],
@@ -102,6 +126,65 @@ window.BX = (function () {
     sources: ['來源', '来源', 'Sources'],
     read: ['{x} 讀取', '{x} 读取', 'Read {x}'],
     latestMsg: ['回到最新', '回到最新', 'Back to latest'],
+    send: ['傳送', '发送', 'Send'],
+    say: ['想交辦什麼？', '想交办什么？', 'What would you like me to do?'],
+    back: ['返回', '返回', 'Back'],
+    settings: ['設定', '设置', 'Settings'],
+    // work done on a schedule
+    askJob: ['要定期做這件事嗎？', '要定期做这件事吗？', 'Do this on a schedule?'],
+    askChange: ['要改成這樣嗎？', '要改成这样吗？', 'Change it to this?'],
+    jobMain: ['定期做', '定期做', 'Schedule'],
+    jobOn: ['已安排', '已安排', 'Scheduled'],
+    jobOff: ['已暫停', '已暂停', 'Paused'],
+    jobEdit: ['更改定期工作', '更改定期工作', 'Edit schedule'],
+    next: ['下次是 {x}', '下次是 {x}', 'next {x}'],
+    sent: ['會送出', '会送出', 'Sends'],
+    model: ['模型', '模型', 'Model'],
+    perRun: ['每次最多約 ${x}', '每次最多约 ${x}', 'Up to about ${x} each time'],
+    anytime: [
+      '只讀，不會改作品。隨時可以暫停。',
+      '只读，不会改作品。随时可以暂停。',
+      'Read only. It never changes your works. Pause any time.',
+    ],
+    pausedHint: [
+      '暫停時不送出內容，也不花錢。',
+      '暂停时不送出内容，也不花钱。',
+      'Nothing is sent or spent while paused.',
+    ],
+    pause: ['暫停', '暂停', 'Pause'],
+    goOn: ['恢復', '恢复', 'Resume'],
+    remove: ['刪除', '删除', 'Delete'],
+    removed: ['已刪除「{x}」', '已删除“{x}”', 'Deleted “{x}”'],
+    apply: ['確認更改', '确认更改', 'Confirm change'],
+    ok: ['好了', '好了', 'Done'],
+    spent: ['這次約 ${x}', '这次约 ${x}', 'about ${x}'],
+    // settings
+    setTitle: ['簡報與定期工作', '简报与定期工作', 'Brief & schedules'],
+    setBrief: ['每日簡報', '每日简报', 'Daily brief'],
+    setBriefHint: [
+      '每天最多一則，只出現在創作 Bot 裡。在 Mac 上算，不用 AI，不花錢。',
+      '每天最多一则，只出现在创作 Bot 里。在 Mac 上算，不用 AI，不花钱。',
+      'At most one a day, only in Creator Bot. Worked out on your Mac without AI, for free.',
+    ],
+    setKinds: ['簡報會提到', '简报会提到', 'What the brief mentions'],
+    setKindsOff: [
+      '簡報已關閉，這些選擇會保留。',
+      '简报已关闭，这些选择会保留。',
+      'The brief is off. These choices are kept.',
+    ],
+    setStopped: ['已停掉 · {x}', '已停掉 · {x}', 'Stopped · {x}'],
+    setInChat: ['今天在對話裡', '今天在对话里', 'today, in the chat'],
+    setHere: ['剛才', '刚才', 'just now'],
+    setJobs: ['定期工作', '定期工作', 'Schedules'],
+    setNone: ['還沒有定期工作', '还没有定期工作', 'No schedules yet'],
+    setNoneHint: [
+      '在創作 Bot 裡說一聲，例如「每週一整理上週發布的作品」。',
+      '在创作 Bot 里说一声，例如“每周一整理上周发布的作品”。',
+      'Just tell Creator Bot, for example “Every Monday, sum up what I published last week”.',
+    ],
+    setFail: ['沒存上，已改回來。', '没存上，已改回来。', 'Not saved, so it was set back.'],
+    on: ['開', '开', 'On'],
+    offWord: ['關', '关', 'Off'],
   };
   const t = (k, v = {}) => TEXT[k][at].replace(/\{(\w+)\}/g, (_, x) => String(v[x] ?? ''));
 
@@ -414,7 +497,7 @@ window.BX = (function () {
 
   const REMIND = (what, effect) => ({
     kind: 'confirm',
-    icon: 'alertCircle',
+    icon: 'bell',
     ask: t('askRemind'),
     label: 'when',
     what,
@@ -424,7 +507,12 @@ window.BX = (function () {
     back: t('off'),
     fix: t('edit'),
   });
-  const TOMORROW = REMIND('发布“冬天阳台还能种什么”', `明天 09:00，只提醒一次\n${t('remindTo')}`);
+  const TOMORROW = REMIND(
+    '发布“冬天阳台还能种什么”',
+    `${L('明天 09:00，只提醒一次', '明天 09:00，只提醒一次', 'Tomorrow 09:00, once')}\n${t('remindTo')}`,
+  );
+
+  const JOB = { name: '整理上周发布的作品', days: [1], time: '09:00', model: 'gemini-3.8-flash' };
 
   /** One question, one answer: a sentence first, then at most one kind of card, then at most three next steps. */
   const ASK = {
@@ -461,7 +549,12 @@ window.BX = (function () {
       card: {
         kind: 'dates',
         rows: [
-          { name: '厨房小工具', when: '10 月 21 日', ago: '57 天前', ids: ['k1'] },
+          {
+            name: '厨房小工具',
+            when: '10 月 21 日',
+            ago: L('57 天前', '57 天前', '57 days ago'),
+            ids: ['k1'],
+          },
           { name: '京都旅行', when: '昨天', ago: '', ids: of(TODO, '京都旅行') },
           { name: '阳台种菜', when: '今天', ago: '', ids: of(TODO, '阳台种菜') },
           { name: '厨房实验', when: '今天', ago: '', ids: of(TODO, '厨房实验') },
@@ -525,7 +618,10 @@ window.BX = (function () {
     weekly: {
       q: '每周一提醒我更新它',
       say: '好，确认后就按这个时间提醒。',
-      card: REMIND('更新“厨房小工具”', `每周一 20:00 · 下次是 12 月 21 日\n${t('remindTo')}`),
+      card: REMIND(
+        '更新“厨房小工具”',
+        `${L('每週一 20:00 · 下次是 12 月 21 日', '每周一 20:00 · 下次是 12 月 21 日', 'Every Monday 20:00 · next Dec 21')}\n${t('remindTo')}`,
+      ),
       next: [],
     },
     // ---------------- several things at once, and what is left when one of them fails ----------------
@@ -572,11 +668,15 @@ window.BX = (function () {
       card: {
         kind: 'confirm',
         icon: 'trash',
-        ask: '把这 3 件移到回收站？',
+        ask: L('把這 3 件移到回收站？', '把这 3 件移到回收站？', 'Move these 3 to Trash?'),
         ids: ['d7', 'd9', 'd11'],
-        effect: '30 天内可以恢复，之后自动删除',
-        main: '移到回收站',
-        did: '3 件已移到回收站',
+        effect: L(
+          '30 天內可以恢復，之後自動刪除',
+          '30 天内可以恢复，之后自动删除',
+          'Restorable for 30 days, then deleted',
+        ),
+        main: L('移到回收站', '移到回收站', 'Move to Trash'),
+        did: L('3 件已移到回收站', '3 件已移到回收站', '3 moved to Trash'),
         back: t('restore'),
       },
       next: [],
@@ -587,11 +687,15 @@ window.BX = (function () {
       card: {
         kind: 'confirm',
         icon: 'tag',
-        ask: '给这 5 件加上“旅行”标签？',
+        ask: L(
+          '給這 5 件加上「旅行」標籤？',
+          '给这 5 件加上“旅行”标签？',
+          'Add the tag “旅行” to these 5?',
+        ),
         ids: ['d4', 'w5', 'w6', 'd5', 'd10'],
-        effect: '只加标签，其他内容不变',
-        main: '加上标签',
-        did: '5 件已加上“旅行”标签',
+        effect: L('只加標籤，其他內容不變', '只加标签，其他内容不变', 'Only adds the tag'),
+        main: L('加上標籤', '加上标签', 'Add tag'),
+        did: L('5 件已加上「旅行」標籤', '5 件已加上“旅行”标签', 'Tag added to 5'),
         back: t('undo'),
       },
       next: [],
@@ -602,11 +706,15 @@ window.BX = (function () {
       card: {
         kind: 'confirm',
         icon: 'upload',
-        ask: '传到公众号草稿箱？',
+        ask: L('傳到公眾號草稿箱？', '传到公众号草稿箱？', 'Send to WeChat drafts?'),
         ids: ['w3'],
-        effect: '正文和图片会传给公众号，只存成草稿，不会发布\n要删掉得到公众号后台',
-        main: '传到草稿箱',
-        did: '已传到公众号草稿箱',
+        effect: L(
+          '正文和圖片會傳給公眾號，只存成草稿，不會發布\n要刪掉得到公眾號後台',
+          '正文和图片会传给公众号，只存成草稿，不会发布\n要删掉得到公众号后台',
+          'Text and images go to WeChat as a draft, not published\nDelete it in the WeChat console',
+        ),
+        main: L('傳到草稿箱', '传到草稿箱', 'Send to drafts'),
+        did: L('已傳到公眾號草稿箱', '已传到公众号草稿箱', 'Sent to WeChat drafts'),
       },
       next: [],
     },
@@ -616,12 +724,16 @@ window.BX = (function () {
       card: {
         kind: 'confirm',
         icon: 'image',
-        ask: '生成 1 张封面？',
+        ask: L('生成 1 張封面？', '生成 1 张封面？', 'Create 1 cover?'),
         ids: ['d7'],
-        effect: '标题和正文开头会送给 AI',
-        cost: '最多约 $0.04',
-        main: '生成封面',
-        did: '封面已生成并放到作品里',
+        effect: L(
+          '標題和正文開頭會送給 AI',
+          '标题和正文开头会送给 AI',
+          'The title and opening are sent to AI',
+        ),
+        cost: L('最多約 $0.04', '最多约 $0.04', 'Up to about $0.04'),
+        main: L('生成封面', '生成封面', 'Create cover'),
+        did: L('封面已生成並放到作品裡', '封面已生成并放到作品里', 'Cover created and added'),
         back: t('undo'),
       },
       next: [],
@@ -633,8 +745,8 @@ window.BX = (function () {
       card: {
         kind: 'sources',
         items: [
-          { title: '冬季阳台蔬菜的温度和光照', site: 'garden.example', at: '今天 20:06' },
-          { title: '小葱四季盆栽', site: 'balcony.example', at: '今天 20:06' },
+          { title: '冬季阳台蔬菜的温度和光照', site: 'garden.example', at: `${day('今天')} 20:06` },
+          { title: '小葱四季盆栽', site: 'balcony.example', at: `${day('今天')} 20:06` },
         ],
       },
       next: [],
@@ -651,9 +763,9 @@ window.BX = (function () {
       card: {
         kind: 'stats',
         rows: [
-          ['发布', 11],
-          ['新建', 14],
-          ['还没发', 12],
+          [L('發布', '发布', 'Published'), 11],
+          [L('新建', '新建', 'New'), 14],
+          [L('還沒發', '还没发', 'Not published'), 12],
         ],
       },
       next: ['这周发了什么'],
@@ -685,9 +797,70 @@ window.BX = (function () {
       card: null,
       next: [],
     },
+    // ---------------- the same work every week ----------------
+    sched: {
+      q: '每周一整理上周发布的作品',
+      say: '好，先看一下时间、会送出什么和费用。',
+      card: { kind: 'job', st: 'ask', job: JOB },
+      next: [],
+    },
+    schedfri: {
+      q: '整理改到每周五下午五点',
+      say: '好，确认后就改到每周五。',
+      card: { kind: 'job', st: 'change', was: JOB, job: { ...JOB, days: [5], time: '17:00' } },
+      next: [],
+    },
+    schedpause: {
+      q: '先暂停每周的整理',
+      say: '暂停了，想恢复随时说。',
+      card: { kind: 'job', st: 'paused', job: JOB },
+      next: [],
+    },
+    due: {
+      say: '上周发布了 7 件，“阳台种菜”最多，有 4 件。7 件里 3 件是视频。\n\n作品集中在周一到周四，周五以后没有发布。“厨房实验”只发了 1 件。',
+      cards: [
+        {
+          kind: 'groups',
+          total: 7,
+          show: 'published',
+          rows: ['阳台种菜', '京都旅行', '厨房实验'].map((p) => ({
+            name: p,
+            n: of(WEEK, p).length,
+            ids: of(WEEK, p),
+          })),
+        },
+        { kind: 'job', st: 'ran', job: JOB },
+      ],
+      tech: ['查上周发布的作品', '整理成文字'],
+      next: [],
+    },
+    duefail: {
+      failed: L(
+        '週一的整理沒做成，AI 暫時連不上',
+        '周一的整理没做成，AI 暂时连不上',
+        'Monday’s summary did not work. AI is not reachable right now',
+      ),
+      then: 'due',
+      next: [],
+    },
+    missed: {
+      failed: L(
+        '週一 09:00 Mac 沒有開著，這次沒做',
+        '周一 09:00 Mac 没有开着，这次没做',
+        'Your Mac was off on Monday at 09:00, so this one was skipped',
+      ),
+      redo: L('現在做', '现在做', 'Do it now'),
+      why: L('沒有執行 · Mac 沒有開著', '没有执行 · Mac 没有开着', 'Not run · Mac was off'),
+      then: 'due',
+      next: [],
+    },
     // what the Bot says by itself: at most one a day, worked out on the Mac without any AI
     brief: {
-      say: '“宇治的茶铺”和“菜刀怎么磨”资料都齐了，可以发布。',
+      say: L(
+        '「宇治的茶铺」和「菜刀怎么磨」資料都齊了，可以發布。',
+        '“宇治的茶铺”和“菜刀怎么磨”资料都齐了，可以发布。',
+        '“宇治的茶铺” and “菜刀怎么磨” have everything they need to be published.',
+      ),
       card: { kind: 'works', ids: ['d5', 'd8'], show: 'status', publish: true },
       mute: true,
       next: [],
@@ -695,14 +868,22 @@ window.BX = (function () {
   };
   /** One row of work done: what, its figures, and what opens when it is looked at. */
   const DID = {
-    short: { name: '正文改短了', was: '正文', view: 'edit' },
-    info: {
-      name: '抖音资料填好了',
-      note: '标题、描述、3 个标签；还缺封面',
-      view: 'info',
-      was: '抖音资料',
+    short: {
+      name: L('正文改短了', '正文改短了', 'Text shortened'),
+      was: L('正文', '正文', 'Text'),
+      view: 'edit',
     },
-    remind: { name: '明早的提醒', was: '明早的提醒' },
+    info: {
+      name: L('抖音資料填好了', '抖音资料填好了', 'Douyin details filled in'),
+      note: L(
+        '標題、描述、3 個標籤；還缺封面',
+        '标题、描述、3 个标签；还缺封面',
+        'Title, description, 3 tags; cover missing',
+      ),
+      view: 'info',
+      was: L('抖音資料', '抖音资料', 'Douyin details'),
+    },
+    remind: { was: L('明早的提醒', '明早的提醒', 'Reminder for tomorrow') },
   };
   // the changes themselves; the figures on the cards are counted from these
   const EDIT = {
@@ -733,10 +914,60 @@ window.BX = (function () {
     missing: ['cover'],
   };
   /** The rules on the Mac pick these from the works there are; the small line says why. */
+  const hello = (k, q, why, say) => ({
+    q,
+    why,
+    a: LANG === 'zh-Hans' ? ASK[k] : { ...ASK[k], q, say, next: [] },
+  });
   const HELLO = [
-    ['missing', '待发布，还缺描述和封面'],
-    ['week', '7 件标为已发布'],
-    ['oldest', '有个项目 57 天没动过'],
+    hello(
+      'missing',
+      L('番茄炒蛋那篇還缺什麼', ASK.missing.q, 'What is “番茄炒蛋的三个火候” missing?'),
+      L(
+        '待發布，還缺描述和封面',
+        '待发布，还缺描述和封面',
+        'Ready, but needs a description and a cover',
+      ),
+      L(
+        '小紅書缺描述和封面，公眾號缺封面。',
+        '',
+        'Xiaohongshu needs a description and a cover. WeChat needs a cover.',
+      ),
+    ),
+    hello(
+      'week',
+      L('這週發了什麼', ASK.week.q, 'What did I publish this week?'),
+      L('7 件標為已發布', '7 件标为已发布', '7 marked published'),
+      L('這週發布了 7 件，「阳台种菜」最多。', '', '7 this week, most of them in “阳台种菜”.'),
+    ),
+    hello(
+      'oldest',
+      L('哪個項目最久沒更新', ASK.oldest.q, 'Which project has waited longest?'),
+      L('有個項目 57 天沒動過', '有个项目 57 天没动过', 'One has not changed for 57 days'),
+      L(
+        '「厨房小工具」最久沒更新，上次是 10 月 21 日。',
+        '',
+        '“厨房小工具”. It was last updated on Oct 21.',
+      ),
+    ),
   ];
-  return { Q, LANG, t, COVER, P, TYPE, STATUS, W, ASK, DID, EDIT, HELLO };
+  const FIRST = [
+    hello(
+      'first',
+      L('幫我寫第一篇', ASK.first.q, 'Help me write my first post'),
+      '',
+      L('好。這篇想寫什麼？一句話就夠。', '', 'Sure. What is it about? One sentence is enough.'),
+    ),
+    hello(
+      'can',
+      L('你能做什麼', ASK.can.q, 'What can you do?'),
+      '',
+      L(
+        '查作品、寫和改正文、補平台資料、找素材、設提醒，也能上網查資料。\n\n直接說想要的結果就行，幾件事可以一起說。改過的都能撤銷，影響大的我會先問你。',
+        '',
+        'Find works, write and edit, fill in platform details, find assets, set reminders and look things up online.\n\nJust say what you want, several things at once if you like. Every edit can be undone, and I ask before anything big.',
+      ),
+    ),
+  ];
+  return { Q, LANG, t, COVER, P, TYPE, STATUS, W, ASK, DID, EDIT, HELLO, FIRST, L, AND, day, JOB };
 })();

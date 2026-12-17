@@ -97,7 +97,7 @@ test('Mac 選稿交辦追蹤，等待時仍可清除作品再提問，手機分�
   await input.fill(countText);
   await send.click();
   const count = dialog.getByRole('article').filter({ hasText: countText });
-  await expect(count.getByRole('status')).toHaveText('已完成');
+  await expect(count).toHaveAttribute('data-status', 'succeeded');
   const newest = await phone.bot.list({ limit: 1 });
   expect(newest.has_more).toBe(true);
   const [answer] = newest.items;
@@ -316,8 +316,9 @@ test('手機建稿重送只生成一篇，已開啟的 Mac 對話收到成果並
   expect(upstream.for('anthropic')).toHaveLength(2);
   const row = dialog.getByRole('article').filter({ hasText: request.text });
   await expect(row).toBeVisible();
-  await expect(row.getByRole('status')).toHaveText('已完成');
-  await row.getByRole('button', { name: '複製回覆' }).click();
+  await expect(row).toHaveAttribute('data-status', 'succeeded');
+  await row.getByRole('button', { name: '訊息選項' }).click();
+  await page.getByRole('menuitem', { name: '複製', exact: true }).click();
   await expect
     .poll(() =>
       desktop.app.evaluate(() => {

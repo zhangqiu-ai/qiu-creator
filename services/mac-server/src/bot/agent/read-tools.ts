@@ -15,6 +15,7 @@ import type { DatedWork } from '../../works/work-service.js';
 import { describeReminder } from '../reminder-tools.js';
 import { calculate } from './calculate.js';
 import { findWorks, groupWorks, platformName, projectOf, rangeFor, rowsOf, rowOf } from './find.js';
+import { checkedField, descriptionOn, hasDescription } from './platform-text.js';
 import { clockOf, RANGE_HELP, weekdayOf } from './time.js';
 import { tool, ToolError, type ToolContext, type ToolOutcome } from './tool.js';
 
@@ -149,6 +150,11 @@ const find = tool({
           ? {
               published_without_record: undated,
               note: `另有 ${String(undated)} 件已發布，但沒有發布時間的記錄，沒算進 total。回答時要說明。`,
+            }
+          : {}),
+        ...(found.inapplicable > 0
+          ? {
+              without_description: `${String(found.inapplicable)} 篇文章沒算進 total：小紅書的文章直接用正文，沒有描述這一欄。`,
             }
           : {}),
         ...(works.length === 0 && q !== undefined
@@ -297,14 +303,17 @@ const platforms = tool({
           platform: view.platform,
           name: platformName(view.platform, ctx),
           title: view.title,
-          summary: view.summary,
+          // Nothing to fill in for an article on 小紅書: its text is what is shown.
+          ...(hasDescription(view.platform, work.type)
+            ? { description: descriptionOn(view, work.type) }
+            : {}),
           tags: view.tags,
           has_cover: view.cover !== null,
           blocking: check.counts.blocking,
           problems: check.items
             .filter((i) => i.level !== 'ok')
             .map((i) => ({
-              field: i.id,
+              field: checkedField(check, work.type, i.id),
               level: i.level,
               problem: i.code,
               ...(i.limit === null ? {} : { limit: i.limit, actual: i.actual }),
@@ -322,11 +331,14 @@ const platforms = tool({
                 platforms: rows.map(({ view, check }) => ({
                   platform: view.platform,
                   title: view.title,
-                  summary: view.summary,
+                  summary: descriptionOn(view, work.type),
                   tags: view.tags,
-                  missing: check.items.flatMap((i) =>
-                    i.level !== 'ok' && i.code === 'missing' && i.field !== null ? [i.field] : [],
-                  ),
+                  missing: check.items.flatMap((i) => {
+                    const field = checkedField(check, work.type, i.id);
+                    return i.level !== 'ok' && i.code === 'missing' && field !== 'account'
+                      ? [field]
+                      : [];
+                  }),
                 })),
               },
             ],

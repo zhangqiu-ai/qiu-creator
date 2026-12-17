@@ -1,11 +1,13 @@
-import type { CreatorHubClient } from '@qiu-creator/api-client';
+import type { applyBotStream, CreatorHubClient } from '@qiu-creator/api-client';
 import type {
   AiModelChoice,
   AiOutputLanguage,
   BotMessagePart,
   BotMessageRemoval,
   BotPage,
+  BotChange,
   BotSendRequest,
+  BotStreamEvent,
   BotTask,
   WorkDetail,
 } from '@qiu-creator/contracts';
@@ -62,7 +64,16 @@ export function mergeTasks(current: BotTask[], incoming: BotTask[]): BotTask[] {
   for (const task of incoming) {
     const old = byId.get(task.id);
     if (old) {
-      if (!activeTask(old) && activeTask(task)) continue;
+      // A retry is the same turn with a larger attempt: the newer attempt wins, whatever the times say.
+      const oldAttempt = old.attempt ?? 1;
+      const newAttempt = task.attempt ?? 1;
+      if (newAttempt < oldAttempt) continue;
+      if (newAttempt === oldAttempt && !activeTask(old) && activeTask(task)) continue;
+      if (newAttempt > oldAttempt) {
+        changed = true;
+        byId.set(task.id, task);
+        continue;
+      }
       if (Date.parse(old.updated_at) > Date.parse(task.updated_at)) continue;
       // Removal does not move updated_at; a list read before it must not bring the words back.
       if (
@@ -76,6 +87,9 @@ export function mergeTasks(current: BotTask[], incoming: BotTask[]): BotTask[] {
         old.text_recalled_at === task.text_recalled_at &&
         old.reply_deleted_at === task.reply_deleted_at &&
         old.status === task.status &&
+        old.attempt === task.attempt &&
+        JSON.stringify(old.cards) === JSON.stringify(task.cards) &&
+        old.cut_at === task.cut_at &&
         old.reply === task.reply &&
         old.work_id === task.work_id &&
         old.work_title === task.work_title &&
@@ -218,9 +232,127 @@ export class SharedBotSession {
   private refreshId: symbol | undefined;
   private readonly submittedIds = new Set<string>();
   private readonly api: BotApi;
+  private readonly events: CreatorHubClient['events'] | undefined;
+  private readonly streamApply: typeof applyBotStream | undefined;
 
-  constructor(api: BotApi) {
+  /** `stream` reads the reply as it is written; without it only the polls bring words. */
+  constructor(
+    api: BotApi,
+    stream?: { events: CreatorHubClient['events']; apply: typeof applyBotStream },
+  ) {
     this.api = api;
+    this.events = stream?.events;
+    this.streamApply = stream?.apply;
+  }
+
+  /**
+   * Reads one event of the reply stream. An event that does not fit the text at hand (a gap, or
+   * a turn this phone has not seen) is answered by reading the turn again.
+   */
+  applyStream(event: BotStreamEvent) {
+    const current = this.state.tasks.find((item) => item.id === event.task_id);
+    if (event.type !== 'task' && !current) {
+      void this.reload(event.task_id);
+      return;
+    }
+    if (!this.streamApply) return;
+    const next = this.streamApply(current, event);
+    if (next === null) {
+      void this.reload(event.task_id);
+      return;
+    }
+    if (next !== current) this.update({ tasks: mergeTasks(this.state.tasks, [next]) });
+  }
+
+  /** Read one turn again and merge it (after a gap in the stream, or a reconnect). */
+  async reload(id: string) {
+    try {
+      const task = await this.api.get(id);
+      this.update({ tasks: mergeTasks(this.state.tasks, [task]) });
+    } catch {
+      // The next poll catches up.
+    }
+  }
+
+  /** Read the stream while a Bot screen is open; on each reconnect read what was missed. */
+  private startStream(): () => void {
+    const events = this.events;
+    if (!events) return () => undefined;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const isAborted = () => controller.signal.aborted;
+    const run = async () => {
+      while (!isAborted()) {
+        const active = this.state.tasks.filter(activeTask);
+        for (const task of active) void this.reload(task.id);
+        try {
+          await events.subscribe(() => undefined, {
+            signal: controller.signal,
+            onBotStream: (event) => {
+              this.applyStream(event);
+            },
+          });
+        } catch {
+          // Reconnect below.
+        }
+        if (isAborted()) return;
+        await new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 3000);
+        });
+      }
+    };
+    void run();
+    return () => {
+      controller.abort();
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }
+
+  /** Answer the same message again, in place: the turn comes back with a larger attempt. */
+  async retry(
+    task: BotTask,
+    options: { mode?: 'retry' | 'continue'; changeId?: string; useLatest?: boolean } = {},
+  ) {
+    const current = this.state.tasks.find((item) => item.id === task.id);
+    if (!current || activeTask(current) || this.state.sending) return;
+    this.update({ actionError: null });
+    try {
+      const result = await this.api.retry(task.id, {
+        attempt: current.attempt ?? 1,
+        mode: options.mode ?? 'retry',
+        ...(options.changeId === undefined ? {} : { change_id: options.changeId }),
+        ...(options.useLatest === true ? { use_latest: true } : {}),
+      });
+      this.update({ tasks: mergeTasks(this.state.tasks, [result]) });
+    } catch (actionError) {
+      this.update({ actionError });
+    }
+  }
+
+  /** 撤銷 or 重做 one change of a reply. */
+  async undo(task: BotTask, change: BotChange, redo: boolean) {
+    this.update({ actionError: null });
+    try {
+      const result = await this.api.undo(task.id, { change_id: change.id, redo });
+      this.update({ tasks: mergeTasks(this.state.tasks, [result]) });
+    } catch (actionError) {
+      this.update({ actionError });
+      await this.reload(task.id);
+    }
+  }
+
+  /** One more wish while it is working, answered in the same reply. */
+  async join(task: BotTask, text: string) {
+    this.update({ actionError: null });
+    try {
+      const result = await this.api.join(task.id, {
+        text,
+        idempotency_key: createIdempotencyKey('mobj'),
+      });
+      this.update({ tasks: mergeTasks(this.state.tasks, [result]) });
+    } catch (actionError) {
+      this.update({ actionError });
+    }
   }
 
   snapshot = () => this.state;
@@ -398,10 +530,12 @@ export class SharedBotSession {
 
   startPolling() {
     void this.refresh();
+    const stopStream = this.startStream();
     const timer = setInterval(() => {
       if (!this.state.unsupported) void this.refresh();
     }, 3000);
     return () => {
+      stopStream();
       clearInterval(timer);
       this.refreshId = undefined;
     };
@@ -475,6 +609,35 @@ export class SharedBotSession {
       this.update({ actionError });
     } finally {
       this.update({ loadingOlder: false });
+    }
+  }
+
+  /**
+   * One more wish while the reply is being worked on: it joins the same reply. Once the reply is
+   * being written (409) the words are sent as a message of their own; nothing typed is lost.
+   */
+  async joinOrSend(task: BotTask, request: Delivery) {
+    const text = request.input.text.trim();
+    if (this.state.sending || text === '') return;
+    this.update({ sending: true, actionError: null });
+    try {
+      const result = await this.api.join(task.id, {
+        text,
+        idempotency_key: createIdempotencyKey('mobj'),
+      });
+      this.update({
+        tasks: mergeTasks(this.state.tasks, [result]),
+        draft: this.state.draft.trim() === text ? '' : this.state.draft,
+      });
+      this.update({ sending: false });
+    } catch (actionError) {
+      this.update({ sending: false });
+      // The answer is already on its way: say it as a new message.
+      if (statusCode(actionError) === 409 || statusCode(actionError) === 404) {
+        await this.send(request);
+        return;
+      }
+      this.update({ actionError });
     }
   }
 
@@ -564,6 +727,28 @@ export class SharedBotSession {
     }
   }
 
+  /** Answer one confirmation card of a reply (a reply can hold several). */
+  async resolveCard(task: BotTask, confirmationId: string, approve: boolean) {
+    if (this.state.resolving || this.state.cancelling === task.id) return;
+    this.update({ resolving: task.id, actionError: null });
+    try {
+      const result = await this.api.resolve(task.id, {
+        confirmation_id: confirmationId,
+        approve,
+      });
+      this.update({ tasks: mergeTasks(this.state.tasks, [result]) });
+    } catch (actionError) {
+      this.update({
+        actionError: [409, 410].includes(statusCode(actionError))
+          ? confirmationConflict
+          : actionError,
+      });
+      await this.reload(task.id);
+    } finally {
+      this.update({ resolving: null });
+    }
+  }
+
   async cancel(task: BotTask) {
     const current = this.state.tasks.find((item) => item.id === task.id);
     if (this.state.cancelling || !current || current.confirmation || !activeTask(current)) return;
@@ -577,15 +762,4 @@ export class SharedBotSession {
       this.update({ cancelling: null });
     }
   }
-}
-
-const sessions = new WeakMap<CreatorHubClient, SharedBotSession>();
-
-export function sharedBotSession(client: CreatorHubClient): SharedBotSession {
-  let session = sessions.get(client);
-  if (!session) {
-    session = new SharedBotSession(client.bot);
-    sessions.set(client, session);
-  }
-  return session;
 }

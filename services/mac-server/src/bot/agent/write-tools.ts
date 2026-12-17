@@ -2,10 +2,12 @@ import {
   ExtractPublishDataResultSchema,
   MemoryScopeSchema,
   NoMaterialDetailsSchema,
+  platformFields,
   PlatformSchema,
   PublishFieldSchema,
   type ExtractFieldResult,
   type Platform,
+  type Work,
 } from '@qiu-creator/contracts';
 import { z } from 'zod';
 import { redoLine, referenceChanges } from '../../ai/references.js';
@@ -18,6 +20,7 @@ import {
 } from '../reminder-tools.js';
 import { platformName, projectOf } from './find.js';
 import { countChars, workOf } from './read-tools.js';
+import { missingOn } from './platform-text.js';
 import { momentOf, rangeOf, wallAt } from './time.js';
 import {
   tool,
@@ -301,6 +304,20 @@ const fill = tool({
     const work = workOf(work_id, ctx);
     const wanted = [...new Set(platforms)];
     const [first = 'xiaohongshu'] = wanted;
+    if (
+      fields !== undefined &&
+      !wanted.some((p) => platformFields(p).some((f) => fields.includes(f)))
+    )
+      throw new ToolError(
+        work.type === 'article'
+          ? '小紅書的文章直接用正文，沒有描述這一欄，沒有東西要補。'
+          : '小紅書用的就是作品自己的描述，不能在平台資料裡另外補。請作者打開作品，用作品裡的助手寫描述。',
+        ctx.t(
+          '小紅書的描述要在作品裡寫',
+          '小红书的描述要在作品里写',
+          'On Xiaohongshu the description is the work’s own',
+        ),
+      );
     try {
       return ctx.db.transaction(() => {
         // One AI call for every platform (QC-266).
@@ -348,7 +365,7 @@ const fill = tool({
       const fields = data.fields.filter((f) => of(f) === platform);
       const written = fields.filter((f) => f.status === 'written').map((f) => name(f.field));
       const failed = fields.filter((f) => f.status === 'failed').map((f) => name(f.field));
-      return { platform, written, failed, missing: missingOf(work_id, platform, ctx) };
+      return { platform, written, failed, missing: missingOf(work, platform, ctx) };
     });
     return Promise.all(rows.map(async (r) => ({ ...r, missing: await r.missing }))).then(
       (filled): ToolOutcome => ({
@@ -407,8 +424,8 @@ const fill = tool({
   },
 });
 
-async function missingOf(work: string, platform: Platform, ctx: ToolContext) {
-  return (await ctx.variants.get(work, platform)).completion?.missing ?? [];
+async function missingOf(work: Work, platform: Platform, ctx: ToolContext) {
+  return missingOn(await ctx.variants.get(work.id, platform), work.type);
 }
 
 const clock = z

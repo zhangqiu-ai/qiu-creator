@@ -6,7 +6,12 @@ import {
   forwardableRange,
   resolveInsideHome,
 } from '../src/main/assets.js';
-import { assetMediaUrl, thumbnailUrl, type UploadItem } from '../src/shared/bridge.js';
+import {
+  assetMediaUrl,
+  thumbnailUrl,
+  workThumbnailUrl,
+  type UploadItem,
+} from '../src/shared/bridge.js';
 import { urlRejectedText, validateImportUrl } from '../src/renderer/ImportsPage.js';
 import { mountErrorText, sortMounts } from '../src/renderer/SettingsPage.js';
 import { t } from '../src/renderer/i18n.js';
@@ -232,6 +237,12 @@ describe('main-process asset helpers', () => {
       resource: 'stream',
       path: `/api/v1/assets/${ID}/stream`,
     });
+    expect(assetServicePath(workThumbnailUrl(ID, '0123456789abcdef'))).toEqual({
+      resource: 'work-thumbnail',
+      path: `/api/v1/works/${ID}/thumbnail?v=0123456789abcdef`,
+    });
+    for (const path of [ID, `${ID}/`, `${ID}/a%26b`, `${ID}/a/b`, `${ID}/a?x=1`, 'x/a'])
+      expect(assetServicePath(`qc-asset://work-thumbnail/${path}`)).toBeNull();
     expect(assetServicePath('qc-asset://thumbnail/../works')).toBeNull();
     expect(assetServicePath(`qc-asset://original/${ID}`)).toBeNull();
     expect(assetServicePath(`qc-asset://stream/${ID}?x=1`)).toBeNull();

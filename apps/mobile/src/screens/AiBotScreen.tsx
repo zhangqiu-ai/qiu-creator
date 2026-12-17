@@ -68,7 +68,7 @@ import {
   ensureMobileRemindersOnDevice,
   syncLocalRemindersOnDevice,
 } from '../lib/mobileReminderRuntime';
-import { delivery, readTarget, removedMessage } from '../lib/sharedBot';
+import { activeTask, delivery, readTarget, removedMessage } from '../lib/sharedBot';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { formatWhen, t, useLocale } from '../i18n';
 import {
@@ -87,6 +87,7 @@ import { createIdempotencyKey, PLATFORM_ORDER, workStatusLabel } from '../lib/fo
 import { hapticError, hapticLight, hapticSelection, hapticSuccess } from '../lib/haptics';
 import { composerTextAlign, composerTrailing } from '../lib/composerTrailing';
 import { useReducedMotion } from '../lib/useReducedMotion';
+import { BotWaitBubble } from '../components/BotWaitBubble';
 import { useSession } from '../state/session';
 import { CHAT_METRICS, chatPalette } from '../theme/chatPalette';
 import { useTheme } from '../theme/theme';
@@ -1500,6 +1501,16 @@ function AssistantSession({
       parent.id === item.reply_to &&
       parent.text.startsWith(t('mobile.botDraftRequest') + '\n');
 
+    // Waiting for the first word: the Bot's own face where the answer will appear.
+    if (isStreaming && item.text === '' && !isAuthor) {
+      const since = Date.parse(item.created_at);
+      return (
+        <View style={[styles.msgRow, styles.msgRowLeft]}>
+          <BotWaitBubble {...(Number.isNaN(since) ? {} : { since })} />
+        </View>
+      );
+    }
+
     return (
       <View style={[styles.msgRow, isAuthor ? styles.msgRowRight : styles.msgRowLeft]}>
         <View
@@ -1560,11 +1571,6 @@ function AssistantSession({
             ))}
 
           {!isAuthor && <Sources uses={item.memory_used} />}
-          {isStreaming && item.text === '' && (
-            <Text style={[styles.streamingHint, { color: colors.ink3 }]}>
-              {t('mobile.botThinking')}
-            </Text>
-          )}
 
           {unwritten && (
             <View style={{ gap: 8, alignItems: 'flex-start' }}>
@@ -1721,11 +1727,18 @@ function AssistantSession({
     );
   };
 
+  // The reply being worked on: the composer's right end becomes Stop for it.
+  const sharedRunning = shared
+    ? feed.tasks.findLast((task) => activeTask(task) && !task.confirmation)
+    : undefined;
+  // Words typed while it works are one more wish for the same reply (the stop button turns into send).
+  const joinable = shared && !homeJob && sharedRunning !== undefined;
   // The composer's microphone and send button cross-fade (scale and fade, 160 ms).
   const showsMic =
     composerTrailing({
       text: shared ? feed.draft : draft,
-      stoppable: Boolean(homeJob),
+      stoppable: Boolean(homeJob) || sharedRunning !== undefined,
+      joinable: joinable,
       sending: shared ? feed.sending : sending,
       labelled: !shared && (drafting || continuation),
       disabled: false,
@@ -1927,7 +1940,8 @@ function AssistantSession({
     closedComposerMargin + CHAT_METRICS.composerHeight + 4 + CHAT_METRICS.returnToLatestGap;
   const trailing = composerTrailing({
     text: input,
-    stoppable: Boolean(homeJob),
+    stoppable: Boolean(homeJob) || sharedRunning !== undefined,
+    joinable: joinable,
     sending: sendingNow,
     labelled: creating,
     disabled,
@@ -2022,6 +2036,17 @@ function AssistantSession({
             online={isConnected && !feed.unsupported}
             onOpen={openEditor}
             onRetry={(task) => void checkBotTarget(task.work_id, task)}
+            onSend={(text) => {
+              hapticLight();
+              scrollToBottom();
+              void bot.send(
+                delivery(text, feed.target, selectedModel, outputLanguage, false, memory.value),
+              );
+            }}
+            onPickWork={(id) => {
+              void checkBotTarget(id);
+              composer.current?.focus();
+            }}
             onPrompt={(text) => {
               bot.setDraft(text);
               composer.current?.focus();
@@ -2079,12 +2104,7 @@ function AssistantSession({
                     <View style={[styles.homeBubble, { backgroundColor: userBubbleBg }]}>
                       <Text style={[styles.userBubbleText, { color: '#FFFFFF' }]}>{question}</Text>
                     </View>
-                    <View style={[styles.homeAiThinkingBubble, { backgroundColor: aiBubbleBg }]}>
-                      <ActivityIndicator
-                        color={colors.ink2}
-                        accessibilityLabel={t('bot.running')}
-                      />
-                    </View>
+                    <BotWaitBubble />
                   </View>
                 )}
                 {replyCard}
@@ -2760,6 +2780,8 @@ function AssistantSession({
                 onChangeText={shared ? bot.setDraft : setDraft}
                 placeholder={shared ? inputHint : (sendingLabel ?? inputHint)}
                 placeholderTextColor={composerPlaceholderColor}
+                // The bar has a fixed height: past this the hint and the text overflow it.
+                maxFontSizeMultiplier={1.3}
                 multiline
                 maxLength={shared ? 16000 : 4000}
                 style={[
@@ -2821,6 +2843,26 @@ function AssistantSession({
                 >
                   <Pressable
                     onPress={() => {
+                      if (sharedRunning !== undefined && !homeJob) {
+                        if (input.trim() !== '') {
+                          hapticLight();
+                          scrollToBottom();
+                          void bot.joinOrSend(
+                            sharedRunning,
+                            delivery(
+                              input,
+                              feed.target,
+                              selectedModel,
+                              outputLanguage,
+                              true,
+                              memory.value,
+                            ),
+                          );
+                          return;
+                        }
+                        void bot.cancel(sharedRunning);
+                        return;
+                      }
                       if (homeJob) {
                         void client.bot.cancel(homeJob).catch((err: unknown) => {
                           if (mountedRef.current) setError(formatApiError(err));
@@ -2846,7 +2888,11 @@ function AssistantSession({
                     hitSlop={4}
                     accessibilityRole="button"
                     accessibilityLabel={
-                      homeJob ? t('ai.stop') : shared ? t('mobile.botSendA11y') : sendLabel
+                      homeJob || (sharedRunning !== undefined && trailing.kind === 'stop')
+                        ? t('ai.stop')
+                        : shared
+                          ? t('mobile.botSendA11y')
+                          : sendLabel
                     }
                     style={({ pressed }) => [
                       styles.composerCircleBtn,
@@ -3986,13 +4032,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
-  homeAiThinkingBubble: {
-    alignSelf: 'flex-start',
-    borderRadius: 22,
-    borderCurve: 'continuous',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
   userBubbleText: {
     fontSize: 16,
     lineHeight: 22,
@@ -4090,10 +4129,6 @@ const styles = StyleSheet.create({
   msgText: {
     fontSize: 15.5,
     lineHeight: 23,
-  },
-  streamingHint: {
-    fontSize: 13.5,
-    fontStyle: 'italic',
   },
   failedBox: {
     borderRadius: 12,

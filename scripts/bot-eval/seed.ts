@@ -2,6 +2,7 @@
 // the clock is set to each moment in turn and the change made through the
 // HTTP API, so every time, revision and publish record is the service's own.
 // Run by harness.ts as its own process with clock.mjs preloaded.
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -16,6 +17,7 @@ import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { setClock } from './clock.mjs';
 import type { SeedIds } from './harness.js';
 import {
+  AI_SPENDING,
   ASSETS,
   at,
   AUTHOR_ZONE,
@@ -225,6 +227,16 @@ for (const work of WORKS.filter((w) => w.noRecord === true)) {
   db.prepare("DELETE FROM reminder_events WHERE kind = 'published' AND subject = ?").run(id);
   db.prepare("DELETE FROM change_log WHERE entity = 'work' AND entity_id = ?").run(id);
 }
+// What AI cost before: no API writes past jobs, and none may be paid for here.
+const job = db.prepare(
+  `INSERT INTO ai_jobs (id, provider, model, action, status, usage, cost_estimate, usage_month, created_at, updated_at)
+   VALUES (?, ?, ?, 'rewrite', 'succeeded', '{"input_tokens":8000,"output_tokens":6400}', ?, ?, ?, ?)`,
+);
+for (const s of AI_SPENDING)
+  for (let i = 0; i < s.jobs; i += 1) {
+    const time = new Date(at(`${s.month}-02 10:00`) + i * 3_600_000).toISOString();
+    job.run(randomUUID(), s.provider, s.model, s.usd / s.jobs, s.month, time, time);
+  }
 db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
 db.close();
 fs.writeFileSync(path.join(home, 'bot-eval-ids.json'), JSON.stringify(ids));

@@ -15,7 +15,7 @@ const dir = path.resolve(here, '../bot');
 const out = path.join(dir, 'shots');
 const only = process.argv[2] ?? '';
 const STATES =
-  'home newhome brief briefdone say cut join work look undone partial cutwork edit later2 stats assets web source noweb weekly batch trash trashed draft image expired wait wait8 wait20 stopped failed stale2 tech today detail one todo all week group oldest missing choose picked empty long used menu time memory settled remind reminded'.split(
+  'home newhome brief briefdone say cut join work look undone partial cutwork edit later2 stats assets web source noweb weekly batch trash trashed draft image expired wait wait8 wait20 stopped failed stale2 tech today detail one todo all week group oldest missing choose picked empty long used menu time memory settled remind reminded sched schedon schededit schedfri schedpause due duepaused dueedit duefail missed setpage set setmuted setoff setpaused setedit setempty setfail'.split(
     ' ',
   );
 const LANGS = [
@@ -29,6 +29,11 @@ const LANGS = [
   'trash',
   'later2',
   'briefdone',
+  'home',
+  'draft',
+  'sched',
+  'due',
+  'set',
 ];
 const SIZE = { 'phone.html': [402, 874], 'mac.html': [1440, 900] };
 const exe = process.env.PROTO_CHROME;
@@ -320,6 +325,96 @@ if (only === '' || only === 'flow') {
         [],
       );
       await f.p.close();
+    }
+    // on a schedule: the cost follows the model, an edit is still asked about, then it runs, pauses and goes on
+    {
+      const { p, bad } = await open(page, 'show=home&ms=400');
+      await p.locator(ask).fill('每周一整理上周发布的作品');
+      await p.locator(ask).press('Enter');
+      const card = p.locator('.bx-ask').last();
+      await card.getByText('下次是 12 月 21 日').waitFor();
+      for (const x of ['会送出', '模型', '每次最多约 $0.01', '随时可以暂停'])
+        assert.ok((await card.innerText()).includes(x), `${page}: the card does not say ${x}`);
+      await card.locator('[data-act="job-edit"]').click();
+      await card.locator('[data-act="job-day"][data-v="1"]').click();
+      assert.equal(await card.locator('[aria-pressed="true"]').count(), 1, 'one day always stays');
+      await card.locator('[data-act="job-day"][data-v="4"]').click();
+      await card.locator('select').selectOption('claude-opus-5-5');
+      await card.getByText('每次最多约 $0.05').waitFor();
+      await card.locator('[data-act="job-save"]').click();
+      await card.getByText('要定期做这件事吗？').waitFor();
+      await card.getByText('每周一、四 09:00').waitFor();
+      await card.locator('[data-act="job-on"]').click();
+      await card.getByText('已安排').waitFor();
+      await card.locator('[data-act="job-pause"]').click();
+      await card.getByText('暂停时不送出内容，也不花钱。').waitFor();
+      await card.locator('[data-act="job-on"]').click();
+      await card.getByText('已安排').waitFor();
+      await p.locator(ask).fill('整理改到每周五下午五点');
+      await p.locator(ask).press('Enter');
+      await p.locator('.bx-ask del').waitFor();
+      assert.deepEqual(bad, []);
+      await p.close();
+      const m = await open(page, 'show=missed&ms=400');
+      await m.p.locator('[data-act="retry"]').click();
+      await m.p.locator('.bx').getByText('上周发布了 7 件').waitFor();
+      await m.p.locator('.bx-ran').getByText('暂停').click();
+      await m.p.locator('.bx-ask').getByText('已暂停').waitFor();
+      assert.deepEqual(m.bad, []);
+      await m.p.close();
+    }
+    // settings: what was stopped in the chat comes back; off keeps the choices; a deleted schedule can come back
+    {
+      const { p, bad } = await open(page, 'show=briefdone');
+      await p.locator('[data-act="set"]').click();
+      if (phone) await p.locator('[data-brief]').click();
+      else await p.waitForURL(/setmuted/);
+      const box = p.locator(phone ? '.bp-groups' : '.bot-set');
+      const first = box.locator('[data-act="kind"]').first();
+      if (!phone) {
+        assert.equal(await first.isChecked(), false);
+        await first.check();
+        assert.equal(await box.getByText('已停掉').count(), 0);
+      }
+      await first.uncheck();
+      await box.getByText('已停掉 · 刚才').waitFor();
+      await box.locator('[data-act="brief"]').uncheck();
+      assert.ok(await first.isDisabled());
+      await box.locator('[data-act="brief"]').check();
+      assert.equal(await first.isChecked(), false, 'the choice was kept');
+      await box.locator('[data-set-act="remove"]').click();
+      await box.locator('[data-set-act="back"]').click();
+      await box.locator('[data-set-act="edit"]').click();
+      await box.locator('[data-act="job-day"][data-v="5"]').click();
+      await box.locator('[data-set-act="save"]').click();
+      await box.getByText('每周一、五 09:00').waitFor();
+      assert.deepEqual(bad, []);
+      await p.close();
+    }
+    // what the program fills in follows the interface; only the author's own words (in quotes) may be Chinese
+    for (const s of STATES.filter((x) => !(x.startsWith('set') && !phone))) {
+      const { p } = await open(page, `show=${s}&lang=en`);
+      const left = await p.evaluate(() =>
+        [
+          ...globalThis.document.querySelectorAll(
+            '.bx-ask header, .bx-ask dt, .bx-btn, .bx-did b, .bx-did small, .bx-acts button, .bx-act button, .bx-note, .bx-said, .bx-sep, .bx-days button, .bx-stats small, .bx-count small, .bx-what small:last-child, .bp-groups .row__b > span',
+          ),
+        ]
+          .map((x) => x.textContent.replace(/“[^”]*”/g, ''))
+          .filter((x) => /[\u4e00-\u9fff]/.test(x)),
+      );
+      assert.deepEqual(left, [], `${page} ${s}: not in English`);
+      await p.close();
+    }
+    if (phone) {
+      // a work inside a list still opens, and the way back is the list
+      const { p, bad } = await open(page, 'show=all');
+      await p.locator('.bp-sheet [data-act="work"]').nth(1).click();
+      await p.locator('.bp-sheet .bx-panel').waitFor();
+      await p.locator('[data-back]').click();
+      assert.equal(await p.locator('.bp-sheet [data-act="work"]').count(), 12);
+      assert.deepEqual(bad, []);
+      await p.close();
     }
     console.log(`flows ok: ${page}`);
   }

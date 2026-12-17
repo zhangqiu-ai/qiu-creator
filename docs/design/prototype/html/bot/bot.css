@@ -425,13 +425,14 @@ li + li > .bx-row,
   padding: 12px 14px 14px;
 }
 .bx-btn {
-  flex: 1;
+  flex: 1 1 auto;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   min-height: var(--b-btn);
-  padding: 0 14px;
+  padding: 0 12px;
   border-radius: var(--b-btn-round);
   font-size: var(--b-mid);
   font-weight: 600;
@@ -527,6 +528,69 @@ li + li > .bx-row,
   color: var(--b-accent);
   font-size: var(--b-mid);
   font-weight: 600;
+}
+/* work on a schedule */
+.bx-ask.num dt {
+  min-width: 3.2em;
+}
+.bx-ask del {
+  color: var(--b-ink2);
+}
+.bx-ask > .bx-note {
+  margin: 8px 0 0;
+}
+.bx-ran {
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+.bx-ran button + button {
+  color: var(--b-ink2);
+}
+.bx-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+  font-size: var(--b-mid);
+}
+.bx-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  max-width: 420px;
+}
+.bx .bx-days button,
+.bx.bx-ask .bx-days button {
+  min-height: var(--b-hit);
+  padding: 0;
+  border-radius: 10px;
+  background: var(--b-fill);
+  text-align: center;
+}
+.bx .bx-days [aria-pressed='true'],
+.bx.bx-ask .bx-days [aria-pressed='true'] {
+  background: var(--b-ink);
+  color: var(--b-surface);
+  font-weight: 600;
+}
+.bx-form label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 420px;
+}
+.bx-form label > span {
+  color: var(--b-ink2);
+}
+.bx-form :is(input, select) {
+  min-height: var(--b-hit);
+  padding: 0 10px;
+  border: var(--b-hair) solid var(--b-line2);
+  border-radius: 10px;
+  background: var(--b-surface);
+  color: inherit;
+  font: inherit;
 }
 /* what was done */
 .bx-dids {
@@ -868,4 +932,7 @@ li + li > .bx-row,
   .bx-go {
     transition: none;
   }
+}
+[data-theme='dark'] .bx-form {
+  color-scheme: dark;
 }

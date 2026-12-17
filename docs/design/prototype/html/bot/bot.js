@@ -2,7 +2,9 @@
 // a host gives it the thread, the input, the send button and how a work's details are shown.
 // Figures, titles and times are the program's (data.js stands in for it); the model only picks the question and the card.
 window.BOT = (function () {
-  const { Q, LANG, t, COVER, P, TYPE, STATUS, W, ASK, DID, EDIT, HELLO } = window.BX;
+  const { Q, t, COVER, P, TYPE, STATUS, W, ASK, DID, EDIT, HELLO, FIRST, L, AND, day } = window.BX;
+  const JOBS = window.BOT_JOBS;
+  const CLOCK = JOBS.DUE ? '09:00' : '20:06';
   const esc = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   const icon = (name, size = 16) =>
     (window.QC_ICONS.icons[name] ?? '').replace(
@@ -24,8 +26,8 @@ window.BOT = (function () {
   /** When, in words that only say what the library knows: the moment it was marked as published. */
   const when = (w, show) =>
     show === 'published'
-      ? `${t('published')} ${[w.day, w.time].filter(Boolean).join(' ')}`
-      : `${STATUS[w.status]} · ${t('edited', { x: [w.day, w.time].filter(Boolean).join(' ') })}`;
+      ? `${t('published')} ${[day(w.day), w.time].filter(Boolean).join(' ')}`
+      : `${STATUS[w.status]} · ${t('edited', { x: [day(w.day), w.time].filter(Boolean).join(' ') })}`;
   const about = (w, show) =>
     `<span class="bx-what"><b>${esc(w.title)}</b><small>${TYPE[w.type]} · ${esc(w.project)}</small><small>${when(w, show)}</small></span>`;
 
@@ -46,7 +48,7 @@ window.BOT = (function () {
       )
       .join(
         '',
-      )}</div><p class="bx-state ${d.missing.length ? 'is-missing' : ''}">${d.missing.length ? t('missing', { x: d.missing.map((k) => t(k)).join(LANG === 'en' ? ', ' : '、') }) : t('ready')}</p>${field('title', d.title)}${field('summary', d.summary)}${field('tags', d.tags.map((x) => `#${x}`).join(' '))}<div class="bx-foot"><button type="button" class="bx-btn" data-act="na">${t('open')}</button><button type="button" class="bx-btn bx-btn--main" data-act="copy">${icon('copy', 15)}<span>${t('copyAll')}</span></button></div></div>`;
+      )}</div><p class="bx-state ${d.missing.length ? 'is-missing' : ''}">${d.missing.length ? t('missing', { x: d.missing.map((k) => t(k)).join(AND) }) : t('ready')}</p>${field('title', d.title)}${field('summary', d.summary)}${field('tags', d.tags.map((x) => `#${x}`).join(' '))}<div class="bx-foot"><button type="button" class="bx-btn" data-act="na">${t('open')}</button><button type="button" class="bx-btn bx-btn--main" data-act="copy">${icon('copy', 15)}<span>${t('copyAll')}</span></button></div></div>`;
   }
 
   const gap = (w) =>
@@ -56,7 +58,7 @@ window.BOT = (function () {
 
   // ---------------- cards: a fixed set; what the answer holds decides which one ----------------
   const FEW = 5;
-  function start({ thread, input, send, inline, sheet, note }) {
+  function start({ thread, input, send, inline, sheet, note, openSettings }) {
     const TURNS = [];
     let N = 0;
     const workRow = (w, show, turn) => {
@@ -123,7 +125,7 @@ window.BOT = (function () {
         return `<div class="bx-card"><ul>${c.rows
           .map(
             (r) =>
-              `<li><button type="button" class="bx-row" data-act="group" data-v="${esc(r.name)}" ${inline ? `aria-expanded="${turn.group === r.name}"` : 'aria-haspopup="dialog"'}><span class="bx-name bx-name--wide">${esc(r.name)}</span><span class="bx-count"><small>${[r.ago, r.when].filter(Boolean).join(' · ')}</small></span><span class="bx-go ${inline ? 'bx-go--down' : ''}">${icon(inline ? 'chevronDown' : 'chevronRight', 14)}</span></button>${inline && turn.group === r.name ? `<div class="bx-inline"><ul>${r.ids.map((id) => workRow(W[id], 'status', turn)).join('')}</ul></div>` : ''}</li>`,
+              `<li><button type="button" class="bx-row" data-act="group" data-v="${esc(r.name)}" ${inline ? `aria-expanded="${turn.group === r.name}"` : 'aria-haspopup="dialog"'}><span class="bx-name bx-name--wide">${esc(r.name)}</span><span class="bx-count"><small>${[r.ago, day(r.when)].filter(Boolean).join(' · ')}</small></span><span class="bx-go ${inline ? 'bx-go--down' : ''}">${icon(inline ? 'chevronDown' : 'chevronRight', 14)}</span></button>${inline && turn.group === r.name ? `<div class="bx-inline"><ul>${r.ids.map((id) => workRow(W[id], 'status', turn)).join('')}</ul></div>` : ''}</li>`,
           )
           .join('')}</ul></div>`;
       },
@@ -151,7 +153,7 @@ window.BOT = (function () {
                 .slice(0, 2)
                 .map((w) => esc(w.title))
                 .join(
-                  '、',
+                  AND,
                 )}${works.length > 2 ? ` ${t('items', { n: `+${works.length - 2}` })}` : ''}`
           : '';
         const object = works
@@ -173,7 +175,7 @@ window.BOT = (function () {
           inline && turn.object === i
             ? `<div class="bx-inline" style="margin-inline:-16px"><ul>${works.map((w) => workRow(w, 'status', turn)).join('')}</ul></div>`
             : '';
-        return `<section class="bx-card bx-ask" aria-label="${esc(head)}"><header class="${st === 'done' ? 'is-done' : ''}">${icon(st === 'done' ? 'checkCircle' : st === 'expired' ? 'alertCircle' : c.icon, 16)}${esc(head)}</header>${c.what ? `<b>${esc(c.what)}</b>` : ''}${st === 'expired' ? '' : `<dl>${row('object', object)}${row(c.label ?? 'effect', esc(c.effect).replace(/\n/g, '<br>'))}${st === 'done' ? '' : row('cost', c.cost ?? t('free'))}</dl>`}${list}${foot ? `<div class="bx-foot">${foot}</div>` : ''}</section>`;
+        return `<section class="bx-card bx-ask" aria-label="${esc(head)}"><header class="${st === 'done' ? 'is-done' : ''}">${icon(st === 'done' ? 'checkCircle' : st === 'expired' ? 'clock' : c.icon, 16)}${esc(head)}</header>${c.what ? `<b>${esc(c.what)}</b>` : ''}${st === 'expired' ? '' : `<dl>${row('object', object)}${row(c.label ?? 'effect', esc(c.effect).replace(/\n/g, '<br>'))}${st === 'done' ? '' : row('cost', c.cost ?? t('free'))}</dl>`}${list}${foot ? `<div class="bx-foot">${foot}</div>` : ''}</section>`;
       },
       /** What was done, one line each, each undone or opened by itself. */
       done(c, turn, i) {
@@ -185,7 +187,14 @@ window.BOT = (function () {
           const words = {
             ok: [d.name, k === 'short' ? chars(c.id) : d.note],
             undone: [d.was, t('undone')],
-            fail: ['抖音资料没补成', 'AI 暂时连不上，原来的内容没有动'],
+            fail: [
+              L('抖音資料沒補成', '抖音资料没补成', 'Douyin details not filled in'),
+              L(
+                'AI 暫時連不上，原來的內容沒有動',
+                'AI 暂时连不上，原来的内容没有动',
+                'AI is not reachable. Nothing was changed',
+              ),
+            ],
             busy: [d.was, t('doing')],
             todo: [d.was, t('todo')],
           }[st];
@@ -219,6 +228,41 @@ window.BOT = (function () {
             : `<div class="bx-foot">${st === 'undone' ? btn('redo', t('redo'), { i }) : btn('undone', t('undo'), { i })}${btn('na', t('open'))}</div>`;
         return `<div class="bx-card"><div class="bx-row">${cover(w)}<span class="bx-what"><b>${esc(w.title)}</b><small>${st === 'undone' ? t('undone') : chars(c.id)}</small></span></div>${st === 'undone' ? '' : diff(c.id)}${tail}</div>`;
       },
+      /** Work on a schedule: asked for, running, paused, being changed, or the line under what it made. */
+      job(c, turn, i) {
+        const st = turn.on[i] ?? c.st;
+        const job = turn.job ?? c.job;
+        if (st === 'dropped') return `<p class="bx-said">${t('skipped')}</p>`;
+        if (st === 'ran')
+          return `<p class="bx-said bx-ran num"><span>${JOBS.when(job)} · ${t('spent', { x: '0.01' })}</span><button type="button" data-act="job-pause" data-i="${i}">${t('pause')}</button><button type="button" data-act="job-edit" data-i="${i}">${t('edit')}</button></p>`;
+        const [name, label, tone = ''] = {
+          ask: ['clock', t('askJob')],
+          change: ['clock', t('askChange')],
+          on: ['checkCircle', t('jobOn'), 'is-done'],
+          paused: ['clock', t('jobOff')],
+          edit: ['clock', t('jobEdit')],
+        }[st];
+        const act = (k, text, main) => btn(k, text, { main, i });
+        const foot = {
+          ask:
+            act('job-on', t('jobMain'), true) + act('job-edit', t('edit')) + act('drop', t('skip')),
+          change:
+            act('job-on', t('apply'), true) + act('job-edit', t('edit')) + act('drop', t('skip')),
+          on: act('job-edit', t('edit')) + act('job-pause', t('pause')),
+          paused: act('job-on', t('goOn'), true) + act('job-edit', t('edit')),
+          edit:
+            act('job-save', t(turn.was === 'ask' ? 'ok' : 'apply'), true) +
+            act('job-back', t('cancel')),
+        }[st];
+        const note = { ask: 'anytime', change: 'anytime', paused: 'pausedHint' }[st];
+        const body =
+          st === 'edit'
+            ? JOBS.form(turn.draft)
+            : st === 'paused'
+              ? `<dl><div><dt>${t('when')}</dt><dd>${JOBS.when(job)}</dd></div></dl>`
+              : `<dl>${JOBS.rows(job, st === 'change' ? c.was : null)}</dl>`;
+        return `<section class="bx-card bx-ask num" aria-label="${label}"><header class="${tone}">${icon(name, 16)}${label}</header><b>${esc(job.name)}</b>${body}${note ? `<p class="bx-note">${t(note)}</p>` : ''}<div class="bx-foot">${foot}</div></section>`;
+      },
       stats(c) {
         return `<div class="bx-card bx-stats">${c.rows
           .filter(([, n]) => n > 0)
@@ -235,13 +279,13 @@ window.BOT = (function () {
       },
       sources(c, turn) {
         const open = turn.src !== undefined && turn.src !== null;
-        return `<div class="bx-card"><button type="button" class="bx-row bx-srcs" data-act="src" data-v="" aria-expanded="${open}">${icon('link', 15)}<span class="bx-what"><b>${t('sources')} ${c.items.length}</b></span><small>${c.items.map((x) => x.site).join('、')}</small><span class="bx-go bx-go--down">${icon('chevronDown', 14)}</span></button>${open ? `<ul class="bx-inline">${c.items.map((x, n) => `<li><button type="button" class="bx-row ${turn.src === String(n + 1) ? 'is-on' : ''}" data-act="na"><span class="bx-num">${n + 1}</span><span class="bx-what"><b>${esc(x.title)}</b><small>${x.site} · ${t('read', { x: x.at })}</small></span><span class="bx-go">${icon('link', 13)}</span></button></li>`).join('')}</ul>` : ''}</div>`;
+        return `<div class="bx-card"><button type="button" class="bx-row bx-srcs" data-act="src" data-v="" aria-expanded="${open}">${icon('link', 15)}<span class="bx-what"><b>${t('sources')} ${c.items.length}</b></span><small>${c.items.map((x) => x.site).join(AND)}</small><span class="bx-go bx-go--down">${icon('chevronDown', 14)}</span></button>${open ? `<ul class="bx-inline">${c.items.map((x, n) => `<li><button type="button" class="bx-row ${turn.src === String(n + 1) ? 'is-on' : ''}" data-act="na"><span class="bx-num">${n + 1}</span><span class="bx-what"><b>${esc(x.title)}</b><small>${x.site} · ${t('read', { x: x.at })}</small></span><span class="bx-go">${icon('link', 13)}</span></button></li>`).join('')}</ul>` : ''}</div>`;
       },
     };
     const muteOf = (turn) =>
       turn.a.mute
         ? turn.muted
-          ? `<p class="bx-said" role="status">${t('muted')}<button type="button" data-act="unmute">${t('undo')}</button></p>`
+          ? `<p class="bx-said" role="status">${t('muted')}<button type="button" data-act="unmute">${t('undo')}</button><button type="button" data-act="set">${t('settings')}</button></p>`
           : `<button type="button" class="bx-quiet" data-act="mute">${t('mute')}</button>`
         : '';
     const cardOf = (turn) => {
@@ -268,7 +312,7 @@ window.BOT = (function () {
         wait: () => waiting(turn.late ? (turn.a.late?.[turn.late] ?? t(turn.late)) : ''),
         done: () => (turn.a.say ? `<div class="bx-in">${prose(turn.a.say)}</div>` : ''),
         fail: () =>
-          `<div class="bx-line" role="alert"><span>${t('failed')}</span><button type="button" data-act="retry">${t('retry')}</button></div>`,
+          `<div class="bx-line ${turn.a.failed ? 'bx-line--long' : ''}" role="alert"><span>${turn.a.failed ?? t('failed')}</span><button type="button" data-act="retry">${turn.a.redo ?? t('retry')}</button></div>`,
         stopped: () =>
           `<div class="bx-line"><span style="color:var(--b-ink2)">${t('stopped')}</span><button type="button" data-act="retry">${t('again')}</button></div>`,
         stale: () =>
@@ -290,7 +334,7 @@ window.BOT = (function () {
         ? `<button type="button" class="bx-quiet bx-dots" data-act="menu" aria-haspopup="menu" aria-expanded="${!!turn.menu}" aria-label="${t('more')}" title="${t('more')}">${icon('more', 15)}</button>`
         : '';
       const tech = turn.tech
-        ? `<div class="bx-tech num">${turn.state === 'fail' ? '失败 · 供应商暂时无法使用<br>已自动重试 2 次' : (turn.a.tech ?? ['查作品']).map((x) => `已完成 · ${x}`).join('<br>')}<br>gemini-3.8-flash · 本机 · 今天 20:06</div>`
+        ? `<div class="bx-tech num">${turn.state === 'fail' ? (turn.a.why ?? L('失敗 · 供應商暫時無法使用<br>已自動重試 2 次', '失败 · 供应商暂时无法使用<br>已自动重试 2 次', 'Failed · provider unavailable<br>Retried twice')) : (turn.a.tech ?? ['查作品']).map((x) => `${L('已完成', '已完成', 'Done')} · ${x}`).join('<br>')}<br>gemini-3.8-flash · ${L('本機', '本机', 'This Mac')} · ${day('今天')} ${CLOCK}</div>`
         : '';
       return menu + tech + more;
     };
@@ -562,6 +606,9 @@ window.BOT = (function () {
     const find = (q) =>
       Object.values(ASK).find((a) => a.q === q) ??
       [
+        [/暂停/, 'schedpause'],
+        [/改到/, 'schedfri'],
+        [/每.*整理/, 'sched'],
         [/改短.*(补|提醒)/, 'work'],
         [/改/, 'edit'],
         [/回收站|删/, 'trash'],
@@ -591,7 +638,7 @@ window.BOT = (function () {
       };
     let FAIL = false;
     const SLOW = Number(Q.get('ms')) || 2600;
-    function ask(q) {
+    function ask(q, known) {
       latest.hidden = true;
       const now = busy();
       // said while it is still working: one more wish for the same answer
@@ -606,7 +653,7 @@ window.BOT = (function () {
       }
       // said while it is speaking: what was said stays, and the new question gets its own answer
       if (now) halt(now, true);
-      const turn = add(q, find(q));
+      const turn = add(q, known ?? find(q));
       const fail = FAIL;
       FAIL = false;
       run(turn, turn.a === ASK.work ? SLOW * 1.7 : SLOW, fail ? 'fail' : 'done');
@@ -645,7 +692,11 @@ window.BOT = (function () {
       if (!b) return;
       const { act, id, v } = b.dataset;
       if (act === 'ask') return ask(b.textContent);
-      if (act === 'hello') return ask(ASK[v].q);
+      if (act === 'hello') {
+        const h = (Q.get('show') === 'newhome' ? FIRST : HELLO)[v];
+        return ask(h.q, h.a);
+      }
+      if (act === 'set') return openSettings();
       if (act === 'na') return note();
       if (act === 'latest-msg') {
         const turn = TURNS.at(-1);
@@ -672,6 +723,9 @@ window.BOT = (function () {
       }
       const turn = TURNS.find((x) => String(x.id) === b.closest('[data-turn]')?.dataset.turn);
       if (act === 'tab' && !turn) return (b.closest('.bx-panel').outerHTML = panel(W[id], v));
+      if (act === 'work' && !inline) return sheet.work(W[id], panel(W[id]));
+      // settings have their own buttons
+      if (!turn) return;
       if (act === 'menu') turn.menu = !turn.menu;
       if (act === 'menu-copy') {
         turn.menu = false;
@@ -683,7 +737,6 @@ window.BOT = (function () {
       }
       if (act === 'used') turn.used = !turn.used;
       if (act === 'work') {
-        if (!inline) return sheet.work(W[id], panel(W[id]));
         turn.open = turn.open === id ? null : id;
         turn.tab = null;
       }
@@ -717,6 +770,7 @@ window.BOT = (function () {
       }
       if (act === 'retry' || act === 'latest') {
         const check = act === 'retry' && Q.get('show') === 'stale' && turn.state === 'fail';
+        if (turn.a.then) turn.a = ASK[turn.a.then];
         return check ? settle(turn, 'stale') : run(turn, SLOW);
       }
       if (act === 'keep') return settle(turn, 'fail');
@@ -725,6 +779,25 @@ window.BOT = (function () {
       if (act === 'settle') turn.on[i] = 'done';
       if (act === 'drop') turn.on[i] = 'dropped';
       if (act === 'undone') turn.on[i] = Q.get('show') === 'later' ? 'later' : 'undone';
+      if (act?.startsWith('job-')) {
+        const c = (turn.a.cards ?? [turn.a.card])[i ?? turn.jobAt];
+        if (act === 'job-on') turn.on[i] = 'on';
+        if (act === 'job-pause') turn.on[i] = 'paused';
+        if (act === 'job-edit') {
+          turn.was = turn.on[i] ?? c.st;
+          turn.jobAt = i;
+          turn.draft = turn.job ?? c.job;
+          turn.on[i] = 'edit';
+        }
+        if (act === 'job-back') turn.on[i] = turn.was;
+        if (act === 'job-day') turn.draft = JOBS.change(turn.draft, 'day', Number(v));
+        if (act === 'job-save') {
+          turn.job = turn.draft;
+          // before it was agreed to, an edit still has to be agreed to
+          turn.on[i] = turn.was === 'ask' ? 'ask' : turn.was === 'paused' ? 'paused' : 'on';
+        }
+        live.textContent = { 'job-on': t('jobOn'), 'job-pause': t('jobOff') }[act] ?? '';
+      }
       if (act === 'redo') turn.on[i] = null;
       if (act === 'again') {
         turn.on[i] = 'busy';
@@ -737,7 +810,7 @@ window.BOT = (function () {
         if (!inline)
           return v === 'edit'
             ? sheet.html(`${W[id].title}`, `<p class="bx-note bx-pad">${chars(id)}</p>${diff(id)}`)
-            : sheet.html('抖音', filled(id));
+            : sheet.html(P.douyin, filled(id));
         turn.view = turn.view === i ? null : i;
       }
       if (act === 'object') {
@@ -759,6 +832,15 @@ window.BOT = (function () {
       return paint(turn, false);
     }
     document.addEventListener('click', click);
+    thread.addEventListener('change', (e) => {
+      const key = e.target.dataset?.job;
+      const turn =
+        key && TURNS.find((x) => String(x.id) === e.target.closest('[data-turn]').dataset.turn);
+      if (!turn) return;
+      turn.draft = JOBS.change(turn.draft, key, e.target.value);
+      paint(turn, false);
+      thread.querySelector(`[data-job="${key}"]`)?.focus({ preventScroll: true });
+    });
     // the menu: held for a third of a second on the phone (as the app does), or the other mouse button
     const menu = (e) => {
       const el = e.target.closest?.('.bx-bub');
@@ -842,7 +924,11 @@ window.BOT = (function () {
           .insertAdjacentHTML('beforebegin', '<p class="bx-me bx-me--more">开头也口语一点</p>');
       },
       brief: () => {
-        const turn = add(null, ASK.brief, { sep: '今天 09:00', state: 'done', motion: false });
+        const turn = add(null, ASK.brief, {
+          sep: L('今天 09:00', '今天 09:00', 'Today 09:00'),
+          state: 'done',
+          motion: false,
+        });
         paint(turn, false);
         return turn;
       },
@@ -852,6 +938,36 @@ window.BOT = (function () {
         turn.muted = true;
         paint(turn, false);
       },
+      schedon: () => put('sched', 'done', { on: { 0: 'on' } }),
+      schededit: () => {
+        put('sched', 'done', { on: { 0: 'on' } });
+        thread.querySelector('[data-act="job-edit"]').click();
+      },
+      due: (key = 'due', state = 'done') => {
+        // by Monday "today" and "Wednesday" are dates
+        const date = { 今天: 17, 周三: 16, 周二: 15, 周一: 14 };
+        for (const w of Object.values(W))
+          if (w.status === 'published' && date[w.day]) w.day = `12 月 ${date[w.day]} 日`;
+        const turn = add(null, ASK[key], {
+          sep: L('週一 09:00 · 定期工作', '周一 09:00 · 定期工作', 'Monday 09:00 · Scheduled'),
+          state,
+          motion: false,
+        });
+        paint(turn, false);
+        return turn;
+      },
+      duepaused: () => {
+        SHOW.due();
+        thread.querySelector('[data-act="job-pause"]').click();
+        thread.scrollTop = thread.scrollHeight;
+      },
+      dueedit: () => {
+        SHOW.due();
+        thread.querySelector('[data-act="job-edit"]').click();
+        thread.scrollTop = thread.scrollHeight;
+      },
+      duefail: () => SHOW.due('duefail', 'fail'),
+      missed: () => SHOW.due('missed', 'fail'),
       dowork: () => ask(ASK.work.q),
       doweb: () => ask(ASK.web.q),
       picked: () => {
@@ -873,12 +989,16 @@ window.BOT = (function () {
       },
       time: () => {
         const turn = add(ASK.empty.q, ASK.empty, {
-          sep: '昨天 20:00',
+          sep: L('昨天 20:00', '昨天 20:00', 'Yesterday 20:00'),
           state: 'done',
           motion: false,
         });
         paint(turn, false);
-        const next = add(ASK.one.q, ASK.one, { sep: '今天 20:06', state: 'done', motion: false });
+        const next = add(ASK.one.q, ASK.one, {
+          sep: L('今天 20:06', '今天 20:06', 'Today 20:06'),
+          state: 'done',
+          motion: false,
+        });
         paint(next, false);
       },
     };
@@ -886,21 +1006,12 @@ window.BOT = (function () {
     thread.innerHTML = `<div class="bx"></div>`;
     thread.append(latest);
     if (show === 'home' || !(SHOW[show] || ASK[show]))
-      thread.querySelector('.bx').insertAdjacentHTML(
-        'beforebegin',
-        `<div class="bx bx-hello">${FACE}<div class="bx-starts">${(show === 'newhome'
-          ? [
-              ['first', ''],
-              ['can', ''],
-            ]
-          : HELLO
-        )
-          .map(
-            ([k, why]) =>
-              `<button type="button" data-act="hello" data-v="${k}"><b>${ASK[k].q}</b>${why ? `<small>${why}</small>` : ''}</button>`,
-          )
-          .join('')}</div></div>`,
-      );
+      thread
+        .querySelector('.bx')
+        .insertAdjacentHTML(
+          'beforebegin',
+          `<div class="bx bx-hello">${FACE}<div class="bx-starts">${(show === 'newhome' ? FIRST : HELLO).map(({ q, why }, n) => `<button type="button" data-act="hello" data-v="${n}"><b>${q}</b>${why ? `<small>${why}</small>` : ''}</button>`).join('')}</div></div>`,
+        );
     (SHOW[show] ?? (ASK[show] ? () => put(show) : SHOW.home))();
     button();
     return { submit, ask };

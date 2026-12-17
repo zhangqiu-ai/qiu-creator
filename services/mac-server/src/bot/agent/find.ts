@@ -9,6 +9,7 @@ import {
 import { fold } from '../../memory/retrieval.js';
 import { workGroupsOf } from '../../projects/project-groups.js';
 import type { DatedWork } from '../../works/work-service.js';
+import { hasDescription, missingOn } from './platform-text.js';
 import { clockOf, dayOf, RANGE_HELP, rangeOf, weekOf, type Range } from './time.js';
 import { ToolError, type Services, type ToolContext } from './tool.js';
 
@@ -100,6 +101,8 @@ export interface Found {
   undated: DatedWork[];
   range: Range | null;
   project: NamedProject | null;
+  /** Works the platform has no such field for, so neither filled nor empty. */
+  inapplicable: number;
 }
 
 const HOURS = /^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-4]):([0-5]\d)$/u;
@@ -163,18 +166,23 @@ export async function findWorks(f: Filter, ctx: ToolContext): Promise<Found> {
     const covers = coversOf(works, ctx);
     works = works.filter((w) => covers.has(w.id) === f.has_cover);
   }
+  let inapplicable = 0;
   const field = f.platform;
   if (field !== undefined) {
+    const fitting =
+      field.field === 'summary' ? works.filter((w) => hasDescription(field.name, w.type)) : works;
+    inapplicable = works.length - fitting.length;
+    works = fitting;
     const fits = await Promise.all(
-      works.map(async (w) => {
-        const view = await ctx.variants.get(w.id, field.name);
-        const missing = view.completion?.missing ?? [];
-        return missing.includes(field.field) !== field.filled;
-      }),
+      works.map(
+        async (w) =>
+          missingOn(await ctx.variants.get(w.id, field.name), w.type).includes(field.field) !==
+          field.filled,
+      ),
     );
     works = works.filter((_, i) => fits[i]);
   }
-  return { works, undated, range, project };
+  return { works, undated, range, project, inapplicable };
 }
 
 /** Cover versions of the works that have one. Opens each file, a page at a time. */

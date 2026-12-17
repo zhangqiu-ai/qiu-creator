@@ -3,11 +3,11 @@ import { ASSET_TEXT_MAX_BYTES, type AssetText } from '../shared/bridge.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type AssetResource = 'thumbnail' | 'stream';
+export type AssetResource = 'thumbnail' | 'stream' | 'work-thumbnail';
 
 /**
- * Map `qc-asset://thumbnail/<id>` or `qc-asset://stream/<id>` to the service
- * path it stands for. Anything else is refused, so the scheme cannot reach
+ * Map `qc-asset://thumbnail/<id>`, `qc-asset://stream/<id>` or
+ * `qc-asset://work-thumbnail/<work id>/<version>` to the service path it stands for. Anything else is refused, so the scheme cannot reach
  * other endpoints.
  */
 export function assetServicePath(url: string): { resource: AssetResource; path: string } | null {
@@ -19,6 +19,12 @@ export function assetServicePath(url: string): { resource: AssetResource; path: 
   }
   if (parsed.protocol !== 'qc-asset:') return null;
   const resource = parsed.hostname;
+  if (resource === 'work-thumbnail') {
+    if (parsed.search !== '' || parsed.hash !== '') return null;
+    const [, id = '', version = '', ...rest] = parsed.pathname.split('/');
+    if (!UUID.test(id) || !/^[\w-]{1,64}$/.test(version) || rest.length > 0) return null;
+    return { resource, path: `/api/v1/works/${id.toLowerCase()}/thumbnail?v=${version}` };
+  }
   if (resource !== 'thumbnail' && resource !== 'stream') return null;
   if (parsed.search !== '' || parsed.hash !== '') return null;
   const id = decodeURIComponent(parsed.pathname.replace(/^\//, ''));

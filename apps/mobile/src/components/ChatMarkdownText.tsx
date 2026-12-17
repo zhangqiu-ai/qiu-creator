@@ -1,5 +1,13 @@
-import React, { useMemo } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native';
+import React, { createContext, useContext, useMemo } from 'react';
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type TextStyle,
+} from 'react-native';
 import {
   parseInlineSpans,
   parseMarkdownBlocks,
@@ -17,6 +25,62 @@ export interface ChatMarkdownTextProps {
 }
 
 const BODY_SIZE = 15;
+
+/**
+ * A reply's `[n]` marks become small round numbers that open source n. Only a reply that has
+ * sources provides this; everywhere else `[1]` stays plain text.
+ */
+export const CiteContext = createContext<((n: number) => void) | null>(null);
+
+function CitedText(props: { text: string; size: number }): React.JSX.Element {
+  const cite = useContext(CiteContext);
+  const { theme } = useTheme();
+  if (cite === null) return <>{props.text}</>;
+  const parts = props.text.split(/(\[\d{1,2}\])/);
+  const dot = Math.round(props.size * 1.15);
+  return (
+    <>
+      {parts.map((part, i) => {
+        const m = /^\[(\d{1,2})\]$/.exec(part);
+        if (m === null) return <React.Fragment key={i}>{part}</React.Fragment>;
+        const n = Number(m[1]);
+        return (
+          <Pressable
+            key={i}
+            accessibilityRole="button"
+            accessibilityLabel={String(n)}
+            hitSlop={8}
+            onPress={() => {
+              cite(n);
+            }}
+          >
+            <View
+              style={[
+                styles.cite,
+                {
+                  width: dot,
+                  height: dot,
+                  borderRadius: dot / 2,
+                  backgroundColor: theme.isDark ? 'rgba(255,255,255,0.16)' : 'rgba(60,60,67,0.14)',
+                },
+              ]}
+            >
+              <Text
+                style={{
+                  fontSize: Math.round(props.size * 0.7),
+                  fontWeight: '600',
+                  color: theme.colors.ink2,
+                }}
+              >
+                {n}
+              </Text>
+            </View>
+          </Pressable>
+        );
+      })}
+    </>
+  );
+}
 
 const MONO_FONT = Platform.select({
   ios: 'Menlo',
@@ -59,7 +123,7 @@ function renderInlineSpans(
           </Text>
         );
       case 'text':
-        return <React.Fragment key={idx}>{span.text}</React.Fragment>;
+        return <CitedText key={idx} text={span.text} size={baseStyle.fontSize ?? BODY_SIZE} />;
     }
   });
 }
@@ -235,6 +299,7 @@ export function ChatMarkdownText({ text, color, size }: ChatMarkdownTextProps): 
 }
 
 const styles = StyleSheet.create({
+  cite: { alignItems: 'center', justifyContent: 'center', marginHorizontal: 2 },
   root: {
     gap: 8,
   },

@@ -1,5 +1,6 @@
 import type {
   AgentActivityEvent,
+  BotStreamEvent,
   ChangeEvent,
   ConversationStreamEvent,
 } from '@qiu-creator/contracts';
@@ -18,6 +19,8 @@ export type Subscribe = (
     onAgentActivity?: (event: AgentActivityEvent) => void;
     /** QC-209: 頁間 reply deltas and ends; no sequence number, never replayed. */
     onConversationStream?: (event: ConversationStreamEvent) => void;
+    /** QC-286: Bot reply blocks; no sequence number, never replayed. */
+    onBotStream?: (event: BotStreamEvent) => void;
   },
   options: { lastEventId?: number; signal: AbortSignal },
 ) => Promise<void>;
@@ -32,6 +35,8 @@ export interface EventRelayOptions {
   onAgentActivity?: (event: AgentActivityEvent) => void;
   /** QC-209: 頁間 reply blocks, passed straight on (they do not move `lastSeq`). */
   onConversationStream?: (event: ConversationStreamEvent) => void;
+  /** QC-286: Bot reply blocks, passed straight on (they do not move `lastSeq`). */
+  onBotStream?: (event: BotStreamEvent) => void;
   /** Reconnect delays in ms; the last one repeats. */
   backoffMs?: readonly number[];
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -132,6 +137,9 @@ export class EventRelay {
               },
               onConversationStream: (event) => {
                 this.options.onConversationStream?.(event);
+              },
+              onBotStream: (event) => {
+                this.options.onBotStream?.(event);
               },
             },
             { lastEventId: this.lastSeq, signal },
