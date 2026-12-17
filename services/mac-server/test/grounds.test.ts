@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   askedItems,
+  atPlace,
   claimIn,
   grounded,
   onlyGaps,
   onlyRepeats,
   proseLength,
+  presents,
+  tellsDeeds,
   withAsked,
   withGaps,
 } from '../src/ai/grounds.js';
@@ -645,6 +648,45 @@ describe('one section for the author’s own, one for the product', () => {
     );
     expect(out).toBe('土乾了再澆水。葉子黃了就剪掉，別心疼。');
   });
+
+  it.each([
+    ['順手挑掉爛根，再摻營養土。', '順手', true],
+    ['把爛根挑出來就不用擔心了，再摻營養土。', '就不用擔心了', true],
+    ['把爛根完全挑出來，再摻營養土。', '完全', false],
+    ['馬上把爛根挑出來，再摻營養土。', '馬上', false],
+  ])('lets a rewrite sound lighter, and nothing more: %s', async (text, extra, stays) => {
+    const source = '把爛根挑出來，再摻營養土。';
+    const item = { n: 1, about: 'changed', quote: source, extra, fix: '' };
+    const out = await grounded(
+      text,
+      source,
+      source,
+      () => Promise.resolve(JSON.stringify({ name: '', items: [item] })),
+      'zh-Hant',
+      'rewrite',
+    );
+    expect(out).toBe(stays ? text : source);
+  });
+
+  it('gives the sentence back when a cut would take what the author said with it', async () => {
+    const source = '裝盆的時候留兩指寬的邊，澆水才不會溢出來。';
+    const item = {
+      n: 1,
+      about: 'subject',
+      quote: source,
+      extra: '就妥妥的了',
+      fix: '裝盆時留出兩指寬的邊。',
+    };
+    const out = await grounded(
+      '裝盆時留出兩指寬的邊，澆水就妥妥的了。',
+      source,
+      source,
+      () => Promise.resolve(JSON.stringify({ name: '', items: [item] })),
+      'zh-Hant',
+      'rewrite',
+    );
+    expect(out).toBe(source);
+  });
 });
 
 describe('what was asked for', () => {
@@ -744,5 +786,202 @@ describe('what was asked for', () => {
     const out = withAsked(text, ask, `老周麵館\n${ask}`);
     expect(out.match(/六點半/gu)).toHaveLength(1);
     expect(out.split('## 先想好')[0]).toContain('【待補充：一個真實客戶的效果】');
+  });
+});
+
+describe('a shop, and what the author did', () => {
+  const none = (): Promise<string | null> => Promise.resolve(null);
+  const ask =
+    '介紹巷口的老林餃子館，給附近上班的人看。只賣兩種餃子：白菜豬肉、韭菜雞蛋，早上十點到晚上八點營業。寫上價格、地址，還有老闆對包餃子的講究。';
+  const sources = `巷口那家餃子館，中午就開始排隊\n${ask}`;
+
+  it.each([
+    ['巷口那家餃子館\n只賣兩種餃子，早上十點營業。', true],
+    ['週末市集\n介紹一下這個市集，週六下午兩點開始。', true],
+    ['店長排班不用再傳紙條：排班小程序使用介紹\n給餐館店長看。店裡用手寫表格。', false],
+    ['第一次開店要準備什麼\n', false],
+    ['圖書館怎麼佔座\n', false],
+    ['陽台種番茄\n澆水就好。', false],
+  ])('knows a place to go to: %s', (about, is) => {
+    expect(atPlace(about)).toBe(is);
+  });
+
+  it.each([
+    '怎么开一家奶茶店｜写给第一次创业的人，介绍选址、装修、证照的步骤。',
+    '公司年会活动怎么策划｜写给行政新人，介绍一下流程和常见问题。',
+    '去图书馆学习的五个好习惯｜推荐给准备考试的人。',
+    '逛博物馆前要做的功课｜写给带孩子的家长，介绍怎么提前预约。',
+    '周末带孩子去公园玩什么｜推荐几种不花钱的游戏。',
+    '社群活动运营三步法｜介绍拉新、促活、转化。',
+    '小红书探店笔记怎么写｜推荐几种开头写法，给新手博主看。',
+    '阳台变小花园｜推荐五种好养的花。',
+    '直播间活动话术｜介绍三种开场。',
+    '怎么办一场读书沙龙｜从定主题到报名，一步步讲清楚。',
+    '猫咪活动量不够怎么办｜介绍三种室内游戏。',
+    '养生馆老板怎么写朋友圈｜推荐五种写法。',
+    '第一次办生日派对，场地怎么选｜写给新手爸妈，餐厅和家里各有什么好处。',
+    '咖啡店里写作更专心吗｜写给在家办公的人，聊聊噪音和专注。',
+    '夜市摆摊新手须知｜写给想兼职的人，从进货讲到收摊。',
+    '看画展不再走马观花｜写给第一次看展的人，介绍先看什么后看什么。',
+    '民宿退订的那些事｜很多民宿提前三天可以退，写给爱旅行的人。',
+    '健身房办卡之前｜写给怕被推销的人，列出要问清楚的问题。',
+    '小店老板的记账入门｜写给不懂会计的人，每天晚上九点到十点花一小时。',
+    '周末逛展穿什么舒服｜博物馆一般周一闭馆，写给上班族。',
+    '孩子第一次听音乐会｜写给家长，介绍礼仪和提前准备。',
+    '社区活动没人来｜写给居委会新人，分析原因和改进办法。',
+    '我在咖啡店打工三年学到的事｜我每天早上六点到下午两点上班，写给想打工的学生。',
+    '餐厅里带娃不崩溃｜推荐几个小玩具。',
+    '租一间小店之前｜写给想创业的人，合同里哪些条款要看。',
+    '酒店前台最怕遇到的客人｜写给想入行的年轻人，讲讲日常。',
+    '带爸妈逛花市｜写给子女，挑花和养花都讲一点。',
+    '农场实习一个月学会的事｜写给农学专业的学生。',
+    '看演出前先吃点什么｜演唱会一般七点半开始，写给怕饿的人。',
+    '咖啡馆装修省钱清单｜写给第一次开店的人，按先后顺序列。',
+    '图书馆的书怎么才不会逾期｜写给总忘记还书的人。',
+    '老小区的菜场越来越少｜写给关心社区的人，分析原因。',
+    '办完婚礼才知道的五件事｜写给准备结婚的人，从订酒店讲起。',
+    '餐厅服务员怎么记住客人点的菜｜写给刚上班的新人。',
+    '公司团建去哪儿都有人不满意｜写给行政，讲讲怎么收集意见。',
+    '夏天开花店最难的是保鲜｜写给同行，早上五点到七点去进货最好。',
+    '展会上怎么跟陌生人搭话｜给内向的销售看。',
+  ])('takes a text in general for no shop: %s', (topic) => {
+    expect(atPlace(topic.replace('｜', '\n'))).toBe(false);
+    expect(presents(topic.replace('｜', '\n'))).toBe(false);
+  });
+
+  it.each([
+    '巷口那家面馆，中午十一点就开始排队｜介绍巷口的老周面馆，给附近上班的人看。只卖三种面：牛肉面、葱油拌面、雪菜肉丝面，中午十一点到两点营业。写上每种面的价格、地址。',
+    '巷口新开的老周面馆｜写给住附近的街坊。老周面馆十二月初开业，卖牛肉面和葱油拌面，早上六点半开门，店里八张桌子。',
+    '城西新开的旧书店，周末可以坐一下午｜写给喜欢逛书店的人。半页旧书店十月开业，在城西纺织厂旧址二楼，一共四千多本旧书，周一休息。',
+    '周六的社区跳蚤市集，把闲置带来换｜介绍社区跳蚤市集，给小区邻居看。这周六下午两点到五点，在中心花园，免费摆摊，自带垫子。',
+    '新开的花店｜地址在南门，卖鲜花',
+    '山脚下的云间民宿｜一共六间房，位于青溪村口，十月开业。写上房价。',
+    '来听一场关于种树的讲座｜12月20日下午三点开始，在社区活动中心。写上怎么报名。',
+    '老林修表铺还开着｜开在北街三十年了，每天上午九点到下午五点营业。',
+    '周日下午来换书｜我们办读书沙龙，这周日14:00到16:00，在二楼阅览室。写给喜欢读书的邻居。',
+    '小区门口多了一家烘焙店｜上个月新开的，卖吐司和贝果，周二休息。',
+    '怎么去老周面馆不用等位｜老周面馆中午十一点到两点营业，地址在巷口。',
+    '转角的小酒馆换了菜单｜上周三重新开业，晚上六点到十二点营业，卖三种精酿。',
+    '这周日来公园放风筝｜风筝活动这周日上午九点半开始，在滨江公园南门集合。',
+    '阿梅裁缝铺｜在和平路12号，改裤脚二十分钟可以取。',
+    '校门口的旧物展｜12月18日到20日，在美术楼一层，免费参观。',
+    '我开的小面馆｜我开的面馆在学校后门，早上七点开门，卖热干面。',
+    '住进山里的一晚｜介绍半山民宿，一共八间房，地址在石桥村，晚上十点关大门。',
+  ])('knows one shop or one event by what only it has: %s', (topic) => {
+    expect(atPlace(topic.replace('｜', '\n'))).toBe(true);
+  });
+
+  it.each([
+    '介绍我们的民宿｜写上房价和地址。',
+    '四周写作训练营介绍｜每周一篇，有人改稿。写上价格。',
+  ])('is as strict with one that comes without facts: %s', (topic) => {
+    expect(atPlace(topic.replace('｜', '\n'))).toBe(false);
+    expect(presents(topic.replace('｜', '\n'))).toBe(true);
+  });
+
+  it('leaves what anyone knows in a text about no one thing', async () => {
+    const about = '逛博物馆前要做的功课\n写给带孩子的家长，介绍怎么提前预约。';
+    const text =
+      '## 公园里的免费游戏\n\n找树叶不用道具。\n\n## 怎么预约\n\n先注册账号，再选日期。提交后会收到二维码，入场时出示。门票要80元。';
+    const said = (name: string) => () => Promise.resolve(JSON.stringify({ name, items: [] }));
+    const out = await grounded(text, '', about, said(''), 'zh-Hans');
+    expect(out).toContain('## 公园里的免费游戏');
+    expect(out).toContain('先注册账号，再选日期。提交后会收到二维码，入场时出示。');
+    expect(out).not.toContain('80元');
+    // Of one thing by name, how it works is the author's to say.
+    expect(await grounded(text, '', about, said('城东博物馆'), 'zh-Hans')).not.toContain('二维码');
+  });
+
+  it('writes an hour one way, and no name on a line of its own', async () => {
+    const text =
+      '## 午饭吃什么\n\n出门前总在想吃什么。外卖常常送晚。\n\n## 老周面馆\n\n巷口的老周面馆\n中午十1点到两点营业。';
+    const note = '介绍巷口的老周面馆。中午十一点到两点营业。';
+    const out = await grounded(text, '', `巷口那家面馆\n${note}`, none, 'zh-Hans');
+    expect(out.split('## 老周面馆')[1]?.trim()).toBe('中午十一点到两点营业。');
+  });
+
+  it('does not ask for what the text is about', () => {
+    expect(askedItems(ask)).toEqual(['價格', '地址', '老闆對包餃子的講究']);
+    const gap = '## 只賣兩種餃子\n\n只賣兩種餃子。\n\n【待補充：巷口的老林餃子館】';
+    expect(withAsked(gap, ask, sources)).not.toContain('【待補充：巷口的老林餃子館】');
+  });
+
+  it('says nothing of how it is to go there', async () => {
+    const text = [
+      '## 到了中午就發愁',
+      '',
+      '開完會才想起還沒吃飯。外賣常常送晚。店裡的座位還比較充裕。點單之後不用等太久。【待補充：價格】',
+      '',
+      '## 香飄十里的老林餃子館，只賣兩種餃子',
+      '',
+      '早上十點到晚上八點營業，每天這時店門口就會聚起人群。只賣兩種餃子：白菜豬肉、韭菜雞蛋。皮薄餡大，一口咬下去很滿足。',
+      '',
+      '## 避開高峰才吃得踏實',
+      '',
+      '有經驗的人往往十一點剛過就出門。晚了只能站在門口的凳子上等。',
+    ].join('\n');
+    const out = await grounded(text, '', sources, none, 'zh-Hant');
+    expect(out.trim()).toBe(
+      [
+        '## 到了中午就發愁',
+        '',
+        '開完會才想起還沒吃飯。外賣常常送晚。',
+        '',
+        '## 只賣兩種餃子',
+        '',
+        '早上十點到晚上八點營業。只賣兩種餃子：白菜豬肉、韭菜雞蛋。',
+      ].join('\n'),
+    );
+  });
+
+  it("keeps every fact of an event, short as it is, and the reader's day", async () => {
+    const about =
+      '介紹社區跳蚤市集，給鄰居看。這週六下午兩點到五點，在中心花園，免費擺攤，自帶墊子。寫上怎麼報名。';
+    const all = `週六的社區跳蚤市集\n${about}`;
+    const text = [
+      '## 東西越堆越多',
+      '',
+      '每到週六下午，衣櫃總是塞得滿滿的。丟掉可惜，送人又不知道問誰。很多人只好繼續留著。',
+      '',
+      '## 社區跳蚤市集',
+      '',
+      '這週六下午兩點到五點，歡迎大家一起來玩。擺攤完全免費，攤位先到先得。',
+    ].join('\n');
+    const out = withAsked(await grounded(text, '', all, none, 'zh-Hant'), about, all);
+    expect(out).toContain('丟掉可惜，送人又不知道問誰。');
+    expect(out).toMatch(/擺攤完全免費|免費擺攤/u);
+    expect(out).toContain('自帶墊子');
+    expect(out).toContain('在中心花園');
+    expect(out).toContain('【待補充：怎麼報名】');
+    expect(out).not.toMatch(/先到先得|一起來玩/u);
+  });
+
+  it('says what the author did where a time was all that was left', async () => {
+    const about = '介紹老林餃子館。早上六點半開門，賣兩種餃子。';
+    const all = `巷口那家餃子館\n${about}`;
+    const text =
+      '## 早起的人\n\n出門太早常常沒東西吃。\n\n## 老林餃子館\n\n清晨六點半，大門就會準時打開迎接街坊。賣兩種餃子。';
+    const out = withAsked(await grounded(text, '', all, none, 'zh-Hant'), about, all);
+    expect(out).not.toContain('清晨六點半。');
+    expect(out).toContain('早上六點半開門');
+  });
+
+  it('asks nothing nobody raised when it goes on', async () => {
+    const source = '蔬菜放抽屜裡，先擦乾再裝袋。';
+    const text = '【待補充：袋子的種類】\n\n快過期的挪到前面，先用前面的。';
+    expect(await grounded(text, source, `冰箱\n${source}`, none, 'zh-Hant', 'continue')).toBe(
+      '快過期的挪到前面，先用前面的。',
+    );
+  });
+
+  it('goes on with what the author did only as far as they told it', async () => {
+    const source =
+      '上週六我把陽台收拾了一遍，分兩步。\n\n第一步清舊花盆，裂了的扔掉兩個。\n\n第二步裝滴灌。';
+    expect(tellsDeeds(source)).toBe(true);
+    expect(tellsDeeds('陽台種番茄很簡單。去年我種了三盆。澆水要看土。盆底要有洞。')).toBe(false);
+    const going = (text: string) =>
+      grounded(text, source, `收拾陽台\n${source}`, none, 'zh-Hant', 'continue');
+    expect(onlyGaps(await going('主管道沿著牆角用卡扣釘好，滴頭直接扎進土裡。'))).toBe(true);
+    expect(await going('裂了的扔掉兩個。')).toBe('');
   });
 });

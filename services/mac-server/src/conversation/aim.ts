@@ -528,6 +528,25 @@ export function aimOf(message: string, markdown: string, target: BodyTarget): Ai
 }
 
 /**
+ * The words of the one part a message names, as the text has them. 「第三段」 is
+ * counted, and a model looks for 「第三步」. Null when there is no one part.
+ */
+export function aimedText(aim: Aim, markdown: string): string | null {
+  const [only] = aim.parts;
+  if (only === undefined || aim.parts.length > 1 || aim.missing || aim.vague || aim.name === '')
+    return null;
+  const units = unitsOf(markdown).filter((_, i) => only.units.has(i));
+  const text = units
+    .map((u) => {
+      const said = sentencesOf(u.text).map((s) => s.text);
+      const left = said.filter((s) => !only.keep.includes(s));
+      return left.length === said.length ? u.text : left.join('');
+    })
+    .join('\n\n');
+  return text === '' || text.length > 3000 ? null : text;
+}
+
+/**
  * The target a reply works on: the one sent, or the whole text when the
  * message names a part that is not in it.
  */

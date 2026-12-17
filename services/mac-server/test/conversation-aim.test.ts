@@ -1,6 +1,7 @@
 import type { BodyTarget } from '@qiu-creator/contracts';
 import { describe, expect, it } from 'vitest';
-import { aimedTarget, aimOf, strayOf } from '../src/conversation/aim.js';
+import { aimedTarget, aimedText, aimOf, strayOf } from '../src/conversation/aim.js';
+import { aimLine, strayRedoLine } from '../src/conversation/conversation-prompts.js';
 
 const TITLE = '# 陽台種薄荷';
 const ONE = '薄荷很好養。春天最適合開始。';
@@ -50,6 +51,25 @@ describe('the part a message names', () => {
       expect(aimOf(message, TEXT, FULL)).toBeNull();
     },
   );
+
+  it('gives the words of the part: 「第三段」 is counted, not 「第三步」', () => {
+    const passage = (message: string) => {
+      const aim = aimOf(message, TEXT, FULL);
+      return aim === null ? null : aimedText(aim, TEXT);
+    };
+    expect(passage('第三段改得輕鬆一點')).toBe(S2);
+    expect(passage('第三步改得輕鬆一點')).toBe(S3);
+    expect(passage('刪掉第二步裡摻營養土那句')).toBe('可以摻一點營養土。');
+    expect(passage('平常照顧那一節精簡一下')).toBe([CARE, CARE1, END].join('\n\n'));
+    expect(passage('囉嗦的那句刪掉')).toBeNull();
+    expect(passage('除了第一段，其他都縮短')).toBeNull();
+
+    const aim = aimOf('第三段改得輕鬆一點', TEXT, FULL);
+    if (aim === null) throw new Error('names a part');
+    expect(aimLine(aim, true, S2).join('\n')).toContain(`<要改的段落>\n${S2}\n</要改的段落>`);
+    expect(strayRedoLine({ why: 'elsewhere', texts: [S3] }, S2)).toContain(S2);
+    expect(strayRedoLine({ why: 'elsewhere', texts: [S3] }, null)).not.toContain('要改的段落');
+  });
 
   it('says what is not there, and not what is to be added', () => {
     expect(aimOf('第五步寫短一點', TEXT, FULL)).toMatchObject({ missing: true, name: '第五步' });
