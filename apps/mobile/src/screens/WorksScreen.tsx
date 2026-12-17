@@ -37,7 +37,15 @@ import { SymbolIcon } from '../components/SymbolIcon';
 import { WorkMetaSheet } from '../components/WorkMetaSheet';
 import { WorksHeader, worksHeaderClearance } from '../components/WorksHeader';
 import { formatDateTime, useLocale, t } from '../i18n';
+import { af } from '../i18n/aiFill';
 import { subscribeArticles } from '../lib/articleFilter';
+import {
+  FILTER_TYPES,
+  rememberType,
+  rememberedType,
+  toggleType,
+  type FilterType,
+} from '../lib/worksType';
 import { formatApiError } from '../lib/client';
 import { rewriteMediaOrigin } from '../lib/endpointRouter';
 import { formatRelativeTime, projectColor, workStatusLabel, workTypeLabel } from '../lib/format';
@@ -111,7 +119,11 @@ export function WorksScreen({
   const topInset = headerTitle === undefined ? insets.top : 0;
   const headerClearance = worksHeaderClearance(topInset);
 
-  const [articlesOnly, setArticlesOnly] = useState(false);
+  const [typeFilter, setTypeFilterState] = useState<FilterType | null>(null);
+  const setTypeFilter = useCallback((value: FilterType | null) => {
+    if (value !== null) rememberType(value);
+    setTypeFilterState(value);
+  }, []);
   const [articleRequest, setArticleRequest] = useState<{ projectId: string | null }>();
   const [internalProjectId, setInternalProjectId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<WorkStatus | null>(null);
@@ -148,7 +160,7 @@ export function WorksScreen({
   useLayoutEffect(
     () =>
       subscribeArticles((request) => {
-        setArticlesOnly(true);
+        setTypeFilter('article');
         setSearchOpen(false);
         setSearchQuery('');
         setStatusFilter(null);
@@ -178,11 +190,11 @@ export function WorksScreen({
           project_id: activeProjectId ?? undefined,
           status: statusFilter ?? undefined,
           q: query || undefined,
-          type: articlesOnly ? 'article' : undefined,
+          type: typeFilter ?? undefined,
         },
         sortBy,
       ),
-    [client, activeProjectId, statusFilter, query, articlesOnly, sortBy, articleRequest],
+    [client, activeProjectId, statusFilter, query, typeFilter, sortBy, articleRequest],
   );
   const {
     items: works,
@@ -247,7 +259,7 @@ export function WorksScreen({
   }, [projects]);
 
   const hasActiveFilter =
-    query !== '' || statusFilter !== null || articlesOnly || activeProjectId !== null;
+    query !== '' || statusFilter !== null || typeFilter !== null || activeProjectId !== null;
   const listData = status === 'unconfigured' ? [] : works;
 
   const executeSwipeTrash = async (item: WorkListItem, swipeable: SwipeableMethods) => {
@@ -447,23 +459,21 @@ export function WorksScreen({
     })),
     // The search field takes the place of the segments, so the choice moves in here.
     ...(searchOpen
-      ? [
-          {
-            key: 'articles',
-            label: workTypeLabel('article'),
-            selected: articlesOnly,
-            group: true,
-            onPress: () => {
-              setArticlesOnly((value) => !value);
-            },
+      ? FILTER_TYPES.map((value, index) => ({
+          key: `type-${value}`,
+          label: workTypeLabel(value),
+          selected: typeFilter === value,
+          group: index === 0,
+          onPress: () => {
+            setTypeFilter(toggleType(typeFilter, value));
           },
-        ]
+        }))
       : []),
   ];
   const filterSummary = [
     t(sortBy === 'updated_at' ? 'mobile.worksSortUpdated' : 'mobile.worksSortCreated'),
     statusFilter === null ? t('mobile.statusAll') : workStatusLabel(statusFilter),
-    ...(searchOpen && articlesOnly ? [workTypeLabel('article')] : []),
+    ...(searchOpen && typeFilter !== null ? [workTypeLabel(typeFilter)] : []),
   ].join(', ');
 
   const listHeader = (
@@ -511,6 +521,9 @@ export function WorksScreen({
     </View>
   );
 
+  // Only the type is narrowing the list: say so rather than "no match".
+  const onlyTypeFilter =
+    typeFilter !== null && query === '' && statusFilter === null && activeProjectId === null;
   const listEmpty =
     status === 'unconfigured' ? (
       <EmptyState
@@ -535,9 +548,21 @@ export function WorksScreen({
     ) : (
       <EmptyState
         icon="doc.text"
-        title={hasActiveFilter ? t('mobile.worksEmptyFilterTitle') : t('mobile.worksEmptyAllTitle')}
+        title={
+          typeFilter !== null
+            ? af(onlyTypeFilter ? 'typeEmptyTitle' : 'typeEmptyFilterTitle', {
+                type: workTypeLabel(typeFilter),
+              })
+            : hasActiveFilter
+              ? t('mobile.worksEmptyFilterTitle')
+              : t('mobile.worksEmptyAllTitle')
+        }
         description={
-          hasActiveFilter ? t('mobile.worksEmptyFilterDesc') : t('mobile.worksEmptyAllDesc')
+          onlyTypeFilter
+            ? af('typeEmptyDesc')
+            : hasActiveFilter
+              ? t('mobile.worksEmptyFilterDesc')
+              : t('mobile.worksEmptyAllDesc')
         }
         actionLabel={!hasActiveFilter ? t('mobile.worksNewBtn') : undefined}
         onAction={
@@ -649,10 +674,13 @@ export function WorksScreen({
         topInset={topInset}
         locale={locale}
         title={headerTitle ?? t('mobile.headerWorks')}
-        articlesOnly={articlesOnly}
-        onArticlesOnly={setArticlesOnly}
+        typeFilter={typeFilter}
+        shownType={typeFilter ?? rememberedType()}
+        onTypeFilter={setTypeFilter}
         menuItems={menuItems}
-        filtered={statusFilter !== null || sortBy !== 'updated_at' || (searchOpen && articlesOnly)}
+        filtered={
+          statusFilter !== null || sortBy !== 'updated_at' || (searchOpen && typeFilter !== null)
+        }
         filterSummary={filterSummary}
         searching={searchOpen}
         query={searchQuery}

@@ -2,10 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { t } from '../i18n';
+import { af } from '../i18n/aiFill';
 import { workTypeLabel } from '../lib/format';
 import { hapticLight, hapticSelection } from '../lib/haptics';
 import { TAB_LENS_SPRING } from '../lib/tabLens';
 import { useReducedMotion } from '../lib/useReducedMotion';
+import { FILTER_TYPES, type FilterType } from '../lib/worksType';
 import { pickCopy } from '../lib/workTrash';
 import { chatPalette } from '../theme/chatPalette';
 import { useTheme } from '../theme/theme';
@@ -30,8 +32,11 @@ export interface WorksHeaderProps {
   topInset: number;
   locale: string;
   title: string;
-  articlesOnly: boolean;
-  onArticlesOnly: (value: boolean) => void;
+  /** The type the list is narrowed to; null is all works. */
+  typeFilter: FilterType | null;
+  /** The type the second segment names: the current one, or the one "All" goes back to. */
+  shownType: FilterType;
+  onTypeFilter: (value: FilterType | null) => void;
   /** Filter and sort choices; picking one closes the menu. */
   menuItems: GlassMenuEntry[];
   /** A filter or an order other than the usual one is on; `filterSummary` says which. */
@@ -55,8 +60,9 @@ export function WorksHeader({
   topInset,
   locale,
   title,
-  articlesOnly,
-  onArticlesOnly,
+  typeFilter,
+  shownType,
+  onTypeFilter,
   menuItems,
   filtered,
   filterSummary,
@@ -75,6 +81,8 @@ export function WorksHeader({
   const filterRef = useRef<React.ComponentRef<typeof View>>(null);
   const [anchor, setAnchor] = useState<GlassMenuAnchor | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [typeAnchor, setTypeAnchor] = useState<GlassMenuAnchor | null>(null);
+  const [typeMenuOpen, setTypeMenuOpen] = useState(false);
   const menuTitle = pickCopy(locale, {
     zhHant: '篩選與排序',
     zhHans: '筛选与排序',
@@ -167,11 +175,21 @@ export function WorksHeader({
             <GlassSegments
               labels={[
                 pickCopy(locale, { zhHant: '全部', zhHans: '全部', en: 'All' }),
-                workTypeLabel('article'),
+                workTypeLabel(shownType),
               ]}
-              index={articlesOnly ? 1 : 0}
+              index={typeFilter === null ? 0 : 1}
+              // The type segment is a menu once it is the one chosen.
+              menuIndex={1}
+              hints={[
+                undefined,
+                af(typeFilter === null ? 'typeSegmentHintAll' : 'typeSegmentHint'),
+              ]}
               onIndex={(index) => {
-                onArticlesOnly(index === 1);
+                onTypeFilter(index === 0 ? null : shownType);
+              }}
+              onMenu={(anchor) => {
+                setTypeAnchor(anchor);
+                setTypeMenuOpen(true);
               }}
             />
             <View pointerEvents="box-none" style={[styles.side, styles.trailing]}>
@@ -215,6 +233,24 @@ export function WorksHeader({
           setMenuOpen(false);
         }}
       />
+      <GlassHeaderMenu
+        open={typeMenuOpen}
+        anchor={typeAnchor}
+        title={af('typeMenuTitle')}
+        items={FILTER_TYPES.map((value) => ({
+          key: `type-${value}`,
+          label: workTypeLabel(value),
+          selected: typeFilter === value,
+          onPress: () => {
+            hapticSelection();
+            setTypeMenuOpen(false);
+            onTypeFilter(value);
+          },
+        }))}
+        onDismiss={() => {
+          setTypeMenuOpen(false);
+        }}
+      />
     </View>
   );
 }
@@ -223,11 +259,18 @@ export function WorksHeader({
 function GlassSegments({
   labels,
   index,
+  menuIndex,
+  hints,
   onIndex,
+  onMenu,
 }: {
   labels: readonly string[];
   index: number;
+  /** This segment carries a chevron, and a tap on it while chosen opens a menu. */
+  menuIndex: number;
+  hints: readonly (string | undefined)[];
   onIndex: (index: number) => void;
+  onMenu: (anchor: GlassMenuAnchor) => void;
 }): React.JSX.Element {
   const {
     theme: { isDark, colors },
@@ -238,6 +281,7 @@ function GlassSegments({
   const x = useSharedValue(0);
   const width = useSharedValue(0);
   const placed = useRef(false);
+  const segmentRefs = useRef<Record<number, React.ComponentRef<typeof View> | null>>({});
 
   useEffect(() => {
     if (slot === undefined) return;
@@ -252,7 +296,11 @@ function GlassSegments({
   }));
 
   return (
-    <FloatingGlassCapsule accessibilityRole="tablist" testID="works-segments">
+    <FloatingGlassCapsule
+      accessibilityRole="tablist"
+      testID="works-segments"
+      style={styles.segments}
+    >
       <Animated.View
         pointerEvents="none"
         style={[
@@ -263,15 +311,27 @@ function GlassSegments({
       />
       {labels.map((label, i) => (
         <Pressable
-          key={label}
+          key={i}
+          ref={(node) => {
+            segmentRefs.current[i] = node;
+          }}
+          collapsable={false}
           accessibilityRole="tab"
           accessibilityLabel={label}
+          accessibilityHint={hints[i]}
           accessibilityState={{ selected: i === index }}
           onLayout={({ nativeEvent: { layout } }) => {
             setSlots((all) => ({ ...all, [i]: { x: layout.x, width: layout.width } }));
           }}
           onPress={() => {
-            if (i === index) return;
+            if (i === index) {
+              if (i !== menuIndex) return;
+              hapticLight();
+              segmentRefs.current[i]?.measureInWindow((x, y, width, height) => {
+                onMenu({ x, y, width, height });
+              });
+              return;
+            }
             hapticSelection();
             onIndex(i);
           }}
@@ -284,6 +344,9 @@ function GlassSegments({
           >
             {label}
           </Text>
+          {i === menuIndex && (
+            <SymbolIcon name="chevron.down" size={11} color={colors.ink2} weight="bold" />
+          )}
         </Pressable>
       ))}
     </FloatingGlassCapsule>
@@ -316,9 +379,12 @@ const styles = StyleSheet.create({
   // Equal sides keep the middle capsule centred on the page.
   side: {
     flex: 1,
+    minWidth: FLOATING_BUTTON_SIZE,
     alignItems: 'flex-start',
   },
+  // Search and new: never narrower than the two buttons, so a long type name cannot cover them.
   trailing: {
+    minWidth: FLOATING_BUTTON_SIZE * 2,
     alignItems: 'flex-end',
   },
   dot: {
@@ -342,6 +408,10 @@ const styles = StyleSheet.create({
     height: '100%',
     fontSize: 16,
   },
+  // A long type name or a large text size gives way in the middle, not into the buttons.
+  segments: {
+    flexShrink: 1,
+  },
   segmentPill: {
     position: 'absolute',
     left: 0,
@@ -353,8 +423,11 @@ const styles = StyleSheet.create({
   segment: {
     height: FLOATING_BUTTON_SIZE,
     minWidth: 66,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     marginHorizontal: 4,
+    flexDirection: 'row',
+    flexShrink: 1,
+    gap: 5,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -6,6 +6,17 @@ type Copy = readonly [traditional: string, simplified: string, english: string];
 const index = { 'zh-Hant': 0, 'zh-Hans': 1, en: 2 } as const satisfies Record<Locale, number>;
 
 const messages = {
+  // Works page type filter
+  typeMenuTitle: ['作品類型', '作品类型', 'Work type'],
+  typeSegmentHint: ['再點一下可選擇類型', '再点一下可选择类型', 'Tap again to choose a type'],
+  typeSegmentHintAll: ['點一下只看這個類型', '点一下只看这个类型', 'Tap to show only this type'],
+  typeEmptyTitle: ['還沒有{type}', '还没有{type}', 'No {type} yet'],
+  typeEmptyDesc: [
+    '這個類型下還沒有作品。點「全部」或換一個類型看看。',
+    '这个类型下还没有作品。点“全部”或换一个类型看看。',
+    'There are no works of this type yet. Tap All or pick another type.',
+  ],
+  typeEmptyFilterTitle: ['找不到符合的{type}', '找不到符合的{type}', 'No matching {type}'],
   // Field buttons
   btnFill: ['AI 填充', 'AI 填充', 'Fill with AI'],
   btnOptimize: ['優化{field}', '优化{field}', 'Improve {field}'],
