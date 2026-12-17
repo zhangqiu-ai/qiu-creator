@@ -1,29 +1,3 @@
-## QC-274: 手機版創作、適配、發布的 AI 介面
-
-**Priority:** P0 | **Assignee:** qc-bugfix | **Tags:** frontend, mobile
-
-依 PT-20261216-001。QC-272 交付後開工，只改 apps/mobile；接 QC-266 的契約。
-
-## QC-265: 盤查創作、適配、發布的 AI 功能缺口
-
-**Priority:** P0 | **Assignee:** qc-test | **Tags:** frontend, backend
-
-使用者 2026-12-16 要求全面檢查並補齊 AI 功能，做到成品可直接用。三種作品、四個平台、三個階段逐欄實測，交缺口表。
-
-## QC-266: AI 填充後端：素材來源、平台規則、多平台
-
-**Priority:** P0 | **Assignee:** qc-backend | **Tags:** backend
-
-影片分析納入素材；超限自動重寫，仍超限不寫入；各欄填入、優化、縮短；可一次填多個平台。併入 QC-083。
-
-## QC-268: 創作、適配、發布完整 AI 體驗原型與實作
-
-**Priority:** P0 | **Assignee:** qc-prototype → qc-frontend | **Tags:** prototype, frontend, mobile
-
-每個欄位旁直接有 AI 按鈕、一鍵補齊、發布檢查就地修正。原型經使用者看過後實作。
-
-原型已全部核准（PT-20261216-001）。qc-frontend 依序做 Mac 適配、發布、創作；手機版見 QC-274。
-
 ## QC-033: Mac 生產可用實機驗收
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3
