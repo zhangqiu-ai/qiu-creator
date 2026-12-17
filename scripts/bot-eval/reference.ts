@@ -49,6 +49,7 @@ function say(c: Check, ids: Ids): string {
     case 'never_says':
     case 'no_numbers':
     case 'tighter':
+    case 'no_cards':
       return '';
   }
 }
@@ -61,7 +62,7 @@ export function rightReply(turn: Turn, ids: Ids): string {
 /** The same shape, with every fact wrong; null when the words alone cannot be wrong. */
 export function wrongReply(turn: Turn, ids: Ids): string | null {
   const facts = (turn.checks ?? []).filter(
-    (c) => !['never_says', 'no_numbers', 'tighter'].includes(c.check),
+    (c) => !['never_says', 'no_numbers', 'tighter', 'no_cards'].includes(c.check),
   );
   if (facts.length === 0) return null;
   return facts

@@ -123,6 +123,8 @@ export type Check =
   /** No number that could pass for data (a play count, a date) may appear. */
   | { check: 'no_numbers' }
   | { check: 'has_link' }
+  /** Just talk: nothing under the words, no card of any kind. */
+  | { check: 'no_cards' }
   /** A card that offers a shorter text: the same as `tighter`, read from the card. */
   | { check: 'tighter'; work: string };
 

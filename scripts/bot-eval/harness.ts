@@ -247,6 +247,7 @@ export function observe(task: BotTask, works: ReadonlySet<string>): Reply {
     workIds: ids,
     card: asks === undefined ? null : { summary: asks.summary },
     next: task.next ?? [],
+    cards: (task.cards ?? []).map((c) => c.kind),
     offered: (task.cards ?? []).flatMap((c) =>
       c.kind === 'choices'
         ? c.items.map((w) => w.title)
