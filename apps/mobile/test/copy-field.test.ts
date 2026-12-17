@@ -1,52 +1,63 @@
+import type { PublishCopy } from '@qiu-creator/contracts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { publishCopy } from '../../../packages/contracts/src/publish-copy.ts';
-import { copyTexts as copyTextsWith, writeToClipboard } from '../src/lib/copyField.ts';
+import {
+  copyTexts as copyTextsWith,
+  writeToClipboard,
+  type CopySource,
+} from '../src/lib/copyField.ts';
 
-const copyTexts = (source: Parameters<typeof copyTextsWith>[0]) =>
-  copyTextsWith(source, publishCopy);
+// The wording rules (the # on tags, the blank lines, skipping what the description already
+// says, placeholder titles) are the shared publishCopy and are tested in packages/contracts.
+// Here a recording stand-in shows what the phone hands it and what comes back.
+const seen: CopySource[] = [];
+const format = (source: CopySource): PublishCopy => {
+  seen.push(source);
+  return {
+    title: source.title,
+    summary: source.summary ?? '',
+    tags: source.tags.map((tag) => `#${tag}`).join(' '),
+    all: 'ALL',
+  };
+};
+const copyTexts = (source: CopySource) => copyTextsWith(source, format);
 
 const source = { title: '阳台薄荷', summary: '选通风的位置', tags: ['薄荷', '阳台'] };
 
-void test('tags are copied with their # and all three come together', () => {
+void test('the shared format decides the text, the phone adds nothing', () => {
   const copy = copyTexts(source);
-  assert.equal(copy.title, '阳台薄荷');
-  assert.equal(copy.summary, '选通风的位置');
-  assert.equal(copy.tags, '#薄荷 #阳台');
-  assert.equal(copy.all, '阳台薄荷\n\n选通风的位置\n\n#薄荷 #阳台');
+  assert.deepEqual(copy, {
+    title: '阳台薄荷',
+    summary: '选通风的位置',
+    tags: '#薄荷 #阳台',
+    all: 'ALL',
+  });
 });
 
-void test('what is copied is what is passed: a value following the work, typed text not yet saved', () => {
-  // the screen passes the field's current text; a typed, unsaved title wins over the saved one
-  assert.equal(copyTexts({ ...source, title: '刚打的标题' }).title, '刚打的标题');
-  assert.equal(copyTexts({ ...source, summary: '刚打的描述' }).all.includes('刚打的描述'), true);
+void test('what is passed is what is on screen: typed text not yet saved, tags as typed', () => {
+  seen.length = 0;
+  copyTexts({ ...source, title: '刚打的标题', tags: ['半截'] });
+  assert.equal(seen[0].title, '刚打的标题');
+  assert.deepEqual(seen[0].tags, ['半截']);
 });
 
-void test('an empty field has nothing to copy, and the others still do', () => {
-  const copy = copyTexts({ title: '', summary: '   ', tags: [] });
-  assert.equal(copy.title, '');
-  assert.equal(copy.summary, '');
-  assert.equal(copy.tags, '');
-  assert.equal(copy.all, '');
-  const onlyTags = copyTexts({ title: '', summary: null, tags: ['a'] });
-  assert.equal(onlyTags.tags, '#a');
-  assert.equal(onlyTags.title, '');
+void test('a platform without a description passes no summary', () => {
+  seen.length = 0;
+  assert.equal(copyTexts({ title: 'T', summary: null, tags: ['x'] }).summary, '');
+  assert.equal(seen[0].summary, null);
 });
 
-void test('a platform without a description copies title and tags only', () => {
-  const copy = copyTexts({ title: 'T', summary: null, tags: ['x'] });
-  assert.equal(copy.summary, '');
-  assert.equal(copy.all, 'T\n\n#x');
+void test("switching platform hands over that platform's values", () => {
+  seen.length = 0;
+  copyTexts({ title: '短标题', summary: '正文', tags: ['a'] });
+  copyTexts({ title: '一个更长的公众号标题', summary: '摘要', tags: [] });
+  assert.deepEqual(
+    seen.map((s) => s.title),
+    ['短标题', '一个更长的公众号标题'],
+  );
 });
 
-void test('switching platform changes what is copied', () => {
-  const xhs = copyTexts({ title: '短标题', summary: '正文', tags: ['a'] });
-  const mp = copyTexts({ title: '一个更长的公众号标题', summary: '摘要', tags: [] });
-  assert.notEqual(xhs.all, mp.all);
-  assert.equal(mp.tags, '');
-});
-
-void test('over the platform limit still copies in full', () => {
+void test('over the platform limit still passes the whole text', () => {
   const long = '字'.repeat(300);
   assert.equal(copyTexts({ title: long, summary: null, tags: [] }).title, long);
 });
