@@ -106,6 +106,16 @@ export function rewriteMayWrite(sent: DocText, local: DocText): boolean {
   return stillClean(local, sent);
 }
 
+/**
+ * Did the author type while a rewrite or draft ran? Only an unsaved edit counts: the text on
+ * screen differs from what was sent AND from the latest saved text. The service's own write can
+ * reach the page (a change event reloads it) before the job's result is handled, and then the
+ * screen holds that write, which is not the author's typing.
+ */
+export function authorTyped(sent: DocText, local: DocText, base: DocText): boolean {
+  return !stillClean(local, sent) && !stillClean(local, base);
+}
+
 /** The service's rewrite jobs of one work, newest first, that the phone may still offer. */
 export interface PendingRewrite {
   job: AiJobRecord;

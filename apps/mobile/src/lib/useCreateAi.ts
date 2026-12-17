@@ -32,6 +32,7 @@ import {
   docErrorKey,
   onlyTitleHeading,
   pendingRewrites,
+  authorTyped,
   rewriteMayWrite,
   rewriteUnchanged,
   rewriteViewOf,
@@ -66,6 +67,8 @@ export interface CreateAiInput {
   flushWork: () => Promise<FlushedText | null>;
   /** What the editor holds right now. */
   localText: () => DocText;
+  /** The latest text the service holds, as the editor last took it. */
+  baseText: () => DocText;
   reloadWork: () => void;
   /** The title heading was cleared before a draft: the editor and its saved base become blank too. */
   onBodyCleared: (cleared: WorkDetail) => void;
@@ -168,6 +171,8 @@ export function useCreateAi(input: CreateAiInput) {
   selectionRef.current = input.selection;
   const localTextRef = useRef(input.localText);
   localTextRef.current = input.localText;
+  const baseTextRef = useRef(input.baseText);
+  baseTextRef.current = input.baseText;
   const revisionRef = useRef(workRevision);
   revisionRef.current = workRevision;
   useEffect(() => {
@@ -313,7 +318,7 @@ export function useCreateAi(input: CreateAiInput) {
         setPhase({ kind: 'idle' });
         return;
       }
-      const typed = !rewriteMayWrite(sent, localTextRef.current());
+      const typed = authorTyped(sent, localTextRef.current(), baseTextRef.current());
       if (action === 'draft') {
         const draft = result.draft;
         if (draft?.status === 'written' && draft.revision_id !== null) {

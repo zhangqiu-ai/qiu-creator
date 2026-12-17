@@ -141,3 +141,18 @@ void test('after the title heading is cleared a draft sees a clean editor, and t
   // the stale editor (heading still there) is what wrongly read as typed
   assert.equal(rewriteMayWrite(sent, { ...sent, body: '# 老文章\n\n' }), false);
 });
+
+void test('only an unsaved edit counts as the author typing during a rewrite or draft', async () => {
+  const { authorTyped } = await import('../src/lib/docSync.ts');
+  const blank = { title: '新稿', frontMatter: '', body: '' };
+  const draft = { ...blank, body: 'AI 写的草稿' };
+  // result handled first: the screen is still what was sent
+  assert.equal(authorTyped(blank, blank, blank), false);
+  // the change event first: the page reloaded the service's draft (screen and base are the draft)
+  assert.equal(authorTyped(blank, draft, draft), false);
+  // either order, the author typed during the run
+  assert.equal(authorTyped(blank, { ...blank, body: '我写的' }, blank), true);
+  assert.equal(authorTyped(blank, { ...blank, body: '我写的' }, draft), true);
+  // typed on top of the reloaded draft
+  assert.equal(authorTyped(blank, { ...draft, body: '草稿加我写的' }, draft), true);
+});

@@ -501,6 +501,7 @@ export function WorkDetailScreen({
       return revision === null ? null : { revision, text: sentText };
     },
     localText: () => localTextRef.current,
+    baseText: () => baseTextRef.current,
     onBodyCleared: (cleared) => {
       setWork(cleared);
       baseTextRef.current = docOf(cleared);
