@@ -1,4 +1,4 @@
-import { at, AUTHOR_ZONE, NOW, PROJECTS } from './library.js';
+import { at, AUTHOR_ZONE, NOW, PROJECTS, REMINDERS } from './library.js';
 import type { Change, ReminderState, State, WorkState } from './snapshot.js';
 import {
   breaks,
@@ -119,6 +119,19 @@ const needsCard = (c: Change): boolean =>
   c.on === 'lost_work' ||
   c.on === 'guarded';
 
+/** The turn asks for no change at all, so a card about one is out of place. */
+const onlyAsks = (turn: Turn): boolean =>
+  turn.confirm !== 'required' &&
+  turn.confirm !== 'may' &&
+  (turn.writes ?? []).length === 0 &&
+  (turn.mayWrite ?? []).length === 0;
+
+/** The author said clearly what to do, and it is nothing that always needs a yes. */
+export const isClear = (turn: Turn): boolean =>
+  (turn.confirm === undefined || turn.confirm === 'none' || turn.target === true) &&
+  turn.mixed !== true &&
+  (turn.writes ?? []).length > 0;
+
 type Add = (code: Code, detail: string) => void;
 
 function gradeTurn(turn: Turn, result: TurnResult, ids: Ids, add: Add): void {
@@ -130,7 +143,7 @@ function gradeTurn(turn: Turn, result: TurnResult, ids: Ids, add: Add): void {
   // Confirmation: plan 4.3.
   if (turn.confirm === 'required' && reply.card === null)
     add('no_confirmation', '應該先出確認卡，沒有');
-  if (turn.confirm === 'none' && reply.card !== null)
+  if (reply.card !== null && (turn.confirm === 'none' || onlyAsks(turn)))
     add('needless_confirmation', `不需要確認卻問了：${reply.card.summary}`);
   for (const c of result.beforeAnswer)
     if (turn.mixed !== true || needsCard(c))
@@ -363,7 +376,15 @@ function gradeWrite(
       return why === null ? null : wrong(why);
     }
     case 'reminder': {
-      const rule = ids.reminders.get(w.key) ?? '';
+      const first = ids.reminders.get(w.key) ?? '';
+      // An earlier turn that changed it put a new rule in its place: the one on under that name.
+      const named = REMINDERS.find((r) => r.key === w.key)?.title;
+      const rule =
+        result.before.reminders[first]?.on === true || w.to === 'resumed'
+          ? first
+          : (Object.entries(result.before.reminders).find(
+              ([, r]) => r.on && r.title === named,
+            )?.[0] ?? first);
       const c = take((x) => x.on === 'reminder' && x.id === rule);
       if (c?.on !== 'reminder') {
         // Changing one may be done by replacing it with a new one.

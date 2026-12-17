@@ -319,19 +319,7 @@ test('手機首頁可連續討論，重送不重複計費，作品和共用 Bot 
   const bot = await client.bot.list();
   const memory = { memory_mode: 'normal', session_id: crypto.randomUUID() } as const;
   const conversation = { channel: 'home', session_id: memory.session_id } as const;
-  const answer = (reply: string) =>
-    ok(
-      'anthropic',
-      JSON.stringify({
-        action: 'answer',
-        title: '',
-        markdown: '',
-        reply,
-        prepare: false,
-        watch: false,
-        platforms: [],
-      }),
-    );
+  const answer = (reply: string) => streamed('anthropic', { chunks: [reply] });
   const first = homeRequest('給我一個短文題目', memory, model, 'zh-Hant', 'home-question-1');
   upstream.script('anthropic', answer('雨水花園'));
   const send = () => client.bot.send(first.input);

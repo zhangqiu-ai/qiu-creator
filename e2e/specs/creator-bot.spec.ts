@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { createClient, type FetchLike } from '../../packages/api-client/src/index.js';
-import { ok } from '../../services/mac-server/test/fake-ai.js';
+import { fail, streamed } from '../../services/mac-server/test/fake-ai.js';
 import { test, type Desktop } from '../fixtures/desktop.js';
 import { goTo } from '../fixtures/nav.js';
 
@@ -26,20 +26,16 @@ async function enableFakeAI({ backend }: Desktop) {
   );
 }
 
-function writingReply(action: 'draft' | 'rewrite', markdown: string) {
-  return ok(
-    'anthropic',
-    JSON.stringify({
-      action,
-      title: '旅行',
-      markdown,
-      reply: '已寫好',
-      prepare: false,
-      watch: false,
-      platforms: [],
-    }),
-  );
-}
+/** One step of the Bot's loop: what the scripted model calls, or says. */
+const uses = (name: string, input: Record<string, unknown>) =>
+  streamed('anthropic', { chunks: [], calls: [{ name, input }] });
+const says = (text: string, used: string[] = []) =>
+  streamed('anthropic', {
+    chunks: [text],
+    ...(used.length === 0
+      ? {}
+      : { calls: [{ name: 'reply_cards', input: { used_memory: used } }] }),
+  });
 
 async function openBot(page: Page) {
   await goTo(page, 'AI 工作台');
@@ -207,24 +203,31 @@ test('手機改寫途中 Mac 存入新版，Bot 保留新稿，核對新版本�
     base_revision: work.current_revision_id,
     provider: 'anthropic',
   } as const;
+  const rewrite = (markdown: string) =>
+    uses('article_edit', {
+      work_id: work.id,
+      markdown,
+      author_words: request.text,
+      author_wants: 'do_now',
+    });
   // Hold the provider response until the author has had a chance to save.
-  upstream.script('anthropic', { ...writingReply('rewrite', '改寫自舊稿。'), delayMs: 1500 });
+  upstream.script(
+    'anthropic',
+    uses('work_read', { work_id: work.id }),
+    { ...rewrite('改寫自舊稿。'), delayMs: 1500 },
+    fail('anthropic', 400, 'invalid request'),
+  );
   const sent = await phone.bot.send(request);
-  await expect.poll(() => upstream.for('anthropic').length).toBe(1);
+  await expect.poll(() => upstream.for('anthropic').length).toBe(2);
   const latest = await mac.works.patch(work.id, {
     base_revision: work.current_revision_id,
     markdown: '作者在 Mac 寫下的新段落。',
   });
   await expect
     .poll(async () => (await phone.bot.list()).items)
-    .toMatchObject([
-      {
-        id: sent.id,
-        work_id: work.id,
-        status: 'failed',
-        reply: expect.stringContaining('原稿已更新'),
-      },
-    ]);
+    .toMatchObject([{ id: sent.id, work_id: work.id, status: 'failed' }]);
+  // The model was told to read the new text, not to write over it.
+  expect(JSON.stringify(upstream.for('anthropic')[2]?.body)).toContain('作者剛剛改過這篇');
   await expect(
     phone.bot.send({ ...request, idempotency_key: 'bot-stale-rewrite' }),
   ).rejects.toMatchObject({
@@ -241,26 +244,28 @@ test('手機改寫途中 Mac 存入新版，Bot 保留新稿，核對新版本�
   ]);
 
   const dialog = await openBot(desktop.page);
-  await dialog.getByRole('article').getByRole('button', { name: '重試' }).click();
-  const review = desktop.page.getByRole('dialog', { name: '核對重試目標' });
-  await expect(review).toContainText(work.title);
-  await expect(review).toContainText(latest.current_revision_id);
-  expect(upstream.for('anthropic')).toHaveLength(1);
+  const row = dialog.getByRole('article');
+  // The step that failed can be tried again by itself; this is the whole reply.
+  const retry = row.getByRole('alert');
+  await retry.getByRole('button', { name: '重試', exact: true }).click();
+  await expect(retry).toContainText('這篇作品在你提問後改過了');
+  expect(upstream.for('anthropic')).toHaveLength(3);
   const rewritten = '作者在 Mac 寫下的新段落，核對後改寫。';
-  upstream.script('anthropic', writingReply('rewrite', rewritten));
-  await review.getByRole('button', { name: '確認重試' }).click();
+  upstream.script(
+    'anthropic',
+    uses('work_read', { work_id: work.id }),
+    rewrite(rewritten),
+    says('改好了。'),
+  );
+  await retry.getByRole('button', { name: '用最新內容重試' }).click();
   await expect
     .poll(async () => (await phone.bot.list()).items)
-    .toMatchObject([
-      { id: sent.id, status: 'failed' },
-      {
-        text: request.text,
-        work_id: work.id,
-        status: 'succeeded',
-      },
-    ]);
-  expect((await phone.bot.list()).items[1]?.id).not.toBe(sent.id);
-  expect(upstream.for('anthropic')).toHaveLength(2);
+    .toMatchObject([{ id: sent.id, text: request.text, work_id: work.id, status: 'succeeded' }]);
+  // Answered in place, not as another message.
+  expect((await phone.bot.list()).items).toHaveLength(1);
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('改好了。');
+  expect(upstream.for('anthropic')).toHaveLength(6);
   expect((await phone.works.get(work.id)).markdown).toBe(rewritten);
   expect((await mac.works.revisions(work.id)).items[0]).toMatchObject({
     parent_revision_id: latest.current_revision_id,
@@ -288,8 +293,16 @@ test('手機建稿重送只生成一篇，已開啟的 Mac 對話收到成果並
     idempotency_key: 'bot-travel-draft',
     provider: 'anthropic',
   } as const;
-  const markdown = '# 旅行\n\n旅程。';
-  upstream.script('anthropic', writingReply('draft', markdown));
+  upstream.script(
+    'anthropic',
+    uses('article_create', {
+      title: '旅行',
+      markdown: '旅程。',
+      author_words: request.text,
+      author_wants: 'do_now',
+    }),
+    says('已寫好'),
+  );
   await expect(phone.bot.send(request)).rejects.toThrow('Lost response');
   const [sent] = (await backend.client.bot.list()).items;
   if (!sent) throw new Error('Mac did not accept the original draft');
@@ -307,7 +320,7 @@ test('手機建稿重送只生成一篇，已開啟的 Mac 對話收到成果並
   const works = await backend.client.works.list({ type: 'article' });
   expect(works.total).toBe(1);
   expect(works.items).toMatchObject([{ id: replay.work_id, title: '旅行' }]);
-  expect(upstream.for('anthropic')).toHaveLength(1);
+  expect(upstream.for('anthropic')).toHaveLength(2);
   const row = dialog.getByRole('article').filter({ hasText: request.text });
   await expect(row).toBeVisible();
   await expect(row).toHaveAttribute('data-status', 'succeeded');
@@ -321,7 +334,7 @@ test('手機建稿重送只生成一篇，已開啟的 Mac 對話收到成果並
       }),
     )
     .toBe(replay.reply);
-  await row.getByRole('button', { name: '開啟作品' }).click();
+  await row.getByRole('button', { name: '旅行', exact: true }).click();
   await expect(dialog).toBeHidden();
   const editor = page.getByRole('main', { name: '編輯作品' });
   await expect(editor.getByRole('textbox', { name: '標題', exact: true })).toHaveValue('旅行');
@@ -349,28 +362,24 @@ test('手機更正記憶後，Mac 對話帶入有效版本與作品來源，忘�
     revision: pref.revision,
     content: '標題採描述句',
   });
-  const answer = (reply: string) =>
-    ok(
-      'anthropic',
-      JSON.stringify({
-        action: 'answer',
-        title: '',
-        markdown: '',
-        reply,
-        prepare: false,
-        watch: false,
-        platforms: [],
-      }),
-    );
-  upstream.script('anthropic', answer('找到松林這篇'), answer('請再告訴我偏好'));
+  upstream.script(
+    'anthropic',
+    uses('works_find', { title: '松林散步' }),
+    uses('work_read', { work_id: draft.id }),
+    says('找到松林這篇', ['M1']),
+    says('請再告訴我偏好'),
+  );
   await input.fill('找「松林散步」的文章，給我標題建議');
   await send.click();
   await expect(dialog.getByText('找到松林這篇', { exact: true })).toBeVisible();
   const sent = JSON.stringify(upstream.seen[0]?.body);
   expect(sent).toContain('標題採描述句');
   expect(sent).not.toContain('標題使用四個字');
-  expect(sent).toContain('合成雨聲紀錄');
-  expect((await backend.client.bot.list()).items.at(-1)?.memory_used).toEqual(
+  expect(JSON.stringify(upstream.seen[2]?.body)).toContain('合成雨聲紀錄');
+  const turn = async () => (await backend.client.bot.list()).items.at(-1);
+  // The words are on screen while they are written; what they drew on is known at the end.
+  await expect.poll(async () => (await turn())?.status).toBe('succeeded');
+  expect((await turn())?.memory_used).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ kind: 'memory', id: pref.id, revision: '2' }),
       expect.objectContaining({ kind: 'work', id: draft.id, revision: draft.current_revision_id }),
@@ -384,10 +393,10 @@ test('手機更正記憶後，Mac 對話帶入有效版本與作品來源，忘�
   await input.fill('我偏好什麼標題？');
   await send.click();
   await expect(dialog.getByText('請再告訴我偏好', { exact: true })).toBeVisible();
-  expect(JSON.stringify(upstream.seen[1]?.body)).not.toContain('標題採描述句');
+  expect(JSON.stringify(upstream.seen[3]?.body)).not.toContain('標題採描述句');
 });
 
-test('手機交辦缺少時間的寫作提醒，補充時間後一步建立，兩端只收到一條有效排程', async ({
+test('手機交辦缺少時間的寫作提醒，補充時間並確認後，兩端只收到一條有效排程', async ({
   desktop,
 }) => {
   const { page, backend, upstream } = desktop;
@@ -400,39 +409,33 @@ test('手機交辦缺少時間的寫作提醒，補充時間後一步建立，�
       timezone: 'America/Los_Angeles',
       idempotency_key: crypto.randomUUID(),
     });
-  const tool = (time: string) =>
-    ok(
-      'anthropic',
-      JSON.stringify({
-        action: 'reminder_create',
-        title: '练习写作',
-        frequency: 'daily',
-        time,
-        channels: ['mobile'],
-        reply: '模型不能代替執行結果',
-        watch: false,
-        prepare: false,
-        platforms: [],
-        markdown: '',
-      }),
-    );
+  const ask = (author_words: string, time?: string) =>
+    uses('reminder_create', {
+      title: '练习写作',
+      repeat: 'daily',
+      devices: ['mobile'],
+      author_words,
+      ...(time === undefined ? {} : { time }),
+    });
   upstream.script(
     'anthropic',
-    tool(''),
-    tool('08:00'),
-    ok('anthropic', '好的，已为你设好提醒：每天 08:00 练习写作。'),
+    ask('每天提醒我练习写作'),
+    says('每天几点提醒你？'),
+    ask('早上八点', '08:00'),
+    says('请确认下面的提醒。'),
   );
   const dialog = await openBot(page);
   await task('每天提醒我练习写作');
   await expect(dialog.getByText(/几点提醒/)).toBeVisible();
-  expect((await phone.bot.list()).items[0]?.steps[0]?.label).toBe('处理交办');
   expect((await phone.reminders.list()).rules).toEqual([]);
   const second = await task('早上八点');
   const row = dialog.getByRole('article').filter({ hasText: '早上八点' });
-  await expect(row).toContainText('已为你设好提醒');
-  await expect(row).toContainText('08:00');
-  await expect(row).toContainText('练习写作');
-  expect(JSON.stringify(upstream.seen[1]?.body)).toContain('每天提醒我练习写作');
+  const card = row.getByRole('region', { name: '提醒', exact: false });
+  await expect(card).toContainText('08:00');
+  await expect(card).toContainText('练习写作');
+  // Nothing is set before the author confirms.
+  expect((await phone.reminders.list()).rules).toEqual([]);
+  expect(JSON.stringify(upstream.seen[2]?.body)).toContain('每天提醒我练习写作');
   const agent = createClient({
     baseUrl: backend.baseUrl,
     token: backend.tokens.create({ name: '外部助手', scopes: ['read', 'write'] }).secret,
@@ -440,10 +443,14 @@ test('手機交辦缺少時間的寫作提醒，補充時間後一步建立，�
   await expect(
     agent.bot.resolve(second.id, { confirmation_id: crypto.randomUUID(), approve: true }),
   ).rejects.toMatchObject({ status: 403 });
-  const settled = (await phone.bot.list()).items.find((item) => item.id === second.id);
-  expect(settled?.status).toBe('succeeded');
-  expect(settled?.confirmation).toBeUndefined();
-  expect(settled?.reminder_scheduled).toBe(true);
+  const waiting = (await phone.bot.list()).items.find((item) => item.id === second.id);
+  const settled = await phone.bot.resolve(second.id, {
+    confirmation_id: waiting?.confirmation?.id ?? '',
+    approve: true,
+  });
+  expect(settled.status).toBe('succeeded');
+  expect(settled.confirmation).toBeUndefined();
+  expect(settled.reminder_scheduled).toBe(true);
   expect((await phone.reminders.list()).rules).toMatchObject([
     {
       authorized: true,
@@ -453,5 +460,5 @@ test('手機交辦缺少時間的寫作提醒，補充時間後一步建立，�
     },
   ]);
   expect((await backend.client.works.list()).total).toBe(0);
-  expect(upstream.seen).toHaveLength(3);
+  expect(upstream.seen).toHaveLength(4);
 });

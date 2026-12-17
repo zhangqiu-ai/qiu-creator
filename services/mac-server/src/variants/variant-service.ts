@@ -850,6 +850,17 @@ export class VariantService {
   }
 
   /** Revision a write must be based on: the row's, or 0 when there is none. */
+  /** The fields an AI job has written there so far: it may have stopped halfway. */
+  writtenBy(workId: string, platform: Platform, jobId: string): PublishFieldName[] {
+    const row = this.findRow(workId, platform);
+    const wrote =
+      row !== undefined &&
+      this.db
+        .prepare('SELECT 1 FROM platform_variant_revisions WHERE variant_id = ? AND ai_job_id = ?')
+        .get(row.id, jobId) !== undefined;
+    return wrote ? this.writesToUndo(row, { ai_job_id: jobId }).map((x) => x.field) : [];
+  }
+
   currentRevision(workId: string, platform: Platform): number {
     this.works.get(workId);
     return this.findRow(workId, platform)?.revision ?? 0;

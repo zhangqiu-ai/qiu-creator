@@ -11,7 +11,7 @@ import { priority, representatives } from './choose.js';
 import { FakeModel } from './fake-model.js';
 import { grade } from './grade.js';
 import { ask, idsOf, openSession, seedLibrary, tryUndo, type ModelChoice } from './harness.js';
-import { markdown, scores, type Outcome } from './report.js';
+import { askedLine, markdown, scores, type Outcome } from './report.js';
 import { CATEGORIES, type Question } from './types.js';
 
 const { values } = parseArgs({
@@ -48,8 +48,7 @@ let chosen = QUESTIONS.filter(
   (q) => only === undefined || only.some((o) => q.id === o || q.id.replace(/\d+$/u, '') === o),
 );
 if (chosen.length === 0) stop(`--only ${values.only ?? ''}：沒有這樣的題`);
-if (!['right', 'wrong', 'planner'].includes(values.brain))
-  stop('--brain 是 right、wrong 或 planner');
+if (!['right', 'wrong', 'steps'].includes(values.brain)) stop('--brain 是 right、wrong 或 steps');
 const provider = values.provider;
 if (provider !== 'openai' && provider !== 'anthropic' && provider !== 'gemini')
   throw new Error('--provider 是 openai、anthropic 或 gemini');
@@ -158,7 +157,7 @@ async function one(question: Question, fake: FakeModel): Promise<Outcome> {
             },
           }),
       onTurn: (turn) => {
-        fake.brain = brain(values.brain as BrainName, turn, ids);
+        fake.brain = brain(values.brain as BrainName, question, turn, ids);
       },
     });
     const before = turns[0]?.before;
@@ -240,6 +239,7 @@ console.table(
     達標: s.met === null ? '—' : s.met ? '是' : '否',
   })),
 );
+console.log(askedLine(outcomes));
 if (ended.early !== null) console.log(`提早停止：${ended.early}`);
 if (money !== null)
   console.log(

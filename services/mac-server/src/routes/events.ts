@@ -1,14 +1,17 @@
 import type { ServerResponse } from 'node:http';
 import {
   AGENT_ACTIVITY_EVENT,
+  BOT_STREAM_EVENT,
   CONVERSATION_STREAM_EVENT,
   EVENTS_PATH,
   type AgentActivityEvent,
+  type BotStreamEvent,
   type ChangeEvent,
   type ConversationStreamEvent,
 } from '@qiu-creator/contracts';
 import type { AgentActivityService } from '../agents/agent-activity.js';
 import { z } from 'zod';
+import type { BotService } from '../bot/bot-service.js';
 import type { ProjectScope } from '../auth/project-scope.js';
 import type { ConversationService } from '../conversation/conversation-service.js';
 import type { ChangeFeed } from '../events/change-feed.js';
@@ -20,6 +23,8 @@ export const HEARTBEAT_MS = 15_000;
 const EventsQuerySchema = z.object({
   /** Resume after this seq (same as the `Last-Event-ID` header, which wins when both are sent). */
   since: z.coerce.number().int().min(0).optional(),
+  /** Also send `bot.stream` (QC-285). Apps before it end the stream at an event they do not know. */
+  bot_stream: z.literal('1').optional(),
 });
 
 function writeEvent(res: ServerResponse, event: ChangeEvent): void {
@@ -36,6 +41,11 @@ function writeConversationEvent(res: ServerResponse, event: ConversationStreamEv
   res.write(`event: ${CONVERSATION_STREAM_EVENT}\ndata: ${JSON.stringify(event)}\n\n`);
 }
 
+/** QC-285: the Bot's reply as it is written; no `id` and never replayed. */
+function writeBotEvent(res: ServerResponse, event: BotStreamEvent): void {
+  res.write(`event: ${BOT_STREAM_EVENT}\ndata: ${JSON.stringify(event)}\n\n`);
+}
+
 /**
  * `GET /api/v1/events`: Server-Sent Events for work, asset and job changes.
  * Requires the bearer token like every `/api` route, so clients use a
@@ -50,6 +60,7 @@ export function registerEventRoutes(
   scope?: ProjectScope,
   agents?: AgentActivityService,
   conversation?: ConversationService,
+  bot?: BotService,
 ): void {
   const open = new Set<ServerResponse>();
 
@@ -65,7 +76,7 @@ export function registerEventRoutes(
     {
       schema: {
         description:
-          'Server-Sent Events stream of change events (event name = action, id = seq, data = ChangeEvent JSON). Send `Last-Event-ID` or `?since=` to replay missed events. A `: ping` comment is sent every 15s. The owner and paired devices also get `agent.activity` blocks (no id, not replayed; data = AgentActivityEvent JSON, QC-096) and `conversation.stream` blocks (頁間 reply deltas and endings; no id, not replayed: after a reconnect read the text with `GET /api/v1/works/:id/conversation`; data = ConversationStreamEvent JSON, QC-208).',
+          'Server-Sent Events stream of change events (event name = action, id = seq, data = ChangeEvent JSON). Send `Last-Event-ID` or `?since=` to replay missed events. A `: ping` comment is sent every 15s. The owner and paired devices also get `agent.activity` blocks (no id, not replayed; data = AgentActivityEvent JSON, QC-096) and `conversation.stream` blocks (頁間 reply deltas and endings; no id, not replayed: after a reconnect read the text with `GET /api/v1/works/:id/conversation`; data = ConversationStreamEvent JSON, QC-208). With `?bot_stream=1` they also get `bot.stream` (the creator Bot writing its reply; no id, not replayed: read the turn with `GET /api/v1/bot/tasks/:id` after a gap; data = BotStreamEvent JSON, QC-285).',
         querystring: EventsQuerySchema,
       },
     },
@@ -111,10 +122,17 @@ export function registerEventRoutes(
               writeConversationEvent(res, event);
             })
           : () => undefined;
+      const unsubscribeBot =
+        bot !== undefined && isAppClient && req.query.bot_stream === '1'
+          ? bot.subscribe((event) => {
+              writeBotEvent(res, event);
+            })
+          : () => undefined;
       const unsubscribe = (): void => {
         unsubscribeChanges();
         unsubscribeAgents();
         unsubscribeConversation();
+        unsubscribeBot();
       };
       for (let batch = feed.since(since); batch.length > 0; batch = feed.since(last)) {
         for (const event of batch) send(event);

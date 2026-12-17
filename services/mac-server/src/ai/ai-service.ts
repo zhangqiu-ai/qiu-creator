@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -31,6 +32,7 @@ import {
   AiProviderSchema,
   AiSettingsSchema,
   AiTextInputSchema,
+  AiUsageSchema,
   aiConsentNotice,
   aiNoticeTemplate,
   costUsd,
@@ -70,14 +72,18 @@ import {
   providerError,
   contextChanged,
   retryLimit,
+  TOOL_CUT_OFF,
   type AIProvider,
   type AiChatEvents,
   type AiChatRequest,
   type AiChatResult,
+  type AiRawTurn,
+  type AiToolCall,
   type AiTextRequest,
   type AiTextResult,
 } from './provider.js';
 import type { SecretStore } from './secret-store.js';
+import { Meter, mostOf, type Ceiling } from './spending.js';
 
 export interface AiRunnerOptions {
   /** Jobs running at once (default 2). AI calls are slow and I/O bound. */
@@ -210,6 +216,32 @@ export interface AiTaskReviser {
   ) => Promise<string>;
 }
 
+/** A step of a tool loop as a job (QC-285): its stored input. */
+export type AiChatStep = Pick<AiChatRequest, 'system' | 'context' | 'messages' | 'tools'>;
+/** Its `result.json`. */
+export interface AiChatAnswer {
+  calls: readonly AiToolCall[];
+  raw: AiRawTurn;
+  /** Cut off, also with more room: the text ends in the middle. */
+  cut: boolean;
+}
+/** Marks the job; not a task, because installed phones refuse a list with a type they do not know. */
+/** The remote state of a job that is one step of a tool loop, with what it may spend. */
+const chatStep = (ceiling: Ceiling) => ({ chat_step: true, ceiling });
+const ceilingOf = (state: unknown): Ceiling | null =>
+  typeof state === 'object' && state !== null
+    ? ((state as { ceiling?: Ceiling }).ceiling ?? null)
+    : null;
+const isChatStep = (state: unknown): boolean =>
+  typeof state === 'object' && state !== null && 'chat_step' in state;
+/** Follows the words of chat steps while they are written. */
+export interface AiChatWatcher {
+  /** An attempt begins: what the one before it wrote is void. */
+  started: (job: string) => void;
+  text: (job: string, delta: string) => void;
+  toolStarted: (job: string, name: string) => void;
+}
+
 export interface AiReview {
   say: string;
   /** Whether the second answer is the better one; without it the first stays. */
@@ -263,7 +295,10 @@ function parseJson(raw: string | null): unknown {
  */
 export class AiService {
   beforeDispatch?: (job: string) => boolean;
+  chatWatcher?: AiChatWatcher;
   private readonly controllers = new Map<string, AbortController>();
+  /** The job whose calls are being made. */
+  private readonly meters = new AsyncLocalStorage<Meter>();
   private readonly concurrency: number;
   private readonly retryBaseMs: number;
   private readonly pollMs: number;
@@ -1099,6 +1134,70 @@ export class AiService {
   }
 
   /**
+   * Queue one step of a tool loop. It writes nothing by itself, so it is tried
+   * again when the provider fails for a moment, and after a restart.
+   */
+  submitChatStep(
+    request: Omit<CreateAiJobRequest, 'action' | 'input'>,
+    step: AiChatStep,
+    maxOutputTokens: number,
+    /** All its calls together: the one sent again and the tries after a failure too. */
+    ceiling: Ceiling,
+  ): AiJobRecord {
+    return this.submit(
+      {
+        ...request,
+        action: 'conversation',
+        input: { prompt: JSON.stringify(step), max_output_tokens: maxOutputTokens },
+      },
+      { remoteState: chatStep(ceiling) },
+    ).job;
+  }
+
+  private async runChatStep(
+    job: JobRow,
+    provider: AiProvider,
+    input: AiTextInput,
+    apiKey: string,
+    baseUrl: string | undefined,
+    signal: AbortSignal,
+  ): Promise<{ result: AiTextResult; answer: AiChatAnswer }> {
+    const step = JSON.parse(input.prompt) as AiChatStep;
+    const ask = (maxOutputTokens: number): Promise<AiChatResult> => {
+      this.chatWatcher?.started(job.id);
+      return this.streamChat(
+        provider,
+        { ...step, model: job.model, loop: true, maxOutputTokens, signal },
+        apiKey,
+        baseUrl,
+        {
+          text: (delta) => this.chatWatcher?.text(job.id, delta),
+          toolStarted: (name) => this.chatWatcher?.toolStarted(job.id, name),
+        },
+      );
+    };
+    let result: AiChatResult;
+    try {
+      result = await ask(input.max_output_tokens);
+      if (result.finish === 'max_tokens') {
+        try {
+          result = await ask(retryLimit(input.max_output_tokens));
+        } catch (err) {
+          // E.g. more room than the model allows: the first answer was paid for.
+          if (isAbort(err, signal)) throw err;
+        }
+      }
+    } catch (err) {
+      if (!(err instanceof ProviderError) || err.detail !== TOOL_CUT_OFF) throw err;
+      result = await ask(retryLimit(input.max_output_tokens));
+    }
+    return {
+      result,
+      answer: { calls: result.calls, raw: result.raw, cut: result.finish === 'max_tokens' },
+    };
+  }
+
+  /**
    * Queue a job unless an identical one is already queued or running (QC-029):
    * same provider, resolved model, action, work, `source_revision`, input and
    * task. Then that job is returned with `in_progress: true` and nothing is
@@ -1214,7 +1313,15 @@ export class AiService {
     apiKey: string,
     baseUrl: string | undefined,
   ): ReturnType<AIProvider['generateText']> {
-    return this.providers[provider].generateText(request, apiKey, baseUrl);
+    const send = () => this.providers[provider].generateText(request, apiKey, baseUrl);
+    const meter = this.meters.getStore();
+    if (meter === undefined) return send();
+    const most = mostOf(
+      [request.system, request.prompt, request.jsonSchema],
+      request.maxOutputTokens,
+      request.images,
+    );
+    return meter.call(request.model, most, request.signal, send);
   }
 
   /**
@@ -1229,14 +1336,15 @@ export class AiService {
     recover: boolean,
     review?: (text: string) => AiReview | null,
   ): Promise<AiTextResult> {
-    const first = await this.providers[provider].generateText(request, apiKey, baseUrl);
+    const first = await this.generateText(provider, request, apiKey, baseUrl);
     const cut = first.finish === 'max_tokens';
     const wrong = cut ? null : (review?.(first.text) ?? null);
     if (cut ? !recover : wrong === null) return first;
     const maxOutputTokens = retryLimit(request.maxOutputTokens);
     let second: AiTextResult;
     try {
-      second = await this.providers[provider].generateText(
+      second = await this.generateText(
+        provider,
         {
           ...request,
           ...(wrong === null ? {} : { prompt: `${request.prompt}\n\n${wrong.say}` }),
@@ -1277,58 +1385,6 @@ export class AiService {
   }
 
   /**
-   * Run a lightweight, timeout-bounded text completion using an already-consented
-   * provider, returning null on any unavailability or error so callers can fall back.
-   */
-  async completeEphemeralText(
-    provider: AiProvider,
-    model: string | undefined,
-    input: AiTextInput,
-    timeoutMs = 5000,
-  ): Promise<string | null> {
-    try {
-      const status = this.providerStatus(provider);
-      if (!status.ready) return null;
-      const saved = await this.secrets.get(provider);
-      if (!saved) return null;
-      let apiKey = saved;
-      let baseUrl: string | undefined;
-      if (provider === 'new-api') {
-        const credential = NewApiCredentialSchema.safeParse(safeJson(saved));
-        if (!credential.success) return null;
-        if (
-          status.notice.credential_id !== undefined &&
-          credential.data.id !== status.notice.credential_id
-        ) {
-          return null;
-        }
-        apiKey = credential.data.api_key;
-        baseUrl = credential.data.base_url;
-      }
-      const resolvedModel = model?.trim() || status.text_model;
-      if (!resolvedModel) return null;
-      const result = await this.providers[provider].generateText(
-        {
-          model: resolvedModel,
-          system: input.system,
-          prompt: input.prompt,
-          jsonSchema: input.json_schema,
-          maxOutputTokens: outputLimit(provider, input.max_output_tokens),
-          signal: AbortSignal.timeout(timeoutMs),
-        },
-        apiKey,
-        baseUrl,
-      );
-      // Half a sentence is worse than the caller's own words.
-      if (result.finish === 'max_tokens') return null;
-      const text = result.text.trim();
-      return text || null;
-    } catch {
-      return null;
-    }
-  }
-
-  /**
    * One streamed chat turn for an executor (QC-208 頁間), with the key and
    * Base URL its context was given. A provider without streaming chat is a
    * `bad_request`, never a silent fallback.
@@ -1344,7 +1400,12 @@ export class AiService {
     if (adapter.streamChat === undefined) {
       return Promise.reject(providerError('bad_request', 'this provider cannot stream a reply'));
     }
-    return adapter.streamChat(request, apiKey, baseUrl, events);
+    const send = adapter.streamChat.bind(adapter, request, apiKey, baseUrl, events);
+    const meter = this.meters.getStore();
+    if (meter === undefined) return send();
+    const { system, context, messages, tools } = request;
+    const most = mostOf([system, context, messages, tools], request.maxOutputTokens);
+    return meter.call(request.model, most, request.signal, send);
   }
 
   markAccepted(id: string, revisionId: string): void {
@@ -1484,8 +1545,27 @@ export class AiService {
     })();
   }
 
-  private async run(row: JobRow): Promise<void> {
+  private run(row: JobRow): Promise<void> {
     const provider = AiProviderSchema.parse(row.provider);
+    return this.meters.run(this.meterOf(row, provider), () => this.perform(row, provider));
+  }
+
+  /** Counts what a job spends, on top of what its earlier attempts did. */
+  private meterOf(row: JobRow, provider: AiProvider): Meter {
+    const before = row.usage === null ? null : AiUsageSchema.parse(JSON.parse(row.usage));
+    return new Meter(
+      before === null
+        ? { input_tokens: 0, output_tokens: 0, cost_usd: 0 }
+        : { ...before, cost_usd: row.cost_estimate },
+      ceilingOf(parseJson(row.remote_state)),
+      (model) => this.price(model, provider),
+      ({ cost_usd, ...usage }, model) => {
+        if (this.db.open) this.writeUsage(row, provider, model, usage, cost_usd);
+      },
+    );
+  }
+
+  private async perform(row: JobRow, provider: AiProvider): Promise<void> {
     const input: AiTextInput = AiTextInputSchema.parse(JSON.parse(row.input));
     const controller = new AbortController();
     this.controllers.set(row.id, controller);
@@ -1514,6 +1594,24 @@ export class AiService {
       }
       const task = row.task === null ? null : AiTaskSchema.parse(JSON.parse(row.task));
       if (this.beforeDispatch && !this.beforeDispatch(row.id)) throw contextChanged();
+      if (isChatStep(parseJson(row.remote_state))) {
+        const { result, answer } = await this.runChatStep(
+          row,
+          provider,
+          input,
+          apiKey,
+          baseUrl,
+          controller.signal,
+        );
+        if (this.isCancelled(row.id)) return;
+        this.recordUsage(row, provider, result.model, result.usage);
+        this.finish(row.id, provider, 'succeeded', {
+          result: JSON.stringify({ text: result.text, json: answer }),
+          error: null,
+          error_code: null,
+        });
+        return;
+      }
       const execute = task === null ? undefined : this.executors.get(task.type);
       let result: AiTextResult =
         task !== null && execute !== undefined
@@ -1578,7 +1676,8 @@ export class AiService {
           { id: row.id, work_id: row.work_id, source_revision: row.source_revision },
           async (request) => {
             try {
-              const said = await this.providers[provider].generateText(
+              const said = await this.generateText(
+                provider,
                 {
                   ...request,
                   model: row.model,
@@ -1676,7 +1775,10 @@ export class AiService {
     return row?.status === 'cancelled';
   }
 
-  /** Usage counts toward the month it was billed in, also for failed parses. */
+  /**
+   * What an executor counted itself; calls through this service are already
+   * written down (`Meter`). Usage counts toward the month it was billed in.
+   */
   private recordUsage(
     job: JobRow,
     provider: AiProvider,
@@ -1684,7 +1786,7 @@ export class AiService {
     usage: { input_tokens: number; output_tokens: number },
     costOverride?: number | null,
   ): void {
-    // Keep the gateway's configured alias for estimates and subsequent retries.
+    if (this.meters.getStore()?.used === true) return;
     const model = provider === 'new-api' ? job.model : servedModel;
     const price = this.price(model, provider);
     const cost =
@@ -1693,6 +1795,18 @@ export class AiService {
         : price === null
           ? null
           : costUsd(price, usage.input_tokens, usage.output_tokens);
+    this.writeUsage(job, provider, servedModel, usage, cost);
+  }
+
+  private writeUsage(
+    job: JobRow,
+    provider: AiProvider,
+    servedModel: string,
+    usage: { input_tokens: number; output_tokens: number },
+    cost: number | null,
+  ): void {
+    // Keep the gateway's configured alias for estimates and subsequent retries.
+    const model = provider === 'new-api' ? job.model : servedModel;
     this.db
       .prepare(
         'UPDATE ai_jobs SET usage = ?, cost_estimate = ?, usage_month = ?, model = ?, updated_at = ? WHERE id = ?',

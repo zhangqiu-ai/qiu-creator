@@ -112,6 +112,13 @@ export const MCP_EXCLUDED: Readonly<Record<string, string>> = {
   'POST /api/v1/bot/tasks/:id/resolve': 'Private confirmation by the owner or a paired device',
   'POST /api/v1/bot/tasks/:id/cancel':
     'Only the owner and paired devices can interrupt delegated work',
+  // QC-285: the author's own turn with the Bot; an agent has the tools the Bot has.
+  'GET /api/v1/bot/tasks/:id':
+    'Private creator conversation, only for the owner and paired devices',
+  'POST /api/v1/bot/tasks/:id/retry': 'The author tries their own private turn again in the app',
+  'POST /api/v1/bot/tasks/:id/messages': 'The author adds to their own private turn in the app',
+  'POST /api/v1/bot/tasks/:id/undo':
+    'The author takes back what their Bot did; agents restore with work_restore_revision and variants_undo',
   // mobile-bot-cleanup-api: removing Bot messages is done by hand in the app.
   'DELETE /api/v1/bot/tasks/:id/text':
     '刪除對話是使用者在介面上手動做的，不交給外部 Agent (recall: owner and paired devices only)',

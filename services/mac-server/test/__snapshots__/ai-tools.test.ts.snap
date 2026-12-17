@@ -1,0 +1,355 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`anthropic tool loop > gives an answer of another provider back as text and calls 1`] = `
+[
+  {
+    "content": "How many today?",
+    "role": "user",
+  },
+  {
+    "content": [
+      {
+        "text": "Let me look.",
+        "type": "text",
+      },
+      {
+        "id": "x1",
+        "input": {
+          "q": "a",
+        },
+        "name": "works_find",
+        "type": "tool_use",
+      },
+    ],
+    "role": "assistant",
+  },
+  {
+    "content": [
+      {
+        "cache_control": {
+          "type": "ephemeral",
+        },
+        "content": "{}",
+        "tool_use_id": "x1",
+        "type": "tool_result",
+      },
+    ],
+    "role": "user",
+  },
+]
+`;
+
+exports[`anthropic tool loop > reads every call and sends the answer back as it came, then the results 1`] = `
+[
+  {
+    "content": "How many today?",
+    "role": "user",
+  },
+  {
+    "content": [
+      {
+        "signature": "sig:think",
+        "thinking": "think",
+        "type": "thinking",
+      },
+      {
+        "text": "Let me look.",
+        "type": "text",
+      },
+      {
+        "id": "id_a",
+        "input": {
+          "q": "a",
+        },
+        "name": "works_find",
+        "type": "tool_use",
+      },
+      {
+        "id": "id_b",
+        "input": {},
+        "name": "time_now",
+        "type": "tool_use",
+      },
+    ],
+    "role": "assistant",
+  },
+  {
+    "content": [
+      {
+        "content": "{"total":3}",
+        "tool_use_id": "id_a",
+        "type": "tool_result",
+      },
+      {
+        "cache_control": {
+          "type": "ephemeral",
+        },
+        "content": "no clock",
+        "is_error": true,
+        "tool_use_id": "id_b",
+        "type": "tool_result",
+      },
+    ],
+    "role": "user",
+  },
+]
+`;
+
+exports[`gemini tool loop > gives an answer of another provider back as text and calls 1`] = `
+[
+  {
+    "parts": [
+      {
+        "text": "How many today?",
+      },
+    ],
+    "role": "user",
+  },
+  {
+    "parts": [
+      {
+        "text": "Let me look.",
+      },
+      {
+        "functionCall": {
+          "args": {
+            "q": "a",
+          },
+          "id": "x1",
+          "name": "works_find",
+        },
+        "thoughtSignature": "skip_thought_signature_validator",
+      },
+    ],
+    "role": "model",
+  },
+  {
+    "parts": [
+      {
+        "functionResponse": {
+          "id": "x1",
+          "name": "works_find",
+          "response": {
+            "output": "{}",
+          },
+        },
+      },
+    ],
+    "role": "user",
+  },
+]
+`;
+
+exports[`gemini tool loop > reads every call and sends the answer back as it came, then the results 1`] = `
+[
+  {
+    "parts": [
+      {
+        "text": "How many today?",
+      },
+    ],
+    "role": "user",
+  },
+  {
+    "parts": [
+      {
+        "text": "Let me look.",
+      },
+      {
+        "functionCall": {
+          "args": {
+            "q": "a",
+          },
+          "id": "id_a",
+          "name": "works_find",
+        },
+        "thoughtSignature": "sig:think",
+      },
+      {
+        "functionCall": {
+          "args": {},
+          "id": "id_b",
+          "name": "time_now",
+        },
+      },
+    ],
+    "role": "model",
+  },
+  {
+    "parts": [
+      {
+        "functionResponse": {
+          "id": "id_a",
+          "name": "works_find",
+          "response": {
+            "output": "{"total":3}",
+          },
+        },
+      },
+      {
+        "functionResponse": {
+          "id": "id_b",
+          "name": "time_now",
+          "response": {
+            "error": "no clock",
+          },
+        },
+      },
+    ],
+    "role": "user",
+  },
+]
+`;
+
+exports[`new-api tool loop > gives an answer of another provider back as text and calls 1`] = `
+[
+  {
+    "content": "How many today?",
+    "role": "user",
+  },
+  {
+    "content": "Let me look.",
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "function": {
+          "arguments": "{"q":"a"}",
+          "name": "works_find",
+        },
+        "id": "x1",
+        "type": "function",
+      },
+    ],
+  },
+  {
+    "content": "{}",
+    "role": "tool",
+    "tool_call_id": "x1",
+  },
+]
+`;
+
+exports[`new-api tool loop > reads every call and sends the answer back as it came, then the results 1`] = `
+[
+  {
+    "content": "How many today?",
+    "role": "user",
+  },
+  {
+    "content": "Let me look.",
+    "reasoning_content": "think",
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "extra_content": {
+          "google": {
+            "thought_signature": "sig:think",
+          },
+        },
+        "function": {
+          "arguments": "{"q":"a"}",
+          "name": "works_find",
+        },
+        "id": "id_a",
+        "type": "function",
+      },
+      {
+        "function": {
+          "arguments": "{}",
+          "name": "time_now",
+        },
+        "id": "id_b",
+        "type": "function",
+      },
+    ],
+  },
+  {
+    "content": "{"total":3}",
+    "role": "tool",
+    "tool_call_id": "id_a",
+  },
+  {
+    "content": "no clock",
+    "role": "tool",
+    "tool_call_id": "id_b",
+  },
+]
+`;
+
+exports[`openai tool loop > gives an answer of another provider back as text and calls 1`] = `
+[
+  {
+    "content": "How many today?",
+    "role": "user",
+  },
+  {
+    "content": "Let me look.",
+    "role": "assistant",
+  },
+  {
+    "arguments": "{"q":"a"}",
+    "call_id": "x1",
+    "name": "works_find",
+    "type": "function_call",
+  },
+  {
+    "call_id": "x1",
+    "output": "{}",
+    "type": "function_call_output",
+  },
+]
+`;
+
+exports[`openai tool loop > reads every call and sends the answer back as it came, then the results 1`] = `
+[
+  {
+    "content": "How many today?",
+    "role": "user",
+  },
+  {
+    "encrypted_content": "sealed:think",
+    "id": "rs_1",
+    "summary": [],
+    "type": "reasoning",
+  },
+  {
+    "content": [
+      {
+        "annotations": [],
+        "text": "Let me look.",
+        "type": "output_text",
+      },
+    ],
+    "id": "msg_1",
+    "role": "assistant",
+    "status": "completed",
+    "type": "message",
+  },
+  {
+    "arguments": "{"q":"a"}",
+    "call_id": "id_a",
+    "id": "fc_1",
+    "name": "works_find",
+    "status": "completed",
+    "type": "function_call",
+  },
+  {
+    "arguments": "{}",
+    "call_id": "id_b",
+    "id": "fc_2",
+    "name": "time_now",
+    "status": "completed",
+    "type": "function_call",
+  },
+  {
+    "call_id": "id_a",
+    "output": "{"total":3}",
+    "type": "function_call_output",
+  },
+  {
+    "call_id": "id_b",
+    "output": "no clock",
+    "type": "function_call_output",
+  },
+]
+`;

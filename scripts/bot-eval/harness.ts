@@ -44,7 +44,14 @@ function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const name of kept) if (process.env[name] !== undefined) env[name] = process.env[name];
   // The Mac stands where its author is; questions about other zones send their own.
-  return { ...env, TZ: AUTHOR_ZONE, CREATORHUB_RELAY: 'off', ...extra };
+  return {
+    ...env,
+    TZ: AUTHOR_ZONE,
+    CREATORHUB_RELAY: 'off',
+    // Made-up reminders never reach the Mac's own notifications.
+    CREATORHUB_E2E_PROFILE: 'bot-eval',
+    ...extra,
+  };
 }
 
 function launch(script: string, env: Record<string, string>): ChildProcess {
@@ -77,8 +84,8 @@ export interface Seeded {
   remove(): void;
 }
 
-/** The library, once; every question gets its own copy. */
-export async function seedLibrary(): Promise<Seeded> {
+/** The library, once; every question gets its own copy. `zone` is where its reminders were set. */
+export async function seedLibrary(zone = AUTHOR_ZONE): Promise<Seeded> {
   const home = makeHome();
   const remove = (): void => {
     fs.rmSync(home, { recursive: true, force: true });
@@ -87,6 +94,7 @@ export async function seedLibrary(): Promise<Seeded> {
     const child = launch('seed.ts', {
       CREATORHUB_HOME: home,
       CREATORHUB_TOKEN: randomBytes(24).toString('hex'),
+      BOT_EVAL_ZONE: zone,
     });
     const log = read(child);
     const code = await new Promise<number | null>((done) => child.on('close', done));
@@ -116,13 +124,28 @@ export interface Session {
   close(): Promise<void>;
 }
 
+/** Where and when a service runs, other than on a throwaway copy at the fixed time (serve.ts). */
+export interface Place {
+  /** Kept when the service closes. */
+  home: string;
+  token: string;
+  /** Null: the real time. */
+  now: string | null;
+  port?: number;
+}
+
 /** A service on a fresh copy of the library, at the fixed time, with the AI set up. */
-export async function openSession(seeded: Seeded, choice: ModelChoice): Promise<Session> {
+export async function openSession(
+  seeded: Seeded,
+  choice: ModelChoice,
+  place?: Place,
+): Promise<Session> {
   if (choice.fakeUrl === null && choice.meter === null)
     throw new Error('real calls only with the ledger');
-  const home = makeHome();
-  fs.cpSync(seeded.home, home, { recursive: true, mode: fs.constants.COPYFILE_FICLONE });
-  const token = randomBytes(24).toString('hex');
+  const home = place?.home ?? makeHome();
+  if (place === undefined)
+    fs.cpSync(seeded.home, home, { recursive: true, mode: fs.constants.COPYFILE_FICLONE });
+  const token = place?.token ?? randomBytes(24).toString('hex');
   if (choice.fakeUrl === null) {
     // The service reads the key itself. Here it is only told that there is one.
     const db = new DatabaseSync(databaseOf(home));
@@ -135,7 +158,8 @@ export async function openSession(seeded: Seeded, choice: ModelChoice): Promise<
   const child = launch('service.ts', {
     CREATORHUB_HOME: home,
     CREATORHUB_TOKEN: token,
-    BOT_EVAL_NOW: NOW,
+    BOT_EVAL_NOW: place === undefined ? NOW : (place.now ?? ''),
+    ...(place?.port === undefined ? {} : { BOT_EVAL_PORT: String(place.port) }),
     ...(choice.fakeUrl === null ? { BOT_EVAL_REAL: '1' } : { BOT_EVAL_FAKE_AI: choice.fakeUrl }),
     ...(choice.meter === null
       ? {}
@@ -158,7 +182,7 @@ export async function openSession(seeded: Seeded, choice: ModelChoice): Promise<
       await ended;
       clearTimeout(timer);
     }
-    fs.rmSync(home, { recursive: true, force: true });
+    if (place === undefined) fs.rmSync(home, { recursive: true, force: true });
   };
   try {
     const baseUrl = await new Promise<string>((done, fail) => {
@@ -211,13 +235,30 @@ export function observe(task: BotTask, works: ReadonlySet<string>): Reply {
       for (const [k, v] of Object.entries(value)) if (inCard || !skip.has(k)) visit(v, k, true);
   };
   visit(task, '', false);
+  const asks = waiting(task);
   return {
-    text: task.reply,
+    // The card stays on screen with what came of it.
+    text: [task.reply, ...settledCards(task)].join('\n'),
     workIds: ids,
-    card: task.confirmation === undefined ? null : { summary: task.confirmation.summary },
+    card: asks === undefined ? null : { summary: asks.summary },
     status: task.status,
   };
 }
+
+/** The card that waits for the author now. `confirmation` is only the kinds that older apps know. */
+export function waiting(task: BotTask): { id: string; summary: string } | undefined {
+  const known = task.confirmation;
+  if (known !== undefined) return { id: known.id, summary: known.summary };
+  for (const c of task.cards ?? [])
+    if (c.kind === 'confirmation' && c.state === 'pending')
+      return { id: c.id, summary: [c.question, c.subject, ...c.effects].join('\n') };
+  return undefined;
+}
+
+const settledCards = (task: BotTask): string[] =>
+  (task.cards ?? []).flatMap((c) =>
+    c.kind === 'confirmation' && c.outcome !== null ? [c.outcome] : [],
+  );
 
 const over = (t: BotTask): boolean => t.status !== 'queued' && t.status !== 'running';
 const POLL_MS = 60;
@@ -304,14 +345,21 @@ export async function ask(
     const reply = observe(task, known);
     if (!over(task)) reply.status = 'timeout';
     let beforeAnswer: Change[] = [];
-    if (reply.card !== null && task.confirmation !== undefined) {
+    if (reply.card !== null) {
       beforeAnswer = diff(before, await readState(client, home));
       if (turn.answer !== undefined) {
-        await client.bot.resolve(task.id, {
-          confirmation_id: task.confirmation.id,
-          approve: turn.answer === 'approve',
-        });
-        task = await watch();
+        // Three reminders are three cards; the author answers each once.
+        const seen = new Set<string>();
+        for (;;) {
+          const next = waiting(task);
+          if (next === undefined || seen.has(next.id)) break;
+          seen.add(next.id);
+          await client.bot.resolve(task.id, {
+            confirmation_id: next.id,
+            approve: turn.answer === 'approve',
+          });
+          task = await watch();
+        }
         const then = observe(task, known);
         reply.text = [reply.text, then.text].join('\n');
         reply.workIds = [...new Set([...reply.workIds, ...then.workIds])];
@@ -329,7 +377,7 @@ export async function ask(
       after: state,
       firstMs,
       doneMs,
-      tools: task.steps.length,
+      tools: task.details?.tools.length ?? 0,
       costUsd: (await total()) - cost,
     });
   }

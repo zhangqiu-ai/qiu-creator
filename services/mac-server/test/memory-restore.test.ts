@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AI_NOTICE_VERSION, type BotTask } from '@qiu-creator/contracts';
+import { AI_NOTICE_VERSION } from '@qiu-creator/contracts';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MemorySecretStore } from '../src/ai/secret-store.js';
 import { openDatabase, type Db } from '../src/db/database.js';
 import { Layout } from '../src/layout.js';
 import { MemoryService, type Turn } from '../src/memory/service.js';
-import { FakeAiServer, ok } from './fake-ai.js';
-import { makeTempHome, startTestServer, type TestServer } from './helpers.js';
+import { says, send, settled } from './bot-steps.js';
+import { FakeAiServer } from './fake-ai.js';
+import { makeTempHome, startTestServer } from './helpers.js';
 
 const clean: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
@@ -101,10 +102,11 @@ describe('restoring an older backup (QC-278, 6.4)', () => {
     const stays = chat(a.db, a.m, '另一條');
     const other = a.m.rememberBot(stays, 'personal', '語氣溫和');
     const user = chat(a.db, a.m, '用過短句的一輪');
-    const cite = (id: string) => ({ kind: 'memory' as const, id, revision: '1', title: '' });
-    a.m.track(user, [cite(gone)], 'used');
+    a.m.attach(user, 'used', [{ id: gone, revision: 1 }]);
+    a.m.noteUsed(user.ref, [gone], []);
     const unrelated = chat(a.db, a.m, '用過語氣的一輪');
-    a.m.track(unrelated, [cite(other)], 'unrelated');
+    a.m.attach(unrelated, 'unrelated', [{ id: other, revision: 1 }]);
+    a.m.noteUsed(unrelated.ref, [other], []);
     await a.save();
     a.m.apply({ op: 'forget', id: gone, revision: 1 });
 
@@ -221,7 +223,7 @@ describe('the ledger (QC-278, 6.4)', () => {
     });
     // An ordinary answer needs no memory and goes out.
     const plain = chat(b.db, b.m, '今天天氣如何');
-    b.m.track(plain, b.m.buildContext(plain).used, 'plain');
+    b.m.attach(plain, 'plain', b.m.notes(plain).items);
     expect(b.m.canSend('plain')).toBe(true);
     // Removing a message still works, and does not lift the isolation.
     const before = ledgerOf(b.db);
@@ -312,32 +314,6 @@ describe('a restored service (QC-278)', () => {
     };
     return { fake, start };
   }
-  const send = (text: string) => ({
-    text,
-    idempotency_key: randomUUID(),
-    provider: 'openai' as const,
-  });
-  const answer = (reply: string) =>
-    ok(
-      'openai',
-      JSON.stringify({
-        action: 'answer',
-        title: '',
-        markdown: '',
-        reply,
-        prepare: false,
-        watch: false,
-        platforms: [],
-      }),
-    );
-  const settled = async (s: TestServer, id: string): Promise<BotTask> => {
-    for (let n = 0; n < 200; n++) {
-      const task = (await s.client.bot.list()).items.find((t) => t.id === id);
-      if (task && task.status !== 'queued' && task.status !== 'running') return task;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    throw new Error('Delegation did not progress');
-  };
 
   it('keeps removed messages removed and unrelated history in use', async () => {
     const { fake, start } = await ai();
@@ -346,8 +322,8 @@ describe('a restored service (QC-278)', () => {
     await client.ai.setKey('openai', 'fake-restore-key');
     await client.ai.consent('openai', AI_NOTICE_VERSION);
     const ask = async (text: string, reply: string) => {
-      fake.script('openai', answer(reply));
-      return settled(one.s, (await client.bot.send(send(text))).id);
+      fake.script('openai', says(reply));
+      return settled(one.s, await client.bot.send(send(text)));
     };
     const kept = await ask('聊聊紅樹林', '紅樹林的回覆');
     const recalled = await ask('聊聊藍鯨', '藍鯨的回覆');
@@ -365,8 +341,8 @@ describe('a restored service (QC-278)', () => {
       [recalled.id, '', '藍鯨的回覆'],
       [deleted.id, '聊聊白鷺', ''],
     ]);
-    fake.script('openai', answer('好'));
-    await settled(two.s, (await two.s.client.bot.send(send('接著說'))).id);
+    fake.script('openai', says('好'));
+    await settled(two.s, await two.s.client.bot.send(send('接著說')));
     const sent = JSON.stringify(fake.seen.at(-1)?.body);
     expect(sent).toContain('紅樹林的回覆');
     expect(sent).not.toContain('藍鯨');
@@ -414,7 +390,7 @@ describe('a restored service (QC-278)', () => {
       .toBe('stopped');
     expect((await s.client.bot.list()).items[0]).toMatchObject({
       status: 'failed',
-      reply: '備份已還原，請核對後重新交辦。',
+      reply: '備份已還原，這次沒有做完。請核對作品後再試。',
     });
   });
 });

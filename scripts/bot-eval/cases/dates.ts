@@ -254,7 +254,7 @@ ask('分組 類型', '每種類型各幾件', {
       check: 'groups',
       of: {
         文章: n(is.type('article')),
-        '图片|图文': n(is.type('image')),
+        '图片|图文|贴图': n(is.type('image')),
         '视频|影片': n(is.type('video')),
         混合: n(is.type('mixed')),
       },

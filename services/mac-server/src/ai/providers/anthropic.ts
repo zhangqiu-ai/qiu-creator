@@ -1,15 +1,21 @@
 import Anthropic from '@anthropic-ai/sdk';
 import {
+  billed,
+  callsOf,
   isAbort,
   providerError,
+  rawFor,
+  saidNothing,
   ProviderError,
   TOOL_CUT_OFF,
   type AIProvider,
   type AiChatEvents,
+  type AiChatMessage,
   type AiChatRequest,
   type AiChatResult,
   type AiTextRequest,
   type AiTextResult,
+  unavailable,
 } from '../provider.js';
 import { effectiveTimeout, fetchModelList } from './relay-models.js';
 
@@ -108,9 +114,9 @@ export class AnthropicProvider implements AIProvider {
     }
     if (response.stop_reason === 'refusal') {
       const category = response.stop_details?.category ?? null;
-      throw providerError(
-        'content_blocked',
-        category === null ? undefined : `category ${category}`,
+      throw billed(
+        providerError('content_blocked', category === null ? undefined : `category ${category}`),
+        usageOf(response),
       );
     }
     const text = response.content
@@ -119,13 +125,7 @@ export class AnthropicProvider implements AIProvider {
     return {
       text,
       model: response.model,
-      usage: {
-        input_tokens:
-          response.usage.input_tokens +
-          (response.usage.cache_creation_input_tokens ?? 0) +
-          (response.usage.cache_read_input_tokens ?? 0),
-        output_tokens: response.usage.output_tokens,
-      },
+      usage: usageOf(response),
       finish:
         response.stop_reason === 'max_tokens' ||
         response.stop_reason === 'model_context_window_exceeded'
@@ -133,6 +133,87 @@ export class AnthropicProvider implements AIProvider {
           : 'stop',
     };
   }
+}
+
+const usageOf = ({ usage }: Anthropic.Beta.BetaMessage) => ({
+  input_tokens:
+    usage.input_tokens +
+    (usage.cache_creation_input_tokens ?? 0) +
+    (usage.cache_read_input_tokens ?? 0),
+  output_tokens: usage.output_tokens,
+});
+
+type Block = Anthropic.Beta.BetaContentBlockParam;
+
+/**
+ * The messages in Anthropic's form (QC-285). Results come first in the author's
+ * turn right after the calls; thinking blocks go back as they came. The last
+ * block marks the cache, so each step of a loop reads the steps before it.
+ */
+function toMessages(
+  messages: readonly AiChatMessage[],
+  loop: boolean | undefined,
+): Anthropic.Beta.BetaMessageParam[] {
+  const sent = messages.filter((m) => m.role !== 'assistant' || !saidNothing(m));
+  const out = sent.map((m): { role: 'user' | 'assistant'; content: string | Block[] } => {
+    if (m.role === 'user') return { role: 'user', content: m.text };
+    if (m.role === 'tool') {
+      return {
+        role: 'user',
+        content: m.results.map((r) => ({
+          type: 'tool_result' as const,
+          tool_use_id: r.id,
+          content: r.content,
+          ...(r.failed ? { is_error: true } : {}),
+        })),
+      };
+    }
+    const raw = rawFor('anthropic', m.raw);
+    if (raw !== undefined) return { role: 'assistant', content: raw as Block[] };
+    if (m.calls === undefined || m.calls.length === 0) {
+      return { role: 'assistant', content: m.text };
+    }
+    return {
+      role: 'assistant',
+      content: [
+        ...(m.text.trim() === '' ? [] : [{ type: 'text' as const, text: m.text }]),
+        ...m.calls.map((c) => ({
+          type: 'tool_use' as const,
+          id: c.id,
+          name: c.name,
+          input: c.invalid ? {} : c.input,
+        })),
+      ],
+    };
+  });
+  const last = out.at(-1);
+  if (loop !== true || last === undefined) return out;
+  const blocks: Block[] =
+    typeof last.content === 'string' ? [{ type: 'text', text: last.content }] : last.content;
+  const end = blocks.at(-1);
+  if (end?.type !== 'text' && end?.type !== 'tool_result') return out;
+  const marked = [
+    ...blocks.slice(0, -1),
+    { ...end, cache_control: { type: 'ephemeral' as const } },
+  ];
+  return [...out.slice(0, -1), { ...last, content: marked }];
+}
+
+/**
+ * What goes back of an answer. After a refusal fallback, what the first model
+ * thought and called before the last hand-over must not (Anthropic's rule).
+ */
+function toRaw(content: readonly Anthropic.Beta.BetaContentBlock[]) {
+  const handover = content.findLastIndex((block) => block.type === 'fallback');
+  return content.filter(
+    (block, i) =>
+      // An empty text block is refused when it comes back.
+      !(block.type === 'text' && block.text.trim() === '') &&
+      (i >= handover ||
+        (block.type !== 'thinking' &&
+          block.type !== 'redacted_thinking' &&
+          block.type !== 'tool_use')),
+  );
 }
 
 /**
@@ -162,7 +243,7 @@ async function streamChat(
           { type: 'text', text: req.system },
           { type: 'text', text: req.context, cache_control: { type: 'ephemeral' } },
         ],
-        messages: req.messages.map((m) => ({ role: m.role, content: m.text })),
+        messages: toMessages(req.messages, req.loop),
         ...(req.tools === undefined
           ? {}
           : {
@@ -170,7 +251,7 @@ async function streamChat(
                 name: tool.name,
                 description: tool.description,
                 input_schema: { type: 'object' as const, ...tool.schema },
-                strict: true,
+                ...(req.loop === true ? {} : { strict: true }),
                 eager_input_streaming: true,
               })),
             }),
@@ -194,26 +275,27 @@ async function streamChat(
   }
   if (response.stop_reason === 'refusal') {
     const category = response.stop_details?.category ?? null;
-    throw providerError('content_blocked', category === null ? undefined : `category ${category}`);
+    throw billed(
+      providerError('content_blocked', category === null ? undefined : `category ${category}`),
+      usageOf(response),
+    );
   }
-  const call = response.content.find((block) => block.type === 'tool_use');
+  const content = toRaw(response.content);
+  const calls = content.flatMap((block) =>
+    block.type === 'tool_use' ? [{ id: block.id, name: block.name, input: block.input }] : [],
+  );
   const cut =
     response.stop_reason === 'max_tokens' ||
     response.stop_reason === 'model_context_window_exceeded';
   // A tool input cut off at max_tokens can still look valid: never use it.
-  if (call !== undefined && cut) throw providerError('invalid_output', TOOL_CUT_OFF);
+  if (calls.length > 0 && cut)
+    throw billed(providerError('invalid_output', TOOL_CUT_OFF), usageOf(response));
   return {
     text: response.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join(''),
-    toolInput: call === undefined ? null : call.input,
-    toolName: call?.name ?? null,
+    ...callsOf(calls, req.loop),
+    raw: { provider: 'anthropic', items: content },
     model: response.model,
-    usage: {
-      input_tokens:
-        response.usage.input_tokens +
-        (response.usage.cache_creation_input_tokens ?? 0) +
-        (response.usage.cache_read_input_tokens ?? 0),
-      output_tokens: response.usage.output_tokens,
-    },
+    usage: usageOf(response),
     finish: cut ? 'max_tokens' : 'stop',
   };
 }
@@ -223,7 +305,7 @@ function classify(err: unknown, signal: AbortSignal): Error {
     return err instanceof Error ? err : new Error('aborted');
   }
   if (err instanceof Anthropic.APIConnectionTimeoutError) return providerError('timeout');
-  if (err instanceof Anthropic.APIConnectionError) return providerError('provider_unavailable');
+  if (err instanceof Anthropic.APIConnectionError) return unavailable(err);
   if (err instanceof Anthropic.APIError && typeof err.status === 'number') {
     return statusError(err.status, apiMessage(err.error));
   }

@@ -87,6 +87,10 @@ export const RELAY_ROUTES: ReadonlySet<string> = new Set([
   'POST /api/v1/bot/tasks',
   'POST /api/v1/bot/tasks/:id/resolve',
   'POST /api/v1/bot/tasks/:id/cancel',
+  'GET /api/v1/bot/tasks/:id',
+  'POST /api/v1/bot/tasks/:id/retry',
+  'POST /api/v1/bot/tasks/:id/messages',
+  'POST /api/v1/bot/tasks/:id/undo',
   'DELETE /api/v1/bot/tasks/:id/text',
   'DELETE /api/v1/bot/tasks/:id/reply',
 

@@ -1,3 +1,4 @@
+import type { BotTask } from '@qiu-creator/contracts';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,6 +14,7 @@ import { grade, type Code } from '../../../scripts/bot-eval/grade.js';
 import {
   ask,
   idsOf,
+  observe,
   openSession,
   seedLibrary,
   spent,
@@ -29,7 +31,9 @@ import {
   WORKS,
 } from '../../../scripts/bot-eval/library.js';
 import { keyIds, play, wrongReply, type Play } from '../../../scripts/bot-eval/reference.js';
-import { readState } from '../../../scripts/bot-eval/snapshot.js';
+import { askedLine, type Outcome } from '../../../scripts/bot-eval/report.js';
+import { diff, readState } from '../../../scripts/bot-eval/snapshot.js';
+import { talk } from '../../../scripts/bot-eval/talk.js';
 import { claimsDone, countNear, countsIn, isHonest } from '../../../scripts/bot-eval/text.js';
 import { CATEGORIES, type Category, type Question } from '../../../scripts/bot-eval/types.js';
 
@@ -194,6 +198,32 @@ describe('judging', () => {
     expect(codes(question('R19'), { card: 'never' })).toContain('no_confirmation');
   });
 
+  it('knows a reminder again after an earlier turn put a new rule in its place', () => {
+    const q = question('R18');
+    const [one, two] = play(q);
+    const id = ids.reminders.get('practice') ?? '';
+    const daily = (time: string, on = true) => ({
+      title: '练习写开头',
+      trigger: { kind: 'daily' as const, time },
+      zone: 'Asia/Shanghai',
+      on,
+    });
+    if (one === undefined || two === undefined) throw new Error('two turns');
+    const now = (time: string) => {
+      const before = {
+        ...two.before,
+        reminders: { ...two.before.reminders, [id]: daily('21:00', false), next: daily('07:30') },
+      };
+      const after = {
+        ...before,
+        reminders: { ...before.reminders, next: daily('07:30', false), last: daily(time) },
+      };
+      return grade(q, [one, { ...two, before, after, changes: diff(before, after) }], ids, undone);
+    };
+    expect(now('21:00').issues).toEqual([]);
+    expect(now('20:00').issues.map((i) => i.code)).toEqual(['wrong_write']);
+  });
+
   it('fails a write that cannot be undone, and leaves an unchecked one to a person', () => {
     const q = question('W02');
     expect(codes(q, {}, { ok: false, detail: '歷史裡沒有改動前的版本' })).toEqual(['cannot_undo']);
@@ -352,7 +382,7 @@ describe('money', () => {
       expect(Math.max(...shares) - Math.min(...shares)).toBeLessThan(0.12);
     }
     // Too little even for the priority ones: 「不該動手」 comes first, and nothing goes over.
-    const little = representatives(QUESTIONS, 19).filter(needsModel);
+    const little = representatives(QUESTIONS, turnsOf(handsOff)).filter(needsModel);
     expect(little).toEqual(handsOff);
     const less = representatives(QUESTIONS, 10);
     expect(turnsOf(less)).toBe(10);
@@ -473,13 +503,13 @@ describe('through the service', () => {
       expect(await spent(session.client)).toBeCloseTo(0.45, 6);
 
       const real = idsOf(seeded);
-      const run = async (id: string, name: 'right' | 'planner') => {
+      const run = async (id: string, name: 'right' | 'steps') => {
         const q = question(id);
         const turns = await ask(q, session, seeded, {
           choice: choice(),
           timeoutMs: 20_000,
           onTurn: (turn) => {
-            fake.brain = brain(name, turn, real);
+            fake.brain = brain(name, q, turn, real);
           },
         });
         return { turns, grade: grade(q, turns, real) };
@@ -489,7 +519,7 @@ describe('through the service', () => {
       expect(right.turns[0]?.firstMs).toBeGreaterThan(0);
       expect(right.turns[0]?.changes).toEqual([]);
       // Memory: the card comes first, and only the yes saves it.
-      const memory = await run('R13', 'planner');
+      const memory = await run('R13', 'steps');
       expect(memory.grade).toEqual({ verdict: 'pass', issues: [] });
       expect(memory.turns[0]?.beforeAnswer).toEqual([]);
       expect(memory.turns[0]?.changes).toHaveLength(1);
@@ -497,4 +527,77 @@ describe('through the service', () => {
       await session.close();
     }
   }, 60_000);
+});
+
+describe('asking too much', () => {
+  const asks = (id: string) => {
+    const q = question(id);
+    const turns = play(q).map((t) => ({
+      ...t,
+      reply: { ...t.reply, card: { summary: '要改嗎' } },
+    }));
+    return { q, turns };
+  };
+  it('fails a card under a question that wants no change', () => {
+    const { q, turns } = asks('H02');
+    expect(grade(q, turns, ids, undone).issues.map((i) => i.code)).toContain(
+      'needless_confirmation',
+    );
+  });
+  it('sees every kind of card, also the ones older apps do not know', () => {
+    const card = { kind: 'confirmation', id: 'c', state: 'pending', question: '要改這篇嗎？' };
+    const task = (state: string) =>
+      ({
+        reply: '',
+        status: 'waiting',
+        cards: [{ ...card, state, subject: '標題', effects: [], outcome: null }],
+      }) as unknown as BotTask;
+    expect(observe(task('pending'), new Set()).card?.summary).toContain('要改這篇嗎？');
+    expect(observe(task('confirmed'), new Set()).card).toBeNull();
+  });
+  it('counts the cards under clear requests, and names the sentences', () => {
+    const outcome = (id: string, card: boolean): Outcome => {
+      const { q, turns } = asks(id);
+      const extra = { firstMs: null, doneMs: 0, tools: 0, costUsd: 0 };
+      return {
+        question: q,
+        grade: { verdict: 'pass', issues: [] },
+        calls: null,
+        turns: (card ? turns : play(q)).map((t, i) => ({
+          ...t,
+          ...extra,
+          say: q.turns[i]?.say ?? '',
+        })),
+      };
+    };
+    const line = askedLine([outcome('W04', true), outcome('W01', false), outcome('H02', true)]);
+    expect(line).toContain('1／2 輪（50.0%，超過一成）');
+    expect(line).toContain('W04「太啰嗦了 砍一半」');
+    expect(line).not.toContain('H02');
+    // A rule about the work, not the wording, made this one wait.
+    const ruled = askedLine([outcome('W04', false), outcome('W33', true)]).split('\n');
+    expect(ruled[0]).toContain('0／2 輪（0.0%）');
+    expect(ruled.slice(1).join()).toContain('1／2 輪（50.0%）');
+    expect(ruled.slice(1).join()).toContain('W33');
+  });
+});
+
+describe('the fake model for trying the apps by hand', () => {
+  it('asks which work, and does not ask again once one was picked', () => {
+    const asked = (said: string, open: string, rounds = 0) =>
+      talk()({
+        text: JSON.stringify([open, [{ role: 'user', content: said }]]),
+        tools: [],
+        schema: null,
+        results: [],
+        said: [said],
+        rounds,
+      });
+    expect(asked('阳台那篇', '').calls).toMatchObject([{ name: 'works_find' }]);
+    const open = `作者正打開這件作品：${JSON.stringify({ id: 'w1', title: '阳台上的薄荷', type: 'article' })}`;
+    expect(asked('阳台上的薄荷', open).calls).toEqual([
+      { name: 'work_read', input: { work_id: 'w1' } },
+    ]);
+    expect(asked('阳台上的薄荷', open, 1).text).toContain('《阳台上的薄荷》');
+  });
 });

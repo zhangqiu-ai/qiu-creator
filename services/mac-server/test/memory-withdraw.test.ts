@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { AI_NOTICE_VERSION, type BotTask } from '@qiu-creator/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
-import { FakeAiServer, ok, streamed } from './fake-ai.js';
+import { says, send, settled, uses } from './bot-steps.js';
+import { FakeAiServer, streamed } from './fake-ai.js';
 import { startTestServer, type TestServer } from './helpers.js';
 
 // QC-278: withdrawing a memory while the service is at work.
@@ -33,44 +34,23 @@ async function start() {
   };
   return { s, fake, client: s.client, remember };
 }
-const send = (text: string) => ({
-  text,
-  idempotency_key: randomUUID(),
-  provider: 'openai' as const,
-});
-const answer = (reply: string) =>
-  ok(
-    'openai',
-    JSON.stringify({
-      action: 'answer',
-      title: '',
-      markdown: '',
-      reply,
-      prepare: false,
-      watch: false,
-      platforms: [],
-    }),
-  );
-async function settled(s: TestServer, id: string): Promise<BotTask> {
-  for (let n = 0; n < 200; n++) {
-    const task = (await s.client.bot.list()).items.find((t) => t.id === id);
-    if (task && task.status !== 'queued' && task.status !== 'running') return task;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error('Delegation did not progress');
-}
-
 describe('withdrawing a memory at work (QC-278)', () => {
   it('stops the reply that was given it, says why on a retry, and lets an unrelated one finish', async () => {
     const { s, fake, client, remember } = await start();
     const title = await remember('標題要用短句');
     const work = await client.works.create({ title: '稿', markdown: '紅葉很早。' });
     const other = await client.works.create({ title: '別的稿', markdown: '天氣很好。' });
-    const ask = (id: string, base_revision: string, text: string) =>
+    const ask = (
+      id: string,
+      base_revision: string,
+      text: string,
+      memory_mode: 'normal' | 'off' = 'normal',
+    ) =>
       client.conversation.send(id, {
         text,
         target: { kind: 'body', scope: 'full' },
         base_revision,
+        memory_mode,
         provider: 'openai',
         idempotency_key: randomUUID(),
       });
@@ -79,7 +59,7 @@ describe('withdrawing a memory at work (QC-278)', () => {
     fake.script('openai', slow('標題可以'), slow('天氣'));
     const cites = await ask(work.id, work.current_revision_id, '這篇的標題怎麼樣？');
     await expect.poll(() => fake.seen.length).toBe(1);
-    const plain = await ask(other.id, other.current_revision_id, '天氣如何？');
+    const plain = await ask(other.id, other.current_revision_id, '天氣如何？', 'off');
     await expect.poll(() => fake.seen.length).toBe(2);
     expect(JSON.stringify(fake.seen[0]?.body)).toContain('標題要用短句');
     expect(JSON.stringify(fake.seen[1]?.body)).not.toContain('標題要用短句');
@@ -117,15 +97,17 @@ describe('withdrawing a memory at work (QC-278)', () => {
   it('ends a Bot turn whose memory was forgotten while the model was answering', async () => {
     const { s, fake, client, remember } = await start();
     const title = await remember('標題要用短句');
-    fake.script('openai', { ...answer('照短句寫'), delayMs: 600 });
+    fake.script('openai', { ...says('照短句寫'), delayMs: 600 });
     const turn = await client.bot.send(send('我的標題偏好是什麼？'));
     await expect.poll(() => fake.seen.length).toBe(1);
     await client.memory.apply({ op: 'forget', id: title.id, revision: title.revision });
     await expect.poll(() => fake.aborted.length).toBe(1);
-    expect(await settled(s, turn.id)).toMatchObject({
+    expect(await settled(s, turn)).toMatchObject({
       text: '我的標題偏好是什麼？',
       status: 'failed',
-      reply: '內容或記憶已變更，請重新交辦。',
+      reply: '內容或記憶剛剛有更新，這次先停下來。再試一次就會用最新的。',
+      error: { code: 'changed' },
+      retry: { can_retry: true },
       memory_used: [],
     });
   });
@@ -135,16 +117,16 @@ describe('withdrawing a memory at work (QC-278)', () => {
     const title = await remember('標題要用短句');
     const turns: BotTask[] = [];
     for (const text of ['我的標題偏好是什麼？', '再說一次標題偏好']) {
-      fake.script('openai', answer('短句'));
-      turns.push(await settled(s, (await client.bot.send(send(text))).id));
+      fake.script('openai', says('短句', { used_memory: ['M1'] }));
+      turns.push(await settled(s, await client.bot.send(send(text))));
     }
     const [first, second] = turns;
     if (!first || !second) throw new Error('Missing turns');
     expect(second.memory_used?.map((u) => u.id)).toEqual([title.id]);
     await client.bot.deleteReply(first.id);
     expect((await client.bot.list()).items[1]).toEqual(second);
-    fake.script('openai', answer('好'));
-    await settled(s, (await client.bot.send(send('接著聊標題'))).id);
+    fake.script('openai', says('好'));
+    await settled(s, await client.bot.send(send('接著聊標題')));
     const body = JSON.stringify(fake.seen.at(-1)?.body);
     expect(body).toContain('再說一次標題偏好');
   });
@@ -152,15 +134,15 @@ describe('withdrawing a memory at work (QC-278)', () => {
   it('keeps a turn that cites a work in the history after the work is saved', async () => {
     const { s, fake, client } = await start();
     const work = await client.works.create({ title: '紅樹林散步', markdown: '濕地的紅樹林。' });
-    fake.script('openai', answer('那篇講紅樹林。'));
-    const cited = await settled(s, (await client.bot.send(send('幫我找那篇談紅樹林的文章'))).id);
+    fake.script('openai', uses(['work_read', { work_id: work.id }]), says('那篇講紅樹林。'));
+    const cited = await settled(s, await client.bot.send(send('幫我找那篇談紅樹林的文章')));
     expect(cited.memory_used).toMatchObject([{ kind: 'work', id: work.id }]);
     await client.works.patch(work.id, {
       base_revision: work.current_revision_id,
       markdown: '濕地的紅樹林，存檔後。',
     });
-    fake.script('openai', answer('好'));
-    await settled(s, (await client.bot.send(send('剛才說了什麼'))).id);
+    fake.script('openai', says('好'));
+    await settled(s, await client.bot.send(send('剛才說了什麼')));
     expect(JSON.stringify(fake.seen.at(-1)?.body)).toContain('那篇講紅樹林。');
     expect((await client.bot.list()).items[0]?.memory_used).toEqual(cited.memory_used);
   });

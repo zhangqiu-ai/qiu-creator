@@ -24,6 +24,9 @@ export interface FakeReply {
   pauseMs?: number;
 }
 
+/** A reply, or one that depends on what was asked. */
+export type Scripted = FakeReply | ((seen: SeenRequest) => FakeReply);
+
 /** A streamed reply: text in pieces, then optionally one tool call. */
 export interface StreamScript {
   chunks: readonly string[];
@@ -31,6 +34,10 @@ export interface StreamScript {
   tool?: Record<string, unknown>;
   /** The tool called; `rewrite_target` when omitted. */
   toolName?: string;
+  /** Several calls at once (QC-285), instead of `tool`. `args` is sent as it is, JSON or not. */
+  calls?: readonly { name: string; input?: unknown; args?: string; id?: string }[];
+  /** Thinking before the answer, with what the provider wants back (QC-285). */
+  reasoning?: string;
   model?: string;
   /** Ends cut off at the output limit. */
   cut?: boolean;
@@ -45,8 +52,16 @@ const frame = (data: unknown, event?: string): string =>
 /** QC-208: a streamed success in each provider's SSE wire format. */
 export function streamed(provider: Provider, script: StreamScript): FakeReply {
   const model = script.model ?? 'served-model';
-  const toolName = script.toolName ?? 'rewrite_target';
-  const args = script.tool === undefined ? undefined : JSON.stringify(script.tool);
+  const calls = (
+    script.calls ??
+    (script.tool === undefined
+      ? []
+      : [{ name: script.toolName ?? 'rewrite_target', input: script.tool }])
+  ).map((call: { name: string; input?: unknown; args?: string; id?: string }) => ({
+    ...call,
+    args: call.args ?? JSON.stringify(call.input),
+  }));
+  const { reasoning } = script;
   const frames: string[] = [];
   switch (provider) {
     case 'anthropic': {
@@ -73,54 +88,48 @@ export function streamed(provider: Provider, script: StreamScript): FakeReply {
           'message_start',
         ),
       );
-      frames.push(
-        frame(
-          { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-          'content_block_start',
-        ),
+      let index = 0;
+      const block = (start: Record<string, unknown>, deltas: Record<string, unknown>[]): void => {
+        const at = index++;
+        const ev = (type: string, data: Record<string, unknown> = {}): void => {
+          frames.push(frame({ type, index: at, ...data }, type));
+        };
+        ev('content_block_start', { content_block: start });
+        for (const delta of deltas) ev('content_block_delta', { delta });
+        ev('content_block_stop');
+      };
+      if (reasoning !== undefined) {
+        block({ type: 'thinking', thinking: '', signature: '' }, [
+          { type: 'thinking_delta', thinking: reasoning },
+          { type: 'signature_delta', signature: `sig:${reasoning}` },
+        ]);
+      }
+      block(
+        { type: 'text', text: '' },
+        script.chunks.map((text) => ({ type: 'text_delta', text })),
       );
-      for (const text of script.chunks) {
-        frames.push(
-          frame(
-            { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
-            'content_block_delta',
-          ),
-        );
-      }
-      frames.push(frame({ type: 'content_block_stop', index: 0 }, 'content_block_stop'));
-      if (args !== undefined) {
-        frames.push(
-          frame(
-            {
-              type: 'content_block_start',
-              index: 1,
-              content_block: { type: 'tool_use', id: 'toolu_fake', name: toolName, input: {} },
-            },
-            'content_block_start',
-          ),
-        );
+      calls.forEach(({ name, args, id }, i) => {
         const half = Math.floor(args.length / 2);
-        for (const partial_json of [args.slice(0, half), args.slice(half)]) {
-          frames.push(
-            frame(
-              {
-                type: 'content_block_delta',
-                index: 1,
-                delta: { type: 'input_json_delta', partial_json },
-              },
-              'content_block_delta',
-            ),
-          );
-        }
-        frames.push(frame({ type: 'content_block_stop', index: 1 }, 'content_block_stop'));
-      }
+        block(
+          {
+            type: 'tool_use',
+            id: id ?? (i === 0 ? 'toolu_fake' : `toolu_fake_${String(i)}`),
+            name,
+            input: {},
+          },
+          [args.slice(0, half), args.slice(half)].map((partial_json) => ({
+            type: 'input_json_delta',
+            partial_json,
+          })),
+        );
+      });
       frames.push(
         frame(
           {
             type: 'message_delta',
             delta: {
               stop_reason:
-                script.cut === true ? 'max_tokens' : args === undefined ? 'end_turn' : 'tool_use',
+                script.cut === true ? 'max_tokens' : calls.length === 0 ? 'end_turn' : 'tool_use',
               stop_sequence: null,
             },
             usage: { output_tokens: 300 },
@@ -141,13 +150,19 @@ export function streamed(provider: Provider, script: StreamScript): FakeReply {
         status: 'completed',
         content: [{ type: 'output_text', text, annotations: [] }],
       };
-      const call = {
+      const items = calls.map(({ name, args, id }, i) => ({
         type: 'function_call',
-        id: 'fc_1',
-        call_id: 'call_1',
-        name: toolName,
-        arguments: args ?? '',
+        id: `fc_${String(i + 1)}`,
+        call_id: id ?? `call_${String(i + 1)}`,
+        name,
+        arguments: args,
         status: 'completed',
+      }));
+      const thought = {
+        type: 'reasoning',
+        id: 'rs_1',
+        summary: [],
+        encrypted_content: `sealed:${reasoning ?? ''}`,
       };
       const response = (status: string, output: unknown[]) => ({
         id: 'resp_fake',
@@ -180,23 +195,22 @@ export function streamed(provider: Provider, script: StreamScript): FakeReply {
         );
       }
       frames.push(ev('response.output_item.done', { output_index: 0, item: message }));
-      if (args !== undefined) {
+      items.forEach((item, i) => {
+        const output_index = i + 1;
         frames.push(
           ev('response.output_item.added', {
-            output_index: 1,
-            item: { ...call, arguments: '', status: 'in_progress' },
+            output_index,
+            item: { ...item, arguments: '', status: 'in_progress' },
           }),
-        );
-        frames.push(
           ev('response.function_call_arguments.delta', {
-            item_id: 'fc_1',
-            output_index: 1,
-            delta: args,
+            item_id: item.id,
+            output_index,
+            delta: item.arguments,
           }),
+          ev('response.output_item.done', { output_index, item }),
         );
-        frames.push(ev('response.output_item.done', { output_index: 1, item: call }));
-      }
-      const output = args === undefined ? [message] : [message, call];
+      });
+      const output = [...(reasoning === undefined ? [] : [thought]), message, ...items];
       frames.push(
         script.cut === true
           ? ev('response.incomplete', { response: response('incomplete', output) })
@@ -214,27 +228,31 @@ export function streamed(provider: Provider, script: StreamScript): FakeReply {
           choices: [{ index: 0, delta, finish_reason: finish }],
         });
       frames.push(chunk({ role: 'assistant', content: '' }, null));
+      if (reasoning !== undefined) frames.push(chunk({ reasoning_content: reasoning }, null));
       for (const content of script.chunks) frames.push(chunk({ content }, null));
-      if (args !== undefined) {
+      calls.forEach(({ name, args, id }, index) => {
         frames.push(
           chunk(
             {
               tool_calls: [
                 {
-                  index: 0,
-                  id: 'call_1',
+                  index,
+                  id: id ?? `call_${String(index + 1)}`,
                   type: 'function',
-                  function: { name: toolName, arguments: '' },
+                  function: { name, arguments: '' },
+                  ...(reasoning === undefined || index > 0
+                    ? {}
+                    : { extra_content: { google: { thought_signature: `sig:${reasoning}` } } }),
                 },
               ],
             },
             null,
           ),
+          chunk({ tool_calls: [{ index, function: { arguments: args } }] }, null),
         );
-        frames.push(chunk({ tool_calls: [{ index: 0, function: { arguments: args } }] }, null));
-      }
+      });
       frames.push(
-        chunk({}, script.cut === true ? 'length' : args === undefined ? 'stop' : 'tool_calls'),
+        chunk({}, script.cut === true ? 'length' : calls.length === 0 ? 'stop' : 'tool_calls'),
       );
       frames.push(
         frame({
@@ -265,9 +283,25 @@ export function streamed(provider: Provider, script: StreamScript): FakeReply {
               content: {
                 role: 'model',
                 parts:
-                  script.tool === undefined
-                    ? [{ text: '' }]
-                    : [{ functionCall: { name: toolName, args: script.tool } }],
+                  calls.length === 0
+                    ? [
+                        {
+                          text: '',
+                          ...(reasoning === undefined
+                            ? {}
+                            : { thoughtSignature: `sig:${reasoning}` }),
+                        },
+                      ]
+                    : calls.map(({ name, args, id }, i) => ({
+                        functionCall: {
+                          ...(id === undefined ? {} : { id }),
+                          name,
+                          args: JSON.parse(args) as unknown,
+                        },
+                        ...(reasoning === undefined || i > 0
+                          ? {}
+                          : { thoughtSignature: `sig:${reasoning}` }),
+                      })),
               },
               finishReason: script.cut === true ? 'MAX_TOKENS' : 'STOP',
               index: 0,
@@ -448,7 +482,7 @@ export class FakeAiServer {
   readonly seen: SeenRequest[] = [];
   /** Requests whose client went away before the reply (aborts). */
   readonly aborted: SeenRequest[] = [];
-  private readonly queues: Record<Provider, FakeReply[]> = {
+  private readonly queues: Record<Provider, Scripted[]> = {
     anthropic: [],
     openai: [],
     gemini: [],
@@ -469,7 +503,7 @@ export class FakeAiServer {
   readonly imageReplies: FakeReply[] = [];
   readonly imageRequests: Record<string, unknown>[] = [];
 
-  script(provider: Provider, ...replies: FakeReply[]): void {
+  script(provider: Provider, ...replies: Scripted[]): void {
     this.queues[provider].push(...replies);
   }
 
@@ -544,7 +578,8 @@ export class FakeAiServer {
           body: raw === '' ? {} : (JSON.parse(raw) as Record<string, unknown>),
         };
         this.seen.push(seen);
-        const reply = this.queues[provider].shift() ?? ok(provider, 'default reply');
+        const next = this.queues[provider].shift() ?? ok(provider, 'default reply');
+        const reply = typeof next === 'function' ? next(seen) : next;
         const send = (): void => {
           // Only the response side tells whether the client is still there: Node
           // marks a fully read request `destroyed` (autoDestroy) right away.

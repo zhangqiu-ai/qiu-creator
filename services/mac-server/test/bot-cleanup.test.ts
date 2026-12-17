@@ -2,11 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ApiError, createClient } from '@qiu-creator/api-client';
-import { AI_NOTICE_VERSION, BotMessageRemovalSchema, type BotTask } from '@qiu-creator/contracts';
+import { AI_NOTICE_VERSION, BotMessageRemovalSchema } from '@qiu-creator/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDatabase, runMigrations } from '../src/db/database.js';
 import { BOT_MESSAGE_REMOVAL_ROLLBACK_SQL, migrations } from '../src/db/migrations.js';
-import { FakeAiServer, ok } from './fake-ai.js';
+import { says, settled as wait, uses } from './bot-steps.js';
+import { FakeAiServer } from './fake-ai.js';
 import { makeTempHome, startTestServer, TEST_TOKEN, type TestServer } from './helpers.js';
 
 const homes: string[] = [];
@@ -39,18 +40,6 @@ async function start() {
   return { server, client, phone, fake };
 }
 
-const plan = {
-  action: 'answer',
-  title: '',
-  markdown: '',
-  reply: '',
-  prepare: false,
-  watch: false,
-  platforms: [],
-};
-function decision(action: string, args: Record<string, unknown> = {}) {
-  return ok('openai', JSON.stringify({ ...plan, action, ...args }));
-}
 function send(text: string) {
   return {
     text,
@@ -59,14 +48,6 @@ function send(text: string) {
     interface_language: 'zh-Hant' as const,
     timezone: 'Asia/Taipei',
   };
-}
-async function wait(s: TestServer, t: BotTask) {
-  for (let n = 0; n < 200; n++) {
-    const task = (await s.client.bot.list()).items.find((x) => x.id === t.id);
-    if (task && task.status !== 'queued' && task.status !== 'running') return task;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error('Delegation did not progress');
 }
 async function apiError(p: Promise<unknown>): Promise<ApiError> {
   const err: unknown = await p.catch((e: unknown) => e);
@@ -79,7 +60,10 @@ describe('Bot message recall and delete (mobile-bot-cleanup-api)', () => {
   it('recalls a turn still in progress: stops it and removes the unfinished reply', async () => {
     const { server, client, phone, fake } = await start();
     fake.script('openai', {
-      ...decision('draft', { title: '河', markdown: '河水。' }),
+      ...uses([
+        'article_create',
+        { title: '河', markdown: '河水。', author_words: '起草一篇關於河流的文章' },
+      ]),
       delayMs: 600,
     });
     const t = await phone.bot.send(send('起草一篇關於河流的文章'));
@@ -110,11 +94,7 @@ describe('Bot message recall and delete (mobile-bot-cleanup-api)', () => {
 
   it('keeps a finished reply on screen after a recall; the turn leaves later context', async () => {
     const { server, phone, fake } = await start();
-    fake.script(
-      'openai',
-      decision('answer', { reply: '藍色的回覆保留下來' }),
-      decision('answer', { reply: '第二輪' }),
-    );
+    fake.script('openai', says('藍色的回覆保留下來'), says('第二輪'));
     const first = await wait(server, await phone.bot.send(send('秘密暗號是紫色貓頭鷹')));
     expect(first.reply).toBe('藍色的回覆保留下來');
 
@@ -140,11 +120,23 @@ describe('Bot message recall and delete (mobile-bot-cleanup-api)', () => {
     const { server, phone, fake } = await start();
     fake.script(
       'openai',
-      decision('reminder_create', { title: '練習寫作', frequency: 'daily', time: '20:00' }),
-      ok('openai', '好的，每天晚上 8 點提醒你練習寫作。'),
-      decision('answer', { reply: '下一輪' }),
+      uses([
+        'reminder_create',
+        {
+          title: '練習寫作',
+          repeat: 'daily',
+          time: '20:00',
+          author_words: '每天晚上 8 點提醒我練習寫作',
+        },
+      ]),
+      says('好的，每天晚上 8 點提醒你練習寫作。'),
+      says('下一輪'),
     );
-    const t = await wait(server, await phone.bot.send(send('每天晚上 8 點提醒我練習寫作')));
+    const asked = await wait(server, await phone.bot.send(send('每天晚上 8 點提醒我練習寫作')));
+    const t = await phone.bot.resolve(asked.id, {
+      confirmation_id: asked.confirmation?.id ?? '',
+      approve: true,
+    });
     expect(t.reminder_scheduled).toBe(true);
     expect((await phone.reminders.list()).rules.filter((r) => r.authorized)).toHaveLength(1);
 
@@ -169,7 +161,7 @@ describe('Bot message recall and delete (mobile-bot-cleanup-api)', () => {
 
   it('removes the whole row once both parts are gone, and repeats change nothing', async () => {
     const { server, client, phone, fake } = await start();
-    fake.script('openai', decision('answer', { reply: '回覆' }));
+    fake.script('openai', says('回覆'));
     const t = await wait(server, await phone.bot.send(send('你好')));
 
     const reply = await client.bot.deleteReply(t.id);
@@ -195,7 +187,7 @@ describe('Bot message recall and delete (mobile-bot-cleanup-api)', () => {
 
   it('is for the owner and paired devices only', async () => {
     const { server, phone, fake } = await start();
-    fake.script('openai', decision('answer', { reply: '回覆' }));
+    fake.script('openai', says('回覆'));
     const t = await wait(server, await phone.bot.send(send('你好')));
     const agentToken = server.tokens.create({ name: 'agent', scopes: ['read', 'write'] });
     const agent = createClient({ baseUrl: server.baseUrl, token: agentToken.secret });
@@ -205,7 +197,7 @@ describe('Bot message recall and delete (mobile-bot-cleanup-api)', () => {
 
   it('sends a bot.changed event over SSE so another device removes the message', async () => {
     const { server, phone, fake } = await start();
-    fake.script('openai', decision('answer', { reply: '回覆' }));
+    fake.script('openai', says('回覆'));
     const t = await wait(server, await phone.bot.send(send('你好')));
 
     const controller = new AbortController();

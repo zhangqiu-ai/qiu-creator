@@ -285,7 +285,7 @@ DELETE FROM memory_config WHERE key = 'epoch';
 
 `canSend(job)` 比較嚴格。該工作的每一筆 trace 都要符合：沒有 `stale`、沒有 `blocked`、附上的記憶都有效且看得到。作品版本由既有的 `source_revision` 機制處理，這裡不重複檢查。
 
-`canReuse()`（Bot 確認卡）只檢查用過的記憶，以及引用的作品版本是否仍是當時那一版，因為它要依據那一版執行動作。
+`canReuse()`（Bot 確認卡）只檢查用過的記憶。QC-285 起不比對引用的作品版本：Bot 同一輪可以先改稿再提出確認，動到作品的工具自己核對版本。
 
 ### 6.7 其他資料修正
 

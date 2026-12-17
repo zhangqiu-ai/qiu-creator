@@ -14,7 +14,9 @@ import type {
 import type { Db } from '../db/database.js';
 import { ServiceError, notFound } from '../errors.js';
 import { LocalProvider, fold } from './retrieval.js';
-import { MemoryTraces } from './trace.js';
+import { memoryAlias, memoryBlock } from './prompt.js';
+import { selectMemories } from './select.js';
+import { mentions, MemoryTraces } from './trace.js';
 export interface MemoryOptions {
   memory_mode?: MemoryMode;
   project_id?: string;
@@ -46,6 +48,11 @@ type Cut = Withdrawal & { sequence: number };
 /** Tries of one background step before it is left `failed`. */
 const OUTBOX_ATTEMPTS = 5;
 const now = () => new Date().toISOString();
+/** Where the stored state of a Bot turn holds the author's words, beside its text. */
+const BOT_WORDS = "'$.task.joined','$.joins','$.opening','$.log','$.calls'";
+/** Where it holds what was answered and proposed. */
+const BOT_REPLY =
+  "'$.task.results','$.task.confirmation','$.task.memory_used','$.task.cards','$.task.next','$.proposals','$.failures','$.said','$.pending','$.resolution'";
 const invalid = (why: string) => new ServiceError(400, 'validation_error', why);
 const stale = () => new ServiceError(409, 'revision_conflict', '記憶已更新，請重新整理。');
 const secret =
@@ -280,48 +287,66 @@ export class MemoryService {
       .map((i) => this.reachable(i, t))
       .filter((i) => i !== null);
   }
-  recall(t: Turn): MemoryItem[] {
-    return this.local.rank(t.text, this.eligible(t));
-  }
   personal(id: string) {
     return (
       this.eligible({ ref: '', channel: 'manual', text: '' }).find((i) => i.id === id)?.content ??
       null
     );
   }
-  buildContext(t: Turn) {
+  /**
+   * What a request of this turn is given (v3 7.2): the block for the prompt and
+   * the memories in it, in the order of their numbers.
+   */
+  notes(t: Turn): { block: string; items: MemoryItem[]; omitted: number } {
     this.assertContext(t);
-    const notes: string[] = [];
-    const used: MemoryUse[] = [];
-    const budget = { personal: 750, project: 1000, work: 1400, session: 500 };
-    for (const item of this.recall(t)) {
-      const note =
-        '[' +
-        item.scope +
-        ' / ' +
-        item.basis +
-        ' / ' +
-        item.valid_from.slice(0, 10) +
-        '] ' +
-        item.content;
-      if (note.length > budget[item.scope] || used.length >= 16) continue;
-      budget[item.scope] -= note.length;
-      notes.push(note);
-      used.push({
-        kind: 'memory',
-        id: item.id,
-        title: item.content.slice(0, 64),
-        revision: String(item.revision),
-      });
+    const eligible = this.eligible(t);
+    const { items, omitted } = selectMemories(eligible, {
+      inferred: t.channel === 'bot' || t.channel === 'home' || t.channel === 'conversation',
+      ranked: this.local.rank(t.text, eligible).map((i) => i.id),
+    });
+    return { block: memoryBlock(items), items, omitted };
+  }
+  /**
+   * The request `jobId` was given these memories, and its answer rests on
+   * `read`. Being given a memory is not using it: see `noteUsed`.
+   */
+  attach(
+    t: Turn,
+    jobId: string,
+    memories: readonly Pick<MemoryItem, 'id' | 'revision'>[],
+    read: readonly MemoryUse[] = [],
+  ) {
+    this.traces.record(t.ref, jobId, t.channel, options(t), [
+      ...read.map((use) => ({ ...use, used: true })),
+      ...memories.map((i, n) => ({
+        kind: 'memory' as const,
+        id: i.id,
+        revision: String(i.revision),
+        title: '',
+        used: false,
+        alias: memoryAlias(n),
+      })),
+    ]);
+  }
+  /**
+   * The turn used these of the memories it was given: the model said so, or
+   * their words are in what the author asked or what was answered.
+   */
+  noteUsed(ref: string, reported: readonly string[], texts: readonly string[]) {
+    const said = new Set(reported);
+    for (const id of this.traces.given(ref)) {
+      const content = this.getItem(id)?.content;
+      if (said.has(id) || (content !== undefined && texts.some((t) => mentions(content, t))))
+        this.traces.markUsed(ref, id);
     }
-    return { notes, used };
   }
-  track(t: Turn, used: MemoryUse[], jobId?: string) {
-    this.traces.record(t.ref, jobId ?? null, t.channel, options(t), used);
+  /** How many memories the requests of a turn were given. */
+  sent(ref: string): number {
+    return this.traces.given(ref).length;
   }
-  /** The request `from` is sent again as `to`. */
-  trackAgain(from: string, to: string) {
-    this.traces.copy(from, to);
+  /** The revision of a memory the author still has, else null. */
+  revision(id: string): number | null {
+    return this.getItem(id)?.revision ?? null;
   }
   /** What a turn used, as its citations show it now. */
   used(ref: string): MemoryUse[] {
@@ -353,22 +378,26 @@ export class MemoryService {
           trace.items.every((i) => i.kind !== 'memory' || this.usable(i.id, trace.context)),
       );
   }
-  /** Whether what a turn proposed may be done now: it rests on the versions it read. */
-  canReuse(ref: string) {
+  /**
+   * Whether what a turn proposed may be done now: the memories it rests on are
+   * still there. `own`: those the author changed by confirming this turn's other
+   * cards, which do not stand in the way of the next one.
+   */
+  canReuse(ref: string, own: readonly string[] = []) {
     const traces = this.traces.ofTurn(ref);
     return (
       traces.length > 0 &&
       traces.every(
         (trace) =>
-          !trace.blocked &&
+          (!trace.blocked || trace.items.some((i) => i.used && own.includes(i.id))) &&
           this.validContext(trace.context) &&
-          trace.items
-            .filter((i) => i.used)
-            .every((i) =>
-              i.kind === 'memory'
-                ? this.usable(i.id, trace.context)
-                : this.cited(i.kind, i.id) === i.revision,
-            ),
+          trace.items.every(
+            (i) =>
+              !i.used ||
+              i.kind !== 'memory' ||
+              own.includes(i.id) ||
+              this.usable(i.id, trace.context),
+          ),
       )
     );
   }
@@ -649,7 +678,7 @@ export class MemoryService {
         this.blockSource(id);
         this.db
           .prepare(
-            "UPDATE bot_tasks SET request=json_set(request,'$.text','已刪除'),state=json_set(state,'$.task.text','已刪除','$.task.reply','','$.task.steps',json_array()) WHERE id=?",
+            `UPDATE bot_tasks SET request=json_set(request,'$.text','已刪除'),state=json_remove(json_set(state,'$.task.text','已刪除','$.task.reply','','$.task.steps',json_array()),${BOT_WORDS},${BOT_REPLY}) WHERE id=?`,
           )
           .run(id);
         this.db
@@ -707,7 +736,7 @@ export class MemoryService {
       this.db
         .prepare(
           `UPDATE bot_tasks SET text_recalled_at=?,request=json_set(request,'$.text','已撤回'),
-             state=json_set(state,'$.task.text','') WHERE id=?`,
+             state=json_remove(json_set(state,'$.task.text',''),${BOT_WORDS}) WHERE id=?`,
         )
         .run(at, id);
     if (part === 'reply' || (open && row.reply === null))
@@ -715,7 +744,7 @@ export class MemoryService {
         .prepare(
           `UPDATE bot_tasks SET reply_deleted_at=?,
              state=json_remove(json_set(state,'$.task.reply','','$.task.steps',json_array()),
-               '$.task.results','$.task.confirmation','$.task.memory_used','$.pending','$.resolution')
+               ${BOT_REPLY},'$.log','$.calls')
            WHERE id=?`,
         )
         .run(at, id);

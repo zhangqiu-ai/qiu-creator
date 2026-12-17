@@ -82,7 +82,6 @@ function world() {
   };
   const memory = remember(WORDS);
   const other = remember(OTHER);
-  const cite = (id: string) => ({ kind: 'memory' as const, id, revision: '1', title: '' });
   /** A turn that was given `uses`, with a job in this state; `used` false: given only. */
   const given = (
     ids: string[],
@@ -99,11 +98,12 @@ function world() {
   ) => {
     const t = turn('聊聊天氣', extra);
     const jobId = job(status, ids.includes(memory.id) ? WORDS : OTHER);
-    m.track(t, ids.map(cite), jobId);
-    if (!used)
-      db.prepare(
-        'UPDATE memory_trace_items SET used=0 WHERE trace_id IN (SELECT id FROM memory_traces WHERE ref=?)',
-      ).run(t.ref);
+    m.attach(
+      t,
+      jobId,
+      ids.map((id) => ({ id, revision: 1 })),
+    );
+    if (used) m.noteUsed(t.ref, ids, []);
     if (entry) db.prepare('UPDATE memory_traces SET entry=? WHERE ref=?').run(entry, t.ref);
     return { ref: t.ref, job: jobId, context: extra };
   };
@@ -328,13 +328,14 @@ describe('what an operation on a memory reaches (QC-278, 6.3)', () => {
     expect(look()).toEqual(before);
   });
 
-  it('saving a cited work keeps the turn; only a confirmation that read it must be asked again', () => {
+  it('saving a cited work keeps the turn and what it asks to confirm', () => {
     const { m, works, work, turn, look, db } = world();
     const t = turn('這篇在說什麼？');
-    m.track(
+    m.attach(
       t,
-      [{ kind: 'work', id: work.id, revision: work.current_revision_id, title: work.title }],
       'a-job',
+      [],
+      [{ kind: 'work', id: work.id, revision: work.current_revision_id, title: work.title }],
     );
     const cited = m.used(t.ref);
     expect(m.canReuse(t.ref)).toBe(true);
@@ -345,7 +346,8 @@ describe('what an operation on a memory reaches (QC-278, 6.3)', () => {
     expect(m.historyAllowed(t.ref, {})).toBe(true);
     expect(m.canSend('a-job')).toBe(true);
     expect(m.used(t.ref)).toEqual(cited);
-    expect(m.canReuse(t.ref)).toBe(false);
+    // QC-285: a turn edits and proposes in one go; what acts on a work checks its revision itself.
+    expect(m.canReuse(t.ref)).toBe(true);
     // Deleted is another matter.
     db.prepare('UPDATE works SET deleted_at=? WHERE id=?').run(new Date().toISOString(), work.id);
     expect(m.historyAllowed(t.ref, {})).toBe(false);
@@ -378,14 +380,17 @@ describe('traces (QC-278)', () => {
 
   it('keeps one trace per request of a turn, and a request sent again is withdrawn with the first', () => {
     const { m, db, memory, used } = world();
-    m.trackAgain(used.job, 'again');
+    m.attach({ ref: used.ref, text: '', channel: 'bot' }, 'again', [
+      { id: memory.id, revision: 1 },
+    ]);
+    m.noteUsed(used.ref, [memory.id], []);
     expect(m.canSend('again')).toBe(true);
     expect(m.used(used.ref).map((u) => u.id)).toEqual([memory.id]);
     m.apply({ op: 'forget', id: memory.id, revision: 1 });
     expect(m.canSend('again')).toBe(false);
     expect(m.canReuse(used.ref)).toBe(false);
     // Tracking the same request once more does not make it sendable.
-    m.track({ ref: used.ref, text: '', channel: 'bot' }, [], used.job);
+    m.attach({ ref: used.ref, text: '', channel: 'bot' }, used.job, []);
     expect(m.canSend(used.job)).toBe(false);
     expect(db.prepare('SELECT count(*) n FROM memory_traces WHERE ref=?').get(used.ref)).toEqual({
       n: 2,

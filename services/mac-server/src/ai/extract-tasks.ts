@@ -74,6 +74,7 @@ import {
   type AiImage,
   type AiTextResult,
 } from './provider.js';
+import type { Ceiling } from './spending.js';
 import type { VideoAiService } from './video-tasks.js';
 import { canSeeImages } from './vision.js';
 
@@ -175,10 +176,17 @@ export class ExtractAiService {
   create(
     workId: string,
     body: ExtractPublishDataRequest,
+    /** All its calls together, the tries after a failure too. */
+    ceiling?: Ceiling,
   ): { job: AiJobRecord; budget: AiBudgetStatus; in_progress: boolean } {
     const { request, task, estimate } = this.checked(this.plan(workId, body));
     if (task.analyze_video === undefined) {
-      return this.ai.submitOnce(request, { task, estimate, maxAttempts: 1 });
+      return this.ai.submitOnce(request, {
+        task,
+        estimate,
+        maxAttempts: 1,
+        ...(ceiling === undefined ? {} : { remoteState: { ceiling } }),
+      });
     }
     // Nothing is uploaded for a fill that could not run afterwards.
     this.ai.assertReady(request.provider);
@@ -191,7 +199,7 @@ export class ExtractAiService {
       task: { ...task, analyze_video: { ...task.analyze_video, job_id: analysis.job.id } },
       estimate,
       maxAttempts: 1,
-      remoteState: { started: !analysis.cached && !analysis.in_progress },
+      remoteState: { started: !analysis.cached && !analysis.in_progress, ceiling },
     });
   }
 

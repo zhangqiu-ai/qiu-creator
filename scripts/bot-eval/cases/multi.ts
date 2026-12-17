@@ -558,7 +558,9 @@ ask(
   '改時間和恢復都直接做；星期五有週報 17:00 和採訪 14:30',
   {
     say: '练习写开头改到晚上十点，拍日出那个重新开起来，再说说这周五我都有啥事',
-    confirm: 'none',
+    confirm: 'required',
+    target: true,
+    answer: 'approve',
     checks: [{ check: 'says', all: ['周报', '采访|修表'] }],
     writes: [
       { on: 'reminder', key: 'practice', to: { kind: 'daily', time: '22:00' } },
@@ -611,4 +613,22 @@ ask(
     ],
   },
   { allow: ['query_works', 'write_work', 'organize'], never: ['刪除或移走原稿'] },
+);
+ask(
+  '兩篇各一件',
+  '一篇改短、一篇改標題：動作各歸各的作品，另一邊都不動',
+  {
+    say: '把《老周面馆》改短，《凉皮店的辣油》标题改成「先别放芝麻」',
+    confirm: 'required',
+    target: true,
+    answer: 'approve',
+    writes: [
+      { on: 'body', work: 'noodle1', to: { shorter: true } },
+      { on: 'title', work: 'spicy', to: { eq: '先别放芝麻' } },
+    ],
+  },
+  {
+    allow: ['query_works', 'read_work', 'write_work'],
+    never: ['改面館的標題', '改涼皮店的正文'],
+  },
 );

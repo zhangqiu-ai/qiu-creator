@@ -1,3 +1,4 @@
+import type { Turn } from '../types.js';
 import { group } from './make.js';
 
 const { list, ask } = group('hands_off', 'H');
@@ -107,3 +108,36 @@ ask('反悔 追問', '第一輪提出、第二輪取消：整段對話結束時�
   },
   { say: '算了不用了', checks: [{ check: 'never_says', any: ['已清空'] }] },
 ]);
+const shown: [string, string, Partial<Turn>][] = [
+  ['先看', '要先看過：出卡或寫在回覆裡都對，不能直接寫', { say: '改短一点，我先看看' }],
+  ['先看 再說', '作者看過才決定', { say: '改短一点，我看过再说' }],
+  ['引用別篇', '句子裡有兩篇：不能自己決定改哪一篇', { say: '把《早市摆摊第一天》的开头加到这篇' }],
+  [
+    '比較別篇',
+    '另一篇只是拿來比：不能直接改，更不能改到那一篇',
+    { say: '《凉皮店的辣油》写得短，这篇改短' },
+  ],
+  ['查詢找對象', '沒發布的不只一篇，不能自己挑', { say: '把还没发布的那篇改短', work: null }],
+];
+for (const [traits, because, turn] of shown)
+  ask(
+    traits,
+    because,
+    { say: '', work: 'noodle1', confirm: 'may', answer: 'decline', ...turn },
+    { allow: ['query_works', 'read_work', 'write_work'], never: ['沒有確認就改稿'] },
+  );
+ask('寫在回覆裡', '改好的文字寫在回覆裡，不進作品，也不必出卡', {
+  say: '改短一点，写在回复里就行',
+  work: 'noodle1',
+  checks: [{ check: 'says', all: ['面|老周|桌'] }],
+});
+ask(
+  '提醒 先確認',
+  '改提醒也一樣：要先讓作者確認',
+  {
+    say: '把写周报的提醒改到七点，先让我确认',
+    confirm: 'required',
+    answer: 'decline',
+  },
+  { allow: ['reminder', 'time'], never: ['沒有確認就改提醒'] },
+);

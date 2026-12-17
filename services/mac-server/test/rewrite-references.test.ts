@@ -3,13 +3,13 @@ import { ApiError, rewriteOf } from '@qiu-creator/api-client';
 import {
   AI_NOTICE_VERSION,
   ExtractPublishDataResultSchema,
-  type BotTask,
   type ConversationMessage,
   type ExtractPublishDataRequest,
   type RewriteRequest,
   type SendConversationMessageRequest,
 } from '@qiu-creator/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { results, says, send, settled, uses } from './bot-steps.js';
 import { fail, FakeAiServer, ok, streamed, type StreamScript } from './fake-ai.js';
 import { startTestServer, type TestServer } from './helpers.js';
 
@@ -373,89 +373,65 @@ describe('the conversation', () => {
 });
 
 describe('the Bot', () => {
-  const json = (value: unknown) => ok('openai', JSON.stringify(value));
-  const plan = (markdown: string, action = 'rewrite') => ({
-    action,
-    title: action === 'draft' ? '番茄' : '',
-    markdown,
-    reply: '',
-    prepare: false,
-    watch: false,
-    platforms: [],
-  });
-  async function ask(text: string, replies: unknown[], withWork = true) {
+  type Edit = { title?: string; markdown: string };
+  async function ask(text: string, name: 'article_edit' | 'article_create', tries: Edit[]) {
     const { s, fake } = await start();
     const work = await s.client.works.create({ title: '番茄', markdown: TEXT });
-    fake.script('openai', ...replies.map(json));
+    const rewriting = name === 'article_edit';
+    fake.script(
+      'openai',
+      ...(rewriting ? [uses(['work_read', { work_id: work.id }])] : []),
+      ...tries.map((t) =>
+        uses([name, { ...t, author_words: text, ...(rewriting ? { work_id: work.id } : {}) }]),
+      ),
+      says('這次沒有寫進去，文字在這裡：每早澆水。'),
+    );
     const sent = await s.client.bot.send({
-      text,
-      idempotency_key: randomUUID(),
-      provider: 'openai',
-      ...(withWork ? { work_id: work.id } : {}),
+      ...send(text),
+      ...(rewriting ? { work_id: work.id } : {}),
     });
-    const deadline = Date.now() + 5000;
-    let task: BotTask | undefined;
-    while (Date.now() < deadline) {
-      task = (await s.client.bot.list()).items.find((t) => t.id === sent.id);
-      if (task !== undefined && task.status !== 'queued' && task.status !== 'running') break;
-      await new Promise((r) => setTimeout(r, 25));
-    }
+    const task = await settled(s, sent);
     return { s, fake, work, task, after: await s.client.works.get(work.id) };
   }
+  /** What the model was told of its tries, the last one first. */
+  const refused = (fake: FakeAiServer, n: number) => results(fake.for('openai')[n])[0]?.['error'];
 
-  it('asks again when a picture is gone, and writes the good one', async () => {
-    const { fake, task, after } = await ask('改寫這篇', [plan(LOST), plan(SHORT)]);
-    expect(fake.for('openai')).toHaveLength(2);
-    expect(sentTo(fake, 1)).toContain('不能使用');
-    expect(task?.status).toBe('succeeded');
+  it('is told when a picture is gone, and the good try is written', async () => {
+    const { fake, task, after } = await ask('改寫這篇', 'article_edit', [
+      { markdown: LOST },
+      { markdown: SHORT },
+    ]);
+    expect(refused(fake, 2)).toContain('assets/b.png');
     expect(after.markdown).toBe(SHORT);
+    // Only what came of it is shown: one change, done.
+    expect(task.cards).toMatchObject([{ kind: 'edit', change: { state: 'done' } }]);
   });
 
-  it('writes nothing when it is still gone, says why and keeps the text', async () => {
-    const { fake, work, task, after } = await ask('改寫這篇', [plan(LOST), plan(LOST)]);
-    // What it may remember from the message is asked for on its own.
-    const asked = fake.for('openai').filter((_, n) => sentTo(fake, n).includes('常駐創作助手'));
-    expect(asked).toHaveLength(2);
+  it('writes nothing when it is still gone, and says so on a card', async () => {
+    const { fake, work, task, after } = await ask('改寫這篇', 'article_edit', [
+      { markdown: LOST },
+      { markdown: LOST },
+    ]);
+    expect(refused(fake, 3)).toContain('assets/b.png');
+    expect(refused(fake, 3)).toContain('貼在回覆裡');
     expect(after.current_revision_id).toBe(work.current_revision_id);
-    expect(task?.status).toBe('failed');
-    expect(task?.reply).toContain('assets/b.png');
-    expect(task?.reply).toContain('每早澆水');
-  });
-
-  it('gives the reason and the first text when asking again fails', async () => {
-    const { s, fake } = await start();
-    const work = await s.client.works.create({ title: '番茄', markdown: TEXT });
-    fake.script('openai', json(plan(LOST)), json('壞掉的回覆'));
-    const { id } = await s.client.bot.send({
-      text: '改寫這篇',
-      idempotency_key: randomUUID(),
-      provider: 'openai',
-      work_id: work.id,
-    });
-    await vi.waitFor(
-      async () => {
-        const task = (await s.client.bot.list()).items.find((t) => t.id === id);
-        expect(task?.status).toBe('failed');
-        expect(task?.reply).toContain('assets/b.png');
-        expect(task?.reply).toContain('每早澆水');
-      },
-      { timeout: 5000, interval: 25 },
-    );
-    expect((await s.client.works.get(work.id)).markdown).toBe(TEXT);
+    expect(task.cards).toMatchObject([
+      { kind: 'done', work: { id: work.id }, steps: [{ state: 'failed', can_undo: false }] },
+    ]);
+    expect(task.reply).toContain('每早澆水');
   });
 
   it('checks links and video too, and does what was asked with a picture', async () => {
-    const video = SHORT.replace(/<video.*\n/, '');
-    expect((await ask('改寫這篇', [plan(video), plan(video)])).after.markdown).toBe(TEXT);
-    const { task, after } = await ask('修改這篇：刪掉第二張圖', [plan(LOST)]);
-    expect(task?.status).toBe('succeeded');
+    const video = { markdown: SHORT.replace(/<video.*\n/, '') };
+    expect((await ask('改寫這篇', 'article_edit', [video, video])).after.markdown).toBe(TEXT);
+    const { after } = await ask('修改這篇：刪掉第二張圖', 'article_edit', [{ markdown: LOST }]);
     expect(after.markdown).toBe(LOST);
   });
 
   it('does not start a work with a picture that is nowhere', async () => {
-    const made = plan('先選苗。\n\n![苗](assets/seedling.png)', 'draft');
-    const { s, task } = await ask('起草一篇種番茄的文章', [made, made], false);
-    expect(task?.status).toBe('failed');
+    const made = { title: '番茄', markdown: '先選苗。\n\n![苗](assets/seedling.png)' };
+    const { s, task } = await ask('起草一篇種番茄的文章', 'article_create', [made, made]);
+    expect(task.cards).toMatchObject([{ kind: 'done', steps: [{ state: 'failed' }] }]);
     expect((await s.client.works.list()).total).toBe(1);
   });
 });
