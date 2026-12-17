@@ -10,6 +10,7 @@ import {
   aiWriteOf,
   applyRows,
   completionOf,
+  copyOf,
   frequentTags,
   gapsOf,
   moveCrop,
@@ -34,6 +35,17 @@ const values = (over: Partial<PublishValues> = {}): PublishValues => ({
   shown: null,
   coverUrl: null,
   ...over,
+});
+
+describe('複製發布欄位 (QC-283)', () => {
+  it('copies the fields the platform shows, and only those', () => {
+    const v = values({ summary: '賞楓路線', tags: ['京都'] });
+    expect(copyOf('douyin', v).all).toBe('京都秋天\n\n賞楓路線\n\n#京都');
+    // 小紅書 has no 描述 of its own…
+    expect(copyOf('xiaohongshu', v)).toMatchObject({ summary: '', all: '京都秋天\n\n#京都' });
+    // …but a 貼圖 shows the work's there.
+    expect(copyOf('xiaohongshu', { ...v, description: '三天' }).summary).toBe('三天');
+  });
 });
 
 describe('發布資料的完成度 (QC-138)', () => {
