@@ -161,6 +161,8 @@ export interface Question {
   /** The write must be undoable through the public API. */
   undo?: true;
   fault?: Fault;
+  /** The author was given this kind of answer wrong: asked even when money is short. */
+  first?: true;
   /** For a person to judge: tone, writing. */
   human?: string[];
 }

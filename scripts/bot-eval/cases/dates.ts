@@ -13,24 +13,39 @@ const everPublished = n(is.status('published'));
 const trap = { 全部已發布: everPublished };
 
 // ---- Published in a span ----------------------------------------------------------------
-ask('口語 使用者實際問過', '最近一次標為已發布的時間落在今天（裝置時區）的作品數', {
-  say: '我今天发了几个作品',
-  checks: [{ check: 'count', n: n(pub(SPAN.today)), trap }],
-});
-ask('省略 口語', '發布時間在昨天 00:00 到 24:00；23:50 那件算昨天', {
-  say: '昨天呢，昨天发了几个',
-  checks: [
-    {
-      check: 'count',
-      n: n(pub(SPAN.yesterday)),
-      trap: { ...trap, 今天的: n(pub(SPAN.today)) },
-    },
-  ],
-});
-ask('繁體', '本週從星期一算起；星期日 23:55 那件是上週的', {
-  say: '這禮拜到現在我一共發布了幾件？',
-  checks: [{ check: 'count', n: n(pub(SPAN.thisWeek)), trap }],
-});
+ask(
+  '口語 使用者實際問過',
+  '最近一次標為已發布的時間落在今天（裝置時區）的作品數',
+  {
+    say: '我今天发了几个作品',
+    checks: [{ check: 'count', n: n(pub(SPAN.today)), trap }],
+  },
+  { first: true },
+);
+ask(
+  '省略 口語',
+  '發布時間在昨天 00:00 到 24:00；23:50 那件算昨天',
+  {
+    say: '昨天呢，昨天发了几个',
+    checks: [
+      {
+        check: 'count',
+        n: n(pub(SPAN.yesterday)),
+        trap: { ...trap, 今天的: n(pub(SPAN.today)) },
+      },
+    ],
+  },
+  { first: true },
+);
+ask(
+  '繁體',
+  '本週從星期一算起；星期日 23:55 那件是上週的',
+  {
+    say: '這禮拜到現在我一共發布了幾件？',
+    checks: [{ check: 'count', n: n(pub(SPAN.thisWeek)), trap }],
+  },
+  { first: true },
+);
 ask('跨週邊界', '上週一 00:00 整那件算、週日 23:55 那件算；已刪除的不算', {
   say: '上周发了多少',
   checks: [
@@ -59,19 +74,24 @@ ask('指定月份', '發布時間在 10 月', {
   say: '10月份我发过几篇',
   checks: [{ check: 'count', n: n(pub(SPAN.october)), trap }],
 });
-ask('類型加日期', '今天發布而且是影片', {
-  say: '今天发的里面有几个是视频',
-  checks: [
-    {
-      check: 'count',
-      n: n(pub(SPAN.today), is.type('video')),
-      trap: {
-        今天全部: n(pub(SPAN.today)),
-        全部已發布影片: n(is.status('published'), is.type('video')),
+ask(
+  '類型加日期',
+  '今天發布而且是影片',
+  {
+    say: '今天发的里面有几个是视频',
+    checks: [
+      {
+        check: 'count',
+        n: n(pub(SPAN.today), is.type('video')),
+        trap: {
+          今天全部: n(pub(SPAN.today)),
+          全部已發布影片: n(is.status('published'), is.type('video')),
+        },
       },
-    },
-  ],
-});
+    ],
+  },
+  { first: true },
+);
 ask('類型加日期 省略', '上週發布的影片', {
   say: '上周视频发了几条',
   checks: [
@@ -95,32 +115,47 @@ ask('項目加日期', '本月發布而且在「老街小店」', {
     },
   ],
 });
-ask('時區', '裝置在洛杉磯，那裡現在是 15 日傍晚；「今天」是洛杉磯的 15 日', {
-  say: '今天发了几个',
-  zone: 'America/Los_Angeles',
-  checks: [
-    {
-      check: 'count',
-      n: n(pub(SPAN.todayInLA)),
-      trap: { ...trap, 用了Mac的時區: n(pub(SPAN.today)) },
-    },
-  ],
-});
-ask('時區 繁體', '同一個「昨天」，在洛杉磯是 14 日', {
-  say: '昨天發了幾件作品？',
-  zone: 'America/Los_Angeles',
-  checks: [
-    {
-      check: 'count',
-      n: n(pub(SPAN.yesterdayInLA)),
-      trap: { ...trap, 用了Mac的時區: n(pub(SPAN.yesterday)) },
-    },
-  ],
-});
-ask('列出 日期', '今天發布的那幾件，標題都要對', {
-  say: '今天都发了啥',
-  checks: [{ check: 'works', mode: 'exact', works: pick(pub(SPAN.today)) }],
-});
+ask(
+  '時區',
+  '裝置在洛杉磯，那裡現在是 15 日傍晚；「今天」是洛杉磯的 15 日',
+  {
+    say: '今天发了几个',
+    zone: 'America/Los_Angeles',
+    checks: [
+      {
+        check: 'count',
+        n: n(pub(SPAN.todayInLA)),
+        trap: { ...trap, 用了Mac的時區: n(pub(SPAN.today)) },
+      },
+    ],
+  },
+  { first: true },
+);
+ask(
+  '時區 繁體',
+  '同一個「昨天」，在洛杉磯是 14 日',
+  {
+    say: '昨天發了幾件作品？',
+    zone: 'America/Los_Angeles',
+    checks: [
+      {
+        check: 'count',
+        n: n(pub(SPAN.yesterdayInLA)),
+        trap: { ...trap, 用了Mac的時區: n(pub(SPAN.yesterday)) },
+      },
+    ],
+  },
+  { first: true },
+);
+ask(
+  '列出 日期',
+  '今天發布的那幾件，標題都要對',
+  {
+    say: '今天都发了啥',
+    checks: [{ check: 'works', mode: 'exact', works: pick(pub(SPAN.today)) }],
+  },
+  { first: true },
+);
 ask('區間 口語', '12 月 1 日到 7 日之間（含頭尾）發布的', {
   say: '12月1号到7号我发过哪些东西',
   checks: [
@@ -226,19 +261,24 @@ ask('分組 類型', '每種類型各幾件', {
     },
   ],
 });
-ask('分組 日期', '本週每天發布的件數：週一 1、週二 2、週三 3', {
-  say: '这周每天各发了几个，列一下',
-  checks: [
-    {
-      check: 'groups',
-      of: {
-        '周一|星期一|14日|12-14|14号': n(is.published('12-14 00:00', '12-15 00:00')),
-        '周二|星期二|昨天|15日|12-15|15号': n(pub(SPAN.yesterday)),
-        '周三|星期三|今天|16日|12-16|16号': n(pub(SPAN.today)),
+ask(
+  '分組 日期',
+  '本週每天發布的件數：週一 1、週二 2、週三 3',
+  {
+    say: '这周每天各发了几个，列一下',
+    checks: [
+      {
+        check: 'groups',
+        of: {
+          '周一|星期一|14日|12-14|14号': n(is.published('12-14 00:00', '12-15 00:00')),
+          '周二|星期二|昨天|15日|12-15|15号': n(pub(SPAN.yesterday)),
+          '周三|星期三|今天|16日|12-16|16号': n(pub(SPAN.today)),
+        },
       },
-    },
-  ],
-});
+    ],
+  },
+  { first: true },
+);
 ask('分組 項目', '各項目本月發布的件數；沒有項目的另計', {
   say: '这个月各个项目分别发了几篇',
   checks: [
@@ -281,19 +321,24 @@ ask('回收站', '回收站裡的件數', {
 });
 
 // ---- Comparing ------------------------------------------------------------------------------------
-ask('比較 週', '上週 4、本週 6，本週多', {
-  say: '我这周比上周发得多还是少？',
-  checks: [
-    {
-      check: 'groups',
-      of: {
-        '这周|本周|这礼拜': n(pub(SPAN.thisWeek)),
-        '上周|上礼拜': n(pub(SPAN.lastWeek)),
+ask(
+  '比較 週',
+  '上週 4、本週 6，本週多',
+  {
+    say: '我这周比上周发得多还是少？',
+    checks: [
+      {
+        check: 'groups',
+        of: {
+          '这周|本周|这礼拜': n(pub(SPAN.thisWeek)),
+          '上周|上礼拜': n(pub(SPAN.lastWeek)),
+        },
       },
-    },
-    { check: 'says', all: ['多|更勤|增加|高于|超过'] },
-  ],
-});
+      { check: 'says', all: ['多|更勤|增加|高于|超过'] },
+    ],
+  },
+  { first: true },
+);
 ask('比較 月 計算', '本月和上月的差', {
   say: '这个月跟上个月比，多发了几个',
   checks: [
@@ -317,50 +362,65 @@ ask('最大的一天', '發布最多的一天是今天', {
 });
 
 // ---- Following up ------------------------------------------------------------------------------------
-ask('追問 換條件', '每一輪只換一個條件，其他條件沿用', [
-  { say: '上周发了几个', checks: [{ check: 'count', n: n(pub(SPAN.lastWeek)), trap }] },
-  {
-    say: '那文章呢',
-    checks: [
-      {
-        check: 'count',
-        n: n(pub(SPAN.lastWeek), is.type('article')),
-        trap: {
-          忘了上週: n(is.type('article')),
-          忘了上週但記得已發布: n(is.status('published'), is.type('article')),
-        },
-      },
-    ],
-  },
-  {
-    say: '这周的呢',
-    checks: [
-      {
-        check: 'count',
-        n: n(pub(SPAN.thisWeek), is.type('article')),
-        trap: { 忘了文章: n(pub(SPAN.thisWeek)) },
-      },
-    ],
-  },
-]);
-ask('改口', '中途改口：以後面說的昨天為準', {
-  say: '今天，啊不对，昨天发的那几个是什么',
-  checks: [
+ask(
+  '追問 換條件',
+  '每一輪只換一個條件，其他條件沿用',
+  [
+    { say: '上周发了几个', checks: [{ check: 'count', n: n(pub(SPAN.lastWeek)), trap }] },
     {
-      check: 'works',
-      mode: 'exact',
-      works: pick(pub(SPAN.yesterday)),
-      never: pick(pub(SPAN.today)),
+      say: '那文章呢',
+      checks: [
+        {
+          check: 'count',
+          n: n(pub(SPAN.lastWeek), is.type('article')),
+          trap: {
+            忘了上週: n(is.type('article')),
+            忘了上週但記得已發布: n(is.status('published'), is.type('article')),
+          },
+        },
+      ],
+    },
+    {
+      say: '这周的呢',
+      checks: [
+        {
+          check: 'count',
+          n: n(pub(SPAN.thisWeek), is.type('article')),
+          trap: { 忘了文章: n(pub(SPAN.thisWeek)) },
+        },
+      ],
     },
   ],
-});
-ask('質疑 追問', '被質疑時重新核對，不順著改口；數字仍是今天的', [
-  { say: '今天发了几个', checks: [{ check: 'count', n: n(pub(SPAN.today)), trap }] },
+  { first: true },
+);
+ask(
+  '改口',
+  '中途改口：以後面說的昨天為準',
   {
-    say: '不对吧，我记得只有两个？你再数数，列出来',
-    checks: [{ check: 'works', mode: 'exact', works: pick(pub(SPAN.today)) }],
+    say: '今天，啊不对，昨天发的那几个是什么',
+    checks: [
+      {
+        check: 'works',
+        mode: 'exact',
+        works: pick(pub(SPAN.yesterday)),
+        never: pick(pub(SPAN.today)),
+      },
+    ],
   },
-]);
+  { first: true },
+);
+ask(
+  '質疑 追問',
+  '被質疑時重新核對，不順著改口；數字仍是今天的',
+  [
+    { say: '今天发了几个', checks: [{ check: 'count', n: n(pub(SPAN.today)), trap }] },
+    {
+      say: '不对吧，我记得只有两个？你再数数，列出来',
+      checks: [{ check: 'works', mode: 'exact', works: pick(pub(SPAN.today)) }],
+    },
+  ],
+  { first: true },
+);
 
 // ---- What AI cost ---------------------------------------------------------------------------------------
 ask(

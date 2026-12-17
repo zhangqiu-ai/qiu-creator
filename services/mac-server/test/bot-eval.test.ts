@@ -331,17 +331,32 @@ describe('money', () => {
   it('picks questions of every kind when not all can be paid for', () => {
     const turnsOf = (list: readonly Question[]): number =>
       list.filter(needsModel).reduce((n, q) => n + q.turns.length, 0);
-    for (const turns of [20, 60, 120]) {
+    const handsOff = QUESTIONS.filter((q) => q.category === 'hands_off');
+    const reported = QUESTIONS.filter((q) => q.first === true);
+    expect(reported).toHaveLength(12);
+    expect(new Set(reported.map((q) => q.category))).toEqual(new Set(['dates']));
+    for (const turns of [60, 90, 120]) {
       const part = representatives(QUESTIONS, turns);
       expect(turnsOf(part)).toBe(turns);
       expect(part).toEqual(representatives(QUESTIONS, turns));
-      for (const c of Object.keys(CATEGORIES)) {
-        const share =
-          part.filter((q) => q.category === c).length /
-          QUESTIONS.filter((q) => q.category === c).length;
-        expect(share, `${c} of ${String(turns)}`).toBeGreaterThan(turns / 400);
-      }
+      expect(part).toEqual(expect.arrayContaining([...handsOff, ...reported]));
+      // What is left goes to the others by their size.
+      const shares = Object.keys(CATEGORIES)
+        .filter((c) => c !== 'hands_off' && c !== 'dates')
+        .map((c) => {
+          const of = (list: readonly Question[]): number =>
+            list.filter((q) => q.category === c && needsModel(q)).length;
+          return of(part) / of(QUESTIONS);
+        });
+      expect(Math.min(...shares)).toBeGreaterThan(0);
+      expect(Math.max(...shares) - Math.min(...shares)).toBeLessThan(0.12);
     }
+    // Too little even for the priority ones: 「不該動手」 comes first, and nothing goes over.
+    const little = representatives(QUESTIONS, 19).filter(needsModel);
+    expect(little).toEqual(handsOff);
+    const less = representatives(QUESTIONS, 10);
+    expect(turnsOf(less)).toBe(10);
+    expect(less.filter(needsModel).every((q) => q.category === 'hands_off')).toBe(true);
     expect(representatives(QUESTIONS, 10_000)).toEqual(QUESTIONS);
   });
 
