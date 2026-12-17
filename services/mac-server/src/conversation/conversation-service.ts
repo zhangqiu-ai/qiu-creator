@@ -1032,7 +1032,7 @@ export class ConversationService {
             }
           },
           language,
-          expands ? undefined : 0.3,
+          expands || blank ? 'new' : 'rewrite',
         );
         if (stopped()) return result;
         const text = expands

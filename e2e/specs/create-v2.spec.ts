@@ -102,7 +102,7 @@ test('v2 空白文章起草：補充說明、長度與費用，同意前不送�
   const start = pane(page).getByRole('group', { name: '想寫什麼？' });
 
   await test.step('寫補充、選長度；第一次先說明，取消就什麼都沒送', async () => {
-    await start.getByRole('textbox', { name: '補充說明' }).fill('写给第一次做的人');
+    await start.getByRole('textbox', { name: '補充說明' }).fill('写给第一次做的人。写上坛子容量。');
     await start.getByRole('radio', { name: '短' }).click();
     await expect(start).toContainText('約 300 字');
     await start.getByRole('button', { name: '用 AI 起草' }).click();
