@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../Icon.js';
 import { formatNumber, t } from '../i18n.js';
 import { useAction, type TurnActions } from './ChangeParts.js';
-import { dayAndTime } from './when.js';
+import { nextRun } from './when.js';
 import { WorkList, workTitle, type BotHost } from './WorkRows.js';
 
 type Confirmation = BotCardOf<'confirmation'>;
@@ -154,9 +154,7 @@ export function ConfirmationCard({
           {card.when !== null &&
             row(
               t('botReply.when'),
-              card.next_run_at === null
-                ? card.when
-                : `${card.when} · ${t('botReply.nextRun', { time: dayAndTime(card.next_run_at) })}`,
+              [card.when, nextRun(card.when, card.next_run_at)].filter(Boolean).join(' · '),
             )}
           {card.effects.length > 0 &&
             row(

@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BotTurn, timeBetween } from '../src/renderer/bot/BotTurn.js';
 import { passagesOf } from '../src/renderer/bot/ChangeParts.js';
 import { citations, closeMarks, nextCut, PACE_MS, wordEnds } from '../src/renderer/bot/pace.js';
-import { dayAndTime } from '../src/renderer/bot/when.js';
+import { clock, dayAndTime, nextRun } from '../src/renderer/bot/when.js';
+import { platformTexts } from '../src/renderer/bot/WorkPlatforms.js';
 import { CreatorBotSession, mergeTasks } from '../src/renderer/creator-bot.js';
 import { formatDateTime } from '../src/renderer/i18n.js';
 
@@ -272,6 +273,44 @@ describe('the Bot replies', () => {
     expect(timeBetween(at(14, 8, 5), undefined, now)).toBe('12/14 08:05');
     expect(dayAndTime(at(17, 21, 0), now)).toBe('21:00');
     expect(dayAndTime(at(18, 9, 16), now)).toBe(formatDateTime(new Date(at(18, 9, 16))));
+  });
+
+  it('says the time of a work published yesterday', () => {
+    const now = new Date(2026, 11, 17, 20, 0);
+    expect(clock(new Date(2026, 11, 17, 14, 30).toISOString(), now)).toBe('今天 14:30');
+    expect(clock(new Date(2026, 11, 16, 22, 30).toISOString(), now)).toBe('昨天 22:30');
+    expect(clock(new Date(2026, 11, 14, 8, 5).toISOString(), now)).toBe('12/14');
+  });
+
+  it('gives the next time only of a reminder that repeats', () => {
+    const next = '2026-12-18T01:00:00.000Z';
+    expect(nextRun('每天 20:00', next)).toContain('下次');
+    expect(nextRun('every Mon at 09:00', next)).toContain('下次');
+    expect(nextRun('明天 09:00，只提醒一次', next)).toBe('');
+    expect(nextRun('tomorrow at 09:00, once', next)).toBe('');
+    expect(turn(botReplies.done)).not.toContain('下次');
+  });
+
+  it("takes a picture post's 小紅書 text from the work's own description", () => {
+    const view = {
+      platform: 'xiaohongshu' as const,
+      title: '番茄',
+      summary: null,
+      tags: [],
+      completion: { filled: 1, total: 3, missing: ['tags' as const], over: [] },
+    };
+    expect(platformTexts({ type: 'image', description: '第一批红果。' }, view)).toMatchObject({
+      summary: '第一批红果。',
+      missing: ['tags'],
+    });
+    expect(platformTexts({ type: 'image', description: ' ' }, view).missing).toEqual([
+      'summary',
+      'tags',
+    ]);
+    expect(platformTexts({ type: 'article', description: null }, view)).toMatchObject({
+      summary: null,
+      missing: ['tags'],
+    });
   });
 
   it('cuts long kept text in a comparison of two versions', () => {

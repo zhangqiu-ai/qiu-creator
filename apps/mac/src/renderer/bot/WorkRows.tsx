@@ -6,7 +6,8 @@ import { useCallback, useContext, useState, type ReactNode } from 'react';
 import { workThumbnailUrl } from '../../shared/bridge.js';
 import { WORK_STATUS, WORK_TYPE } from '../format.js';
 import { Icon } from '../Icon.js';
-import { formatWhen, t } from '../i18n.js';
+import { t } from '../i18n.js';
+import { clock } from './when.js';
 import { ProjectsContext } from '../ProjectTags.js';
 import { LoadLine, useLoaded, WorkPlatforms } from './WorkPlatforms.js';
 
@@ -57,8 +58,8 @@ export function WorkAbout({ work, show }: { work: BotWork; show: 'published' | '
       <small>{[WORK_TYPE[work.type].label, work.project?.name].filter(Boolean).join(' · ')}</small>
       <small>
         {show === 'published' && work.published_at !== null
-          ? t('botReply.publishedAt', { when: formatWhen(work.published_at) })
-          : `${WORK_STATUS[work.status].label} · ${t('botReply.edited', { when: formatWhen(work.updated_at) })}`}
+          ? t('botReply.publishedAt', { when: clock(work.published_at) })
+          : `${WORK_STATUS[work.status].label} · ${t('botReply.edited', { when: clock(work.updated_at) })}`}
       </small>
     </span>
   );

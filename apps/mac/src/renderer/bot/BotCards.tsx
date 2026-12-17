@@ -19,7 +19,7 @@ import {
   workTitle,
   type BotHost,
 } from './WorkRows.js';
-import { dayAndTime } from './when.js';
+import { nextRun } from './when.js';
 
 /** Which source `[n]` in the text asked for; `at` makes pressing the same one again count. */
 export interface SourceAsk {
@@ -86,12 +86,12 @@ export function BotCards({ cards, host, actions, picked, source }: BotCardsProps
           <ul key={i} className="bx-card">
             {card.items.map((item) => (
               <PlainRow key={item.id} icon="history" title={item.title}>
-                {item.when}
-                {' · '}
-                {!item.active
-                  ? t('botReply.reminderOff')
-                  : item.next_at !== null &&
-                    t('botReply.nextRun', { time: dayAndTime(item.next_at) })}
+                {[
+                  item.when,
+                  item.active ? nextRun(item.when, item.next_at) : t('botReply.reminderOff'),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               </PlainRow>
             ))}
           </ul>
