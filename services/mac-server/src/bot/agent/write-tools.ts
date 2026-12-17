@@ -574,6 +574,7 @@ const remind = tool({
               ? t(`${when}，只提醒一次`, `${when}，只提醒一次`, `${when}, once`)
               : when,
           next_run_at: plan.next_at,
+          once: rule.trigger.kind === 'once',
           effects: [
             phone && mac
               ? t('通知會發到手機和 Mac', '通知会发到手机和 Mac', 'Notifies your phone and Mac')

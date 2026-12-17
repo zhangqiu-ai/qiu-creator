@@ -664,6 +664,7 @@ const reminders = tool({
           title: goal.title,
           when: describeReminder(rule, ctx.lang, ctx.now),
           next_at: rule.authorized && !over ? rule.next_at : null,
+          once: rule.trigger.kind === 'once',
           active: rule.authorized && !over,
           over,
         };
@@ -672,8 +673,10 @@ const reminders = tool({
       data: {
         total: items.length,
         on: items.filter((i) => i.active).length,
-        reminders: items.map(({ over, active, next_at, ...i }) => ({
-          ...i,
+        reminders: items.map(({ id, title, when: time, next_at, active, over }) => ({
+          id,
+          title,
+          when: time,
           state: over ? 'over' : active ? 'on' : 'paused',
           next: when(next_at, ctx),
         })),
@@ -685,11 +688,12 @@ const reminders = tool({
               {
                 kind: 'reminders',
                 total: items.length,
-                items: items.map(({ id, title, when, next_at, active }) => ({
+                items: items.map(({ id, title, when, next_at, once, active }) => ({
                   id,
                   title,
                   when,
                   next_at,
+                  once,
                   active,
                 })),
               },

@@ -175,6 +175,8 @@ const ConfirmationCard = z.object({
   /** 「每天 20:00」 */
   when: z.string().nullable(),
   next_run_at: TimestampSchema.nullable(),
+  /** A reminder: rings one time only, or again and again. Absent on other cards and older replies. */
+  once: z.boolean().optional(),
   /** What happens, one line each: 「30 天內可以恢復」. */
   effects: z.array(z.string()),
   /** Null: free. */
@@ -221,6 +223,8 @@ const RemindersCard = z.object({
       title: z.string(),
       when: z.string(),
       next_at: TimestampSchema.nullable(),
+      /** Rings one time only. Absent in older replies. */
+      once: z.boolean().optional(),
       active: z.boolean(),
     }),
   ),
