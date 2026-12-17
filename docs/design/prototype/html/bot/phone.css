@@ -338,3 +338,100 @@ body.clean .bp-note {
     display: none;
   }
 }
+
+/* ---------------- settings ---------------- */
+.bp-set {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  scrollbar-width: none;
+  padding: 70px 16px 110px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  background: var(--bg);
+}
+.bp-set h1 {
+  text-align: center;
+  font-size: 17px;
+  font-weight: 600;
+}
+.bp-set .row__v {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bp-sheet.is-tall {
+  height: 800px;
+  max-height: none;
+  background: var(--bg);
+}
+.bp-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 12px 16px 30px;
+}
+.bp-groups .is-dim {
+  opacity: 0.5;
+}
+.bp-groups .row__b > span {
+  color: var(--b-ink2);
+}
+.bp-groups .row__b > .bad {
+  color: var(--bad);
+}
+.bp-sw {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 51px;
+  height: 31px;
+  border-radius: 16px;
+  background: var(--fill);
+  transition: background 0.2s;
+}
+.bp-sw::after {
+  content: '';
+  position: absolute;
+  inset: 2px auto auto 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 2px 5px rgb(0 0 0 / 0.2);
+  transition: transform 0.2s;
+}
+.bp-sw:checked {
+  background: #34c759;
+}
+.bp-sw:checked::after {
+  transform: translateX(20px);
+}
+.bp-groups .bp-acts {
+  display: flex;
+  gap: 24px;
+  margin: 0;
+}
+.bp-acts button,
+.bp-undo {
+  min-height: 44px;
+  color: var(--b-accent);
+  font-size: 15px;
+  font-weight: 600;
+}
+.bp-acts .bad {
+  color: var(--bad);
+}
+.bp-form {
+  padding: 14px 16px 16px;
+}
+.bp-form .bx-foot {
+  padding: 14px 0 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bp-sw,
+  .bp-sw::after {
+    transition: none;
+  }
+}

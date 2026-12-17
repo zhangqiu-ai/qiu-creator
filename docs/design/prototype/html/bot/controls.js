@@ -55,6 +55,34 @@ window.BOT_STATES = [
     ],
   ],
   [
+    '定期工作',
+    [
+      ['sched', '要定期做吗'],
+      ['schedon', '已安排'],
+      ['schededit', '更改'],
+      ['schedfri', '说一句就改'],
+      ['schedpause', '说一句就暂停'],
+      ['due', '到期后的回复'],
+      ['duepaused', '在回复里暂停'],
+      ['dueedit', '在回复里更改'],
+      ['duefail', '没做成'],
+      ['missed', 'Mac 没开'],
+    ],
+  ],
+  [
+    '設定',
+    [
+      ['setpage', '入口'],
+      ['set', '简报与定期工作'],
+      ['setmuted', '停掉一类'],
+      ['setoff', '简报关闭'],
+      ['setpaused', '定期暂停'],
+      ['setedit', '定期更改'],
+      ['setempty', '没有定期工作'],
+      ['setfail', '没存上'],
+    ],
+  ],
+  [
     '卡片',
     [
       ['one', '一件'],

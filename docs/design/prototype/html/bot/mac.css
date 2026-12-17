@@ -1,5 +1,6 @@
 /* QC-286 on the Mac: the same answers inside the app's own 創作 Bot dialog, in its colours and sizes. */
-.bot-thread {
+.bot-thread,
+.bot-set {
   --b-ink: var(--qc-ink);
   --b-ink2: var(--qc-ink2);
   --b-ink3: var(--qc-ink3);
@@ -40,6 +41,32 @@
   position: relative;
   display: flex;
   flex-direction: column;
+}
+/* settings: the app's own rows; only the gaps between groups are new */
+.bot-set {
+  gap: 20px;
+}
+.bot-set__f {
+  margin: -2px 0 0;
+  padding-left: 2px;
+  color: var(--qc-ink3);
+  font-size: 12px;
+}
+.bot-set .set-row__k > .bot-set__x {
+  color: var(--qc-bad);
+}
+.bot-set .set-row {
+  background: none;
+}
+.bot-set .sw {
+  align-self: center;
+}
+.bot-set .bx-btn {
+  flex: none;
+}
+.bot-set .bot-set__form {
+  align-items: stretch;
+  padding: 14px 16px 16px;
 }
 /* a failure is one calm sentence here; the app's alerts are red */
 .creator-bot .bot-thread [role='alert'] {
