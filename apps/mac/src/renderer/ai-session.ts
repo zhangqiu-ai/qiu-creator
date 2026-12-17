@@ -307,6 +307,8 @@ export type RewritePhase = 'idle' | 'loading' | 'pending' | 'failed' | 'busy';
 
 export interface RewriteState {
   phase: RewritePhase;
+  /** When it came to this phase (ISO): where the rewrite stands among the conversation's messages. */
+  at: string | null;
   provider: AiProviderStatus | null;
   block: AiBlock | null;
   candidate: RewriteCandidate | null;
@@ -325,6 +327,16 @@ export interface RewriteState {
   nothing: 'unchanged' | 'finished' | null;
   /** One-line note in the idle state (no changes, could not accept, …). */
   notice: string | null;
+}
+
+/**
+ * Where the rewrite's cards go among the messages (oldest first): after those sent before it came
+ * to what it shows now, so a later reply is below it.
+ */
+export function placeAmong(messages: readonly { created_at: string }[], at: string | null): number {
+  if (at === null) return messages.length;
+  const next = messages.findIndex((m) => Date.parse(m.created_at) > Date.parse(at));
+  return next === -1 ? messages.length : next;
 }
 
 let writeCounter = 0;
@@ -376,6 +388,7 @@ export type ApplyResult = 'accepted' | 'conflict' | 'blocked';
 export class RewriteSession {
   private state: RewriteState = {
     phase: 'idle',
+    at: null,
     provider: null,
     block: null,
     candidate: null,
@@ -410,7 +423,12 @@ export class RewriteSession {
 
   private set(patch: Partial<RewriteState>): void {
     if (this.disposed) return;
-    this.state = { ...this.state, ...patch };
+    const moved = patch.phase !== undefined && patch.phase !== this.state.phase;
+    this.state = {
+      ...this.state,
+      ...(moved ? { at: new Date().toISOString() } : {}),
+      ...patch,
+    };
     for (const l of this.listeners) l(this.state);
   }
 
