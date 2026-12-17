@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Linking, PixelRatio, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { getLocale } from '../i18n';
 import { br } from '../i18n/botReply';
-import { visibleWorks, type DidAction, type DidState } from '../lib/botCards';
+import { changeParts, visibleWorks, type DidAction, type DidState } from '../lib/botCards';
 import { workStatusLabel, workTypeLabel } from '../lib/format';
 import { whenClock, whenDays } from '../lib/whenClock';
 import { useTheme } from '../theme/theme';
@@ -516,7 +516,7 @@ const ASK_ICON = {
   wechat_draft: 'square.and.arrow.up',
   generate_image: 'photo',
   scheduled_work: 'clock',
-  other: 'bell',
+  other: 'square.and.pencil',
 } as const;
 
 /** Everything that asks first: what it is about, what it does, what it costs. */
@@ -536,6 +536,33 @@ function ChangeList(props: {
       >
         {props.changes.map((line, i) => {
           const [before = '', after] = line.split('\n→');
+          const parts = changeParts(line);
+          if (parts !== null) {
+            return (
+              <View
+                key={String(i) + line}
+                accessible
+                style={[styles.changeItem, { backgroundColor: c.fill }]}
+              >
+                <Text style={[styles.changeNew, { color: c.ink2 }]}>
+                  {parts.map((part, k) => (
+                    <Text
+                      key={String(k)}
+                      style={
+                        part.op === 'removed'
+                          ? { color: c.warn, textDecorationLine: 'line-through' }
+                          : part.op === 'added'
+                            ? { color: c.good, fontWeight: '600' }
+                            : { color: c.ink2 }
+                      }
+                    >
+                      {part.text}
+                    </Text>
+                  ))}
+                </Text>
+              </View>
+            );
+          }
           return (
             <View
               key={String(i) + line}

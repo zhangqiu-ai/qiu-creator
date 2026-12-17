@@ -145,6 +145,11 @@ export function BotReplyCards(props: {
     setSheet(null);
   }, []);
   if (cards.length === 0) return null;
+  const changeWorkIds = new Set<string>();
+  for (const card of cards) {
+    if (card.kind === 'edit') changeWorkIds.add(card.work.id);
+    else if (card.kind === 'done' && card.work !== null) changeWorkIds.add(card.work.id);
+  }
   return (
     <View style={styles.stack}>
       {cards.map((card, index) => (
@@ -170,6 +175,7 @@ export function BotReplyCards(props: {
           busy={busy}
           onMark={(work) => void mark(work)}
           onUnmark={(work) => void unmark(work)}
+          changeWorkIds={changeWorkIds}
         />
       ))}
       {sheet?.kind === 'panel' && (
@@ -232,6 +238,8 @@ function CardView(props: {
   busy: string | null;
   onMark: (work: BotWork) => void;
   onUnmark: (work: BotWork) => void;
+  /** Works whose change (applied, undone or failed) is a card of this reply. */
+  changeWorkIds: ReadonlySet<string>;
 }): React.JSX.Element | null {
   const { card, handlers } = props;
   switch (card.kind) {
@@ -343,7 +351,13 @@ function CardView(props: {
         />
       );
     case 'confirmation':
-      return <ConfirmationView card={card} handlers={handlers} />;
+      return (
+        <ConfirmationView
+          card={card}
+          handlers={handlers}
+          hasChangeCard={props.changeWorkIds.has(card.works[0]?.id ?? '')}
+        />
+      );
     case 'unknown':
       return null;
   }
@@ -352,6 +366,8 @@ function CardView(props: {
 function ConfirmationView(props: {
   card: Extract<BotCard, { kind: 'confirmation' }>;
   handlers: BotCardHandlers;
+  /** The reply already carries the change (or its failure) of this work as its own card. */
+  hasChangeCard: boolean;
 }): React.JSX.Element | null {
   const { card, handlers } = props;
   const c = useCardColors();
@@ -388,10 +404,15 @@ function ConfirmationView(props: {
     ...(plainEffects.length > 0
       ? [{ label: br('confirmEffect'), value: plainEffects.join('\n') }]
       : []),
-    {
-      label: br('confirmCost'),
-      value: card.cost_max_usd === null ? br('free') : '$' + String(card.cost_max_usd),
-    },
+    // A change to a work costs nothing; the row is for what does cost.
+    ...(parsed !== null && card.cost_max_usd === null
+      ? []
+      : [
+          {
+            label: br('confirmCost'),
+            value: card.cost_max_usd === null ? br('free') : '$' + String(card.cost_max_usd),
+          },
+        ]),
   ];
   const what =
     parsed !== null
@@ -428,6 +449,8 @@ function ConfirmationView(props: {
         ? br('skipped')
         : (card.outcome ?? br('confirmFailed'));
   const done = phase === 'confirmed';
+  // The change card (with take back and its own failure) says it all: no second line about it.
+  if (parsed !== null && props.hasChangeCard && (done || phase === 'failed')) return null;
   // What was set stays readable: the same card, marked done, with change and take back.
   // A change to a work puts its own card (with 撤銷) in the reply: this one keeps only the result.
   if (

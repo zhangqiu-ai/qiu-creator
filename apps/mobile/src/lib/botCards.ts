@@ -208,3 +208,107 @@ export function parseChanges(text: string): { places: string[]; notes: string[] 
   }
   return places.length === 0 ? null : { places, notes };
 }
+
+export type ChangePart = { op: 'same' | 'removed' | 'added'; text: string };
+
+/**
+ * One place of a change as a single run of text: what stays, what goes, what comes, by character.
+ * Null when the place is not a 「old」 / →「new」 pair. Very long places keep only the changed middle.
+ */
+export function changeParts(place: string): ChangePart[] | null {
+  const match = /^「([\s\S]*)」\n→「([\s\S]*)」$/u.exec(place);
+  if (match === null) return null;
+  const a = Array.from(match[1] ?? '');
+  const b = Array.from(match[2] ?? '');
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head += 1;
+  let tail = 0;
+  while (
+    tail < a.length - head &&
+    tail < b.length - head &&
+    a[a.length - 1 - tail] === b[b.length - 1 - tail]
+  )
+    tail += 1;
+  const midA = a.slice(head, a.length - tail);
+  const midB = b.slice(head, b.length - tail);
+  const parts: ChangePart[] = [];
+  const push = (op: ChangePart['op'], chars: readonly string[]): void => {
+    if (chars.length === 0) return;
+    const text = chars.join('');
+    const last = parts[parts.length - 1];
+    if (last?.op === op) last.text += text;
+    else parts.push({ op, text });
+  };
+  push('same', a.slice(0, head));
+  if (midA.length * midB.length > 160_000) {
+    push('removed', midA);
+    push('added', midB);
+  } else {
+    // Longest common subsequence of the changed middle.
+    const w = midB.length + 1;
+    const table = new Uint32Array((midA.length + 1) * w);
+    for (let i = midA.length - 1; i >= 0; i -= 1) {
+      for (let j = midB.length - 1; j >= 0; j -= 1) {
+        table[i * w + j] =
+          midA[i] === midB[j]
+            ? (table[(i + 1) * w + j + 1] ?? 0) + 1
+            : Math.max(table[(i + 1) * w + j] ?? 0, table[i * w + j + 1] ?? 0);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < midA.length || j < midB.length) {
+      if (i < midA.length && j < midB.length && midA[i] === midB[j]) {
+        push('same', [midA[i] ?? '']);
+        i += 1;
+        j += 1;
+      } else if (
+        j >= midB.length ||
+        (i < midA.length && (table[(i + 1) * w + j] ?? 0) >= (table[i * w + j + 1] ?? 0))
+      ) {
+        push('removed', [midA[i] ?? '']);
+        i += 1;
+      } else {
+        push('added', [midB[j] ?? '']);
+        j += 1;
+      }
+    }
+  }
+  push('same', a.slice(a.length - tail));
+  return parts;
+}
+
+/**
+ * Whether a reply is waiting for the person to confirm: the old `confirmation` or a pending
+ * confirmation card. Nothing is being worked on then, so the composer is not "stoppable".
+ */
+export function awaitsConfirmation(task: {
+  status: string;
+  confirmation?: unknown;
+  cards?: readonly { kind: string; state?: string }[] | undefined;
+}): boolean {
+  if (task.status !== 'waiting') return false;
+  if (task.confirmation) return true;
+  return (task.cards ?? []).some(
+    (card) => card.kind === 'confirmation' && card.state === 'pending',
+  );
+}
+
+/**
+ * The service marks the whole turn failed when only the confirmed change could not be written
+ * (the answer came out and every step finished). The confirmation card then says what happened
+ * and keeps the retry, so the bubble must not also say "no answer".
+ */
+export function failureShownOnCard(task: {
+  status: string;
+  reply: string;
+  steps: readonly { status: string }[];
+  cards?: readonly { kind: string; state?: string }[] | undefined;
+}): boolean {
+  return (
+    task.status === 'failed' &&
+    task.reply !== '' &&
+    !task.steps.some((step) => step.status === 'failed') &&
+    (task.cards ?? []).some((card) => card.kind === 'confirmation' && card.state === 'failed')
+  );
+}
