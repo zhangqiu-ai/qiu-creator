@@ -48,7 +48,7 @@ import type { AiPanelProps } from './AiPanel.js';
 import { LanguageModelChip } from './AiChoices.js';
 import { RewriteCards } from './AiRewriteV2.js';
 import { BlockNotice, useStore } from './ai-parts.js';
-import { FAILURE_LABEL } from './ai-session.js';
+import { FAILURE_LABEL, placeAmong } from './ai-session.js';
 import { referenceText } from './reference-text.js';
 import { currentModel, useAiLibrary } from './ai-library.js';
 import { CHAR_DIFF_MAX, charDiff, graphemes } from './char-diff.js';
@@ -1300,6 +1300,17 @@ export function YejianPanel(props: YejianPanelProps) {
       ? selectionText.trim().replace(/\s+/g, ' ')
       : '';
   const rewriteActive = rw.phase !== 'idle' || rw.done !== null || rw.notice !== null;
+  // One keyed list: moving the cards must not mount the messages again.
+  const rows = s.messages.map((m) => item(m));
+  if (rewriteActive)
+    rows.splice(placeAmong(s.messages, rw.at), 0, [
+      <RewriteCards
+        key="rewrite"
+        rewrite={rewrite}
+        readOnly={readOnly}
+        revisionNumber={props.revisionNumber}
+      />,
+    ]);
   const empty =
     s.loaded &&
     s.messages.length === 0 &&
@@ -1421,14 +1432,7 @@ export function YejianPanel(props: YejianPanelProps) {
               ))}
             </div>
           ) : (
-            s.messages.flatMap(item)
-          )}
-          {rewriteActive && (
-            <RewriteCards
-              rewrite={rewrite}
-              readOnly={readOnly}
-              revisionNumber={props.revisionNumber}
-            />
+            rows.flat()
           )}
           <FullTextResults
             results={ft.results}

@@ -87,10 +87,9 @@ test('v2 空作品：從標題開始、插入素材、用 AI 起草（先要標�
   await expect(draft).toBeEnabled();
   await expect(start).toContainText('會把標題和上面這段話送到 Claude');
   await expect(start).toContainText('US$');
-  upstream.script(
-    'anthropic',
-    ok('anthropic', '今年春天在阳台种了四棵番茄。\n\n一个夏天收了二十斤。'),
-  );
+  // Far from the 800 characters asked for, so the server asks once more, then writes what it got.
+  const short = ok('anthropic', '今年春天在阳台种了四棵番茄。\n\n一个夏天收了二十斤。');
+  upstream.script('anthropic', short, short);
   await draft.click();
   await expect(content(page)).toContainText('一个夏天收了二十斤', { timeout: 15_000 });
   await expect(start).toHaveCount(0);
@@ -133,7 +132,9 @@ test('v2 AI 起草時改了標題：草稿寫進正文、標題留著，不跳�
   const title = pane(page).getByRole('textbox', { name: '標題' });
   // The title says which script the draft is in.
   await title.fill('岚山散步');
-  upstream.script('anthropic', { ...ok('anthropic', '第一天从岚山开始。'), delayMs: 2000 });
+  // Short of the length asked for: the server asks twice.
+  const short = { ...ok('anthropic', '第一天从岚山开始。'), delayMs: 1000 };
+  upstream.script('anthropic', short, short);
   await pane(page)
     .getByRole('group', { name: '想寫什麼？' })
     .getByRole('button', { name: '用 AI 起草' })
@@ -162,10 +163,8 @@ test('v2 AI 起草時先打了字：正文不被覆蓋，草稿可以另存（QC
   await newArticle(page);
   await pane(page).getByRole('textbox', { name: '標題' }).fill('岚山散步');
   const start = pane(page).getByRole('group', { name: '想寫什麼？' });
-  upstream.script('anthropic', {
-    ...ok('anthropic', '第一天从岚山开始。'),
-    delayMs: 2500,
-  });
+  const short = { ...ok('anthropic', '第一天从岚山开始。'), delayMs: 1250 };
+  upstream.script('anthropic', short, short);
   await start.getByRole('button', { name: '用 AI 起草' }).click();
   await expect(start.getByRole('button', { name: '正在照標題起草…' })).toBeVisible();
   await content(page).click();

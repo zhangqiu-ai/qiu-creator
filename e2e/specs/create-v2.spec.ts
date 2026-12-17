@@ -112,7 +112,9 @@ test('v2 空白文章起草：補充說明、長度與費用，同意前不送�
   });
 
   await test.step('同意後寫進正文，數出待補充的地方', async () => {
-    upstream.script('anthropic', ok('anthropic', '周六去菜市场。\n\n【待补充：坛子容量】'));
+    // Far from the 300 characters asked for: the server asks once more, then writes what it got.
+    const short = ok('anthropic', '周六去菜市场。\n\n【待补充：坛子容量】');
+    upstream.script('anthropic', short, short);
     await start.getByRole('button', { name: '用 AI 起草' }).click();
     await first(page)
       .getByRole('button', { name: /^同意並/ })
@@ -140,7 +142,8 @@ test('v2 空白文章起草：補充說明、長度與費用，同意前不送�
   });
 
   await test.step('換一版：整篇換掉；撤銷：回到空白', async () => {
-    upstream.script('anthropic', ok('anthropic', '周日在家腌泡菜。'));
+    const other = ok('anthropic', '周日在家腌泡菜。');
+    upstream.script('anthropic', other, other);
     await note(page).getByRole('button', { name: '換一版' }).click();
     await expect(content(page)).toContainText('周日在家腌泡菜');
     await expect(content(page)).not.toContainText('周六去菜市场');

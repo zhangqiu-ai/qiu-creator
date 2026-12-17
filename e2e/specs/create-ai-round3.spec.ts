@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { ok } from '../../services/mac-server/test/fake-ai.js';
+import { ok, streamed } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
 import { checkLayout, settle } from '../fixtures/layout.js';
 import { switchToV2 } from '../fixtures/shell.js';
@@ -167,7 +167,7 @@ test('v2 沒有改動、沒有要接的：在標題下用中性提示說明，�
     await unchanged();
   });
 
-  await test.step('接著往下寫：已經寫完，可以再試一次', async () => {
+  await test.step('接著往下寫：沒有能接的內容，可以再試一次', async () => {
     // The server's answer for an empty reply, whichever code it gives it today.
     backend.db.exec(`CREATE TEMP TRIGGER nothing_to_add AFTER UPDATE ON ai_jobs
       WHEN NEW.error_code = 'invalid_output' BEGIN
@@ -176,7 +176,9 @@ test('v2 沒有改動、沒有要接的：在標題下用中性提示說明，�
     upstream.script('anthropic', ok('anthropic', ' '));
     const goOn = pane(page).locator('.cr-more').getByRole('button', { name: '接著往下寫' });
     await goOn.click();
-    await expect(note(page)).toContainText('AI 認為這篇已經寫完，沒有要接的內容。原稿沒有變動。');
+    await expect(note(page)).toContainText(
+      '這次沒有能接的內容：文章可能已經寫完，或需要你先補充資料。原稿沒有變動。',
+    );
     await expect(note(page)).toHaveAttribute('data-tone', 'plain');
     await expect(note(page)).toHaveAttribute('role', 'status');
     await expect(note(page).getByRole('button', { name: '撤銷' })).toHaveCount(0);
@@ -184,6 +186,49 @@ test('v2 沒有改動、沒有要接的：在標題下用中性提示說明，�
     await settle(page);
     expect(await checkLayout(page)).toEqual([]);
     await shot(page, 'r3-4-nothing-to-add');
+  });
+
+  await test.step('右側對話：提示依發生的時間排，之後的回覆在它下面', async () => {
+    await showSideTab(page, 'AI');
+    const panel = page.getByRole('complementary', { name: 'AI，作品 AI 助手' });
+    const said = panel.locator('.ai2__notice');
+    await expect(said).toContainText('這次沒有能接的內容');
+    const box = panel.getByRole('textbox', { name: '交代這篇作品' });
+    const ask = async (question: string, answer: string) => {
+      upstream.script('anthropic', streamed('anthropic', { chunks: [answer] }));
+      await box.fill(question);
+      await box.press('Enter');
+      await expect(panel.locator('.yj-a').last()).toContainText(answer);
+    };
+    /** The thread from top to bottom. */
+    const order = async (...texts: string[]) => {
+      const thread = await panel.locator('.yj-thread__in').innerText();
+      const at = texts.map((text) => thread.indexOf(text));
+      expect(at).not.toContain(-1);
+      expect(at).toEqual([...at].sort((a, b) => a - b));
+    };
+    await ask('还缺什么资料？', '缺采收的日期。');
+    await order('這次沒有能接的內容', '还缺什么资料？', '缺采收的日期。');
+    await shot(page, 'r5-order');
+
+    // 「沒有改動」 is the same kind of note: below what was said before it, above what comes after.
+    // The first paragraph is still selected, so it is what is sent.
+    upstream.script('anthropic', ok('anthropic', P1));
+    await openMenu(page);
+    await menu(page).getByRole('menuitem', { name: '補細節' }).click();
+    await unchanged();
+    await expect(said).toContainText('這次沒有產生修改');
+    await order('缺采收的日期。', '這次沒有產生修改');
+    await ask('那先这样。', '好的，先放着。');
+    await order('缺采收的日期。', '這次沒有產生修改', '那先这样。', '好的，先放着。');
+    await settle(page);
+    expect(await checkLayout(page)).toEqual([]);
+  });
+
+  await test.step('重試能寫時照常接上', async () => {
+    upstream.script('anthropic', ok('anthropic', ' '));
+    await pane(page).locator('.cr-more').getByRole('button', { name: '接著往下寫' }).click();
+    await expect(note(page)).toContainText('這次沒有能接的內容');
     upstream.script('anthropic', ok('anthropic', '明年再种。'));
     await note(page).getByRole('button', { name: '重試' }).click();
     await expect(note(page)).toContainText('AI 接著寫了');

@@ -9,7 +9,7 @@ import { switchToV2 } from '../fixtures/shell.js';
  * menu's own items (放大、縮小、實際大小; their ⌘＋／⌘－／⌘0 are macOS menu
  * keys, not pressed here). At 90%, 120% and 144% (Electron zoom levels −0.5,
  * 1, 2) in a 1440×900 window, the pages, the three modes of a work and an
- * empty article's 從標題開始 pass the same layout check as the matrix: nothing
+ * empty article's 想寫什麼？ pass the same layout check as the matrix: nothing
  * clipped, spilled, cut without a tip or left alone on a line. ⌘0 inside the
  * preview stage is the stage's own zoom (editor-preview's); this is the
  * window's.
@@ -123,14 +123,14 @@ test('v2 視窗縮放：90%、120%、144% 下各頁與作品三種模式都沒�
       },
     },
     {
-      name: '空白文章 · 從標題開始',
+      name: '空白文章 · 想寫什麼？',
       open: async () => {
         await page.keyboard.press('Meta+n');
         await page
           .getByRole('menu', { name: '新建作品' })
           .getByRole('menuitem', { name: '文章' })
           .click();
-        await expect(pane(page).getByRole('group', { name: '從標題開始' })).toBeVisible();
+        await expect(pane(page).getByRole('group', { name: '想寫什麼？' })).toBeVisible();
       },
     },
   ];
@@ -147,6 +147,9 @@ test('v2 視窗縮放：90%、120%、144% 下各頁與作品三種模式都沒�
       await settle(page);
       for (const v of await checkLayout(page))
         found.push(`${place.name} @${String(level)}: ${v.detail}`);
+      const dir = process.env['QC268_SHOTS'];
+      if (dir !== undefined && place.name.startsWith('空白文章'))
+        await page.screenshot({ path: `${dir}/zoom${String(level)}.png` });
     }
     // Back to the library for the next level's walk.
     await page.keyboard.press('Alt+Meta+1');

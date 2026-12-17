@@ -192,7 +192,7 @@ const READABLE: Readonly<Record<AiFailureCode, string>> = {
   invalid_output: '供應商回傳的結構化結果無法解析',
   file_processing_failed: '供應商無法處理上傳的視頻檔',
   source_unavailable: '素材檔案不存在或無法讀取',
-  nothing_to_add: '這篇已經寫完，沒有要接的內容',
+  nothing_to_add: '這次沒有能接的內容：文章可能已經寫完，或需要你先補充資料',
   credential_changed: '中轉站設定已變更，請手動重試',
   unknown: '未知錯誤',
 };

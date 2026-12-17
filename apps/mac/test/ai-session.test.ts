@@ -14,7 +14,12 @@ import {
   type CreatorHubServer,
 } from '@qiu-creator/mac-server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AiProviders, pickProvider, RewriteSession } from '../src/renderer/ai-session.js';
+import {
+  AiProviders,
+  pickProvider,
+  placeAmong,
+  RewriteSession,
+} from '../src/renderer/ai-session.js';
 import { WorkSession } from '../src/renderer/work-session.js';
 
 /**
@@ -453,6 +458,29 @@ describe('RewriteSession', () => {
     expect((await client.works.get(work.id)).markdown).toBe(MD);
     rewrite.dismiss();
     expect(rewrite.snapshot).toMatchObject({ nothing: null, notice: null });
+  });
+
+  it('stands among the messages by when it came to what it shows (QC-268)', async () => {
+    const at = (s: number) => ({
+      created_at: new Date(1_700_000_000_000 + s * 1000).toISOString(),
+    });
+    const thread = [at(1), at(1), at(5), at(5)];
+    expect(placeAmong(thread, at(3).created_at)).toBe(2);
+    expect(placeAmong(thread, at(0).created_at)).toBe(0);
+    expect(placeAmong(thread, at(9).created_at)).toBe(4);
+    expect(placeAmong(thread, null)).toBe(4);
+
+    await ready();
+    const { rewrite } = open();
+    expect(rewrite.snapshot.at).toBeNull();
+    provider.replies.push(MD);
+    await rewrite.generate({ mode: 'polish', range: null });
+    const asked = rewrite.snapshot.at;
+    await until(() => rewrite.snapshot.nothing === 'unchanged', 'the answer');
+    const answered = rewrite.snapshot.at;
+    expect(Date.parse(answered ?? '')).toBeGreaterThanOrEqual(Date.parse(asked ?? ''));
+    await rewrite.loadProvider();
+    expect(rewrite.snapshot.at).toBe(answered);
   });
 
   it.each([
