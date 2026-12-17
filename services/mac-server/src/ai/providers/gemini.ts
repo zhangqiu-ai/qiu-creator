@@ -3,6 +3,7 @@ import {
   ApiError,
   FunctionCallingConfigMode,
   GoogleGenAI,
+  ThinkingLevel,
   type Content,
   type GenerateContentResponse,
   type Part,
@@ -21,6 +22,7 @@ import {
   type AiChatMessage,
   type AiChatRequest,
   type AiChatResult,
+  type AiEffort,
   type AiTextRequest,
   type AiTextResult,
   type AiToolCall,
@@ -83,6 +85,19 @@ function toContents(messages: readonly AiChatMessage[]): Content[] {
   });
 }
 
+const LEVELS = {
+  low: ThinkingLevel.LOW,
+  medium: ThinkingLevel.MEDIUM,
+  high: ThinkingLevel.HIGH,
+} as const;
+/**
+ * `thinkingLevel` is for Gemini 3 and later; an earlier model answers it with
+ * an error, and 3 Pro has no `medium` (ai.google.dev, thinking, 2026-12-17).
+ */
+const takesLevel = (model: string, effort: AiEffort): boolean =>
+  /^gemini-(?:[3-9]|\d{2})(?:\.\d+)?-/u.test(model) &&
+  !(effort === 'medium' && /^gemini-3-pro/u.test(model));
+
 /** Gemini via the official `@google/genai` SDK (Gemini Developer API, `generateContent`). */
 export class GeminiProvider implements AIProvider {
   readonly id = 'gemini' as const;
@@ -131,6 +146,9 @@ export class GeminiProvider implements AIProvider {
           maxOutputTokens: req.maxOutputTokens,
           abortSignal: req.signal,
           systemInstruction: `${req.system}\n\n${req.context}`,
+          ...(req.effort !== undefined && takesLevel(req.model, req.effort)
+            ? { thinkingConfig: { thinkingLevel: LEVELS[req.effort] } }
+            : {}),
           ...(req.tools === undefined
             ? {}
             : {
