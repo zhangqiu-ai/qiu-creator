@@ -7,6 +7,7 @@ import type {
   RewriteRequest,
   WorkDetail,
 } from '@qiu-creator/contracts';
+import { AI_NOTHING_SUPPORTED } from '@qiu-creator/contracts';
 import { AppState } from 'react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n';
@@ -266,7 +267,12 @@ export function useCreateAi(input: CreateAiInput) {
       }
       if (done.status !== 'succeeded') {
         if (done.error_code === 'nothing_to_add') {
-          inform(t('ai.nothingToAdd'), retry);
+          inform(
+            done.error_detail === AI_NOTHING_SUPPORTED
+              ? t('ai.nothingSupported')
+              : t('ai.nothingToAdd'),
+            retry,
+          );
           return;
         }
         fail(runErrorTextOf(docErrorKey(done.error_code, false)), retry);

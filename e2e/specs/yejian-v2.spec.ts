@@ -206,7 +206,7 @@ test('頁間：目標選「小紅書 · 標題」後切換平台不變，送出�
     'anthropic',
     streamed('anthropic', { chunks: ['換一個。'], tool: { text: '阳台番茄日记' } }),
   );
-  await input(page).fill('標題短一點');
+  await input(page).fill('標題換一個');
   await input(page).press('Enter');
   const card = panel(page).locator('.yj-card[data-result="variant"]');
   await expect(card).toContainText('已改寫標題');

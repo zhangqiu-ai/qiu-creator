@@ -114,6 +114,7 @@ import {
   inReplyScript,
   rewriteTool,
   rewroteLine,
+  notShorterLine,
   unchangedLine,
   UNDONE_LINE,
   unmetLine,
@@ -1024,6 +1025,17 @@ export class ConversationService {
     }
 
     const label = targetLabel(target, language);
+    // In another language the length says nothing.
+    const shorter =
+      command === null
+        ? asksToShorten(author.text) &&
+          !/翻[譯译]|[譯译]成|[英日韓韩]文|translat/iu.test(author.text)
+        : command.name === 'shorten' || command.prompt_id === 'builtin-shorten';
+    /** Asked for less, and it is no less. Pictures and links do not count. */
+    const noShorter = (text: string): boolean => {
+      const chars = (t: string): number => charCount(prose(t).replace(/\s+/gu, ''));
+      return shorter && text !== '' && chars(text) >= chars(current);
+    };
     if (rewrite === null) {
       this.finishReply(reply, {
         status: 'done',
@@ -1067,6 +1079,10 @@ export class ConversationService {
       usage.input_tokens += fitted.usage.input_tokens;
       usage.output_tokens += fitted.usage.output_tokens;
       rewrite = fitted.value;
+      if (target.field !== 'tags' && noShorter(same)) {
+        this.finishReply(reply, { status: 'done', text: notShorterLine(label, language) });
+        return { ...result, usage };
+      }
       if (fitted.refused && fitted.violation !== null) {
         const last = Array.isArray(rewrite) ? rewrite.join('、') : rewrite;
         this.finishReply(reply, {
@@ -1081,6 +1097,10 @@ export class ConversationService {
       const text = this.bodyText(base, target, given) ?? given;
       if (text !== '' && this.splice(base, target, text).markdown.trim() === base.trim()) {
         this.finishReply(reply, { status: 'done', text: unchangedLine(label, language) });
+        return result;
+      }
+      if (noShorter(text)) {
+        this.finishReply(reply, { status: 'done', text: notShorterLine(label, language) });
         return result;
       }
     }

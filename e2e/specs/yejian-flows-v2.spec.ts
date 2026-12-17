@@ -294,7 +294,7 @@ test('頁間：等待中切到適配、換平台，結果仍寫進原目標、�
       pauseMs: 2500,
     }),
   );
-  await input(page).fill('標題短一點');
+  await input(page).fill('標題換一個');
   await input(page).press('Enter');
   await expect(waiting(page)).toBeVisible();
 

@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { rewriteOf } from '@qiu-creator/api-client';
-import { AI_NOTICE_VERSION, type RewriteRequest } from '@qiu-creator/contracts';
+import {
+  AI_NOTHING_SUPPORTED,
+  AI_NOTICE_VERSION,
+  type RewriteRequest,
+} from '@qiu-creator/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fail, FakeAiServer, ok, streamed } from './fake-ai.js';
 import { startTestServer, type TestServer } from './helpers.js';
@@ -90,11 +94,28 @@ describe('用 AI 起草', () => {
       '',
       { mode: 'draft', target_chars: 300 },
       ok('openai', '很多人怕種不活。'),
-      ok('openai', '葉子垂了就是缺水。'),
+      ok('openai', '很多人怕種不活，葉子垂了。'),
       check(),
     );
     expect(still.fake.for('openai')).toHaveLength(3);
-    expect(still.now).toBe('葉子垂了就是缺水。\n');
+    expect(still.now).toBe('很多人怕種不活，葉子垂了。\n');
+  });
+
+  it.each([
+    ['shorter', '種番茄先看土。'],
+    ['about something else', 'default reply '.repeat(30)],
+    ['nothing', ''],
+  ])('keeps the first draft when the second one is %s', async (_, second) => {
+    const first = '陽台種番茄，很多人怕種不活。\n\n葉子垂了就是缺水，先看土再澆。';
+    const { job, now } = await run(
+      '',
+      { mode: 'draft', target_chars: 300 },
+      ok('openai', first),
+      ok('openai', second),
+      check(),
+    );
+    expect(job.status).toBe('succeeded');
+    expect(now).toBe(`${first}\n`);
   });
 
   it('still holds to the rules when the check fails', async () => {
@@ -139,16 +160,45 @@ describe('接著往下寫 and 補細節', () => {
     ['the author’s words again', [ok('openai', '陽台種番茄。每天早上澆水。'), check()]],
     // No sentence to check: one call.
     ['nothing but gaps', [ok('openai', '【待補充：收成的時間】')]],
-    [
-      'everything taken out',
-      [ok('openai', '產量提高了三倍。'), check([1, 'subject', '', '產量提高了三倍', ''])],
-    ],
   ])('has nothing to add: %s', async (_, replies) => {
     const { fake, job, now } = await run(TEXT, { mode: 'continue' }, ...replies);
-    expect(job).toMatchObject({ status: 'failed', error_code: 'nothing_to_add', result: null });
+    expect(job).toMatchObject({
+      status: 'failed',
+      error_code: 'nothing_to_add',
+      error_detail: null,
+      result: null,
+    });
     expect(job.attempts).toBe(1);
     expect(job.usage?.input_tokens ?? 0).toBeGreaterThan(0);
     expect(fake.for('openai')).toHaveLength(replies.length);
+    expect(now).toBe(TEXT);
+  });
+
+  it('begins on its own after words of the author it gave again', async () => {
+    const { result } = await run(
+      TEXT,
+      { mode: 'continue' },
+      ok('openai', `${TEXT.trim()}而很多人種不活，是因為沒先看土。`),
+      check([1, 'reader', '', '', '']),
+    );
+    expect(result?.text.trim()).toBe('很多人種不活，是因為沒先看土。');
+  });
+
+  it('says so when nothing the model wrote could be backed up', async () => {
+    const { job, now } = await run(
+      TEXT,
+      { mode: 'continue' },
+      ok('openai', '產量提高了三倍。'),
+      check([1, 'subject', '', '產量提高了三倍', '']),
+    );
+    expect(job).toMatchObject({
+      status: 'failed',
+      error_code: 'nothing_to_add',
+      error_detail: AI_NOTHING_SUPPORTED,
+      result: null,
+    });
+    expect(job.error).not.toContain('寫完');
+    expect(job.usage?.input_tokens ?? 0).toBeGreaterThan(0);
     expect(now).toBe(TEXT);
   });
 

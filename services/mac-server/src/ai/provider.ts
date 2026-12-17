@@ -1,4 +1,9 @@
-import type { AiFailureCode, AiProvider, AiUsage } from '@qiu-creator/contracts';
+import {
+  AI_NOTHING_SUPPORTED,
+  type AiFailureCode,
+  type AiProvider,
+  type AiUsage,
+} from '@qiu-creator/contracts';
 
 /** One text generation request, provider-neutral. */
 export interface AiTextRequest {
@@ -215,6 +220,18 @@ export function providerError(
     technical === '' ? null : technical,
   );
 }
+
+/**
+ * 接著往下寫 wrote something, and the check took all of it out: the article is
+ * not finished, there was nothing to write it from.
+ */
+export const nothingSupported = (): ProviderError =>
+  new ProviderError(
+    'nothing_to_add',
+    'AI 寫的內容在文章裡都找不到依據，沒有寫入；先補一些事實再試',
+    undefined,
+    AI_NOTHING_SUPPORTED,
+  );
 
 export function sanitizeDetail(detail: string): string {
   return detail

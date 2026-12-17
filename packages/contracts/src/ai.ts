@@ -374,13 +374,22 @@ export const AiFailureCodeSchema = z.enum([
   'file_processing_failed',
   /** The source asset is gone or unreadable when the job runs (QC-023). */
   'source_unavailable',
-  /** 接著往下寫 found the article finished: there is nothing to write after it (QC-268). */
+  /**
+   * 接著往下寫 has nothing to write after the article (QC-268): it is finished,
+   * or with `error_detail` `AI_NOTHING_SUPPORTED` nothing in it supports what was written.
+   */
   'nothing_to_add',
   /** The New API endpoint or key changed after the job was queued; retry it by hand (QC-043). */
   'credential_changed',
   'unknown',
 ]);
 export type AiFailureCode = z.infer<typeof AiFailureCodeSchema>;
+
+/**
+ * `error_detail` of `nothing_to_add` when the check took out all that was
+ * written. A detail, not a code of its own: apps already installed know the code.
+ */
+export const AI_NOTHING_SUPPORTED = 'unsupported';
 
 export const AiJobStatusSchema = z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']);
 export type AiJobStatus = z.infer<typeof AiJobStatusSchema>;

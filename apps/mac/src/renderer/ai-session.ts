@@ -1,6 +1,7 @@
 import { ApiError, rewriteOf, type CreatorHubClient } from '@qiu-creator/api-client';
 import { codeText, t } from './i18n.js';
 import {
+  AI_NOTHING_SUPPORTED,
   type AiFailureCode,
   type AiJobRecord,
   type AiModelChoice,
@@ -517,7 +518,12 @@ export class RewriteSession {
       case 'failed':
         if (job.error_code === 'nothing_to_add') {
           // An answer, not a failure: the article stands as it is.
-          this.foundNothing('finished', t('ai.nothingToAdd'));
+          this.foundNothing(
+            'finished',
+            job.error_detail === AI_NOTHING_SUPPORTED
+              ? t('ai.nothingSupported')
+              : t('ai.nothingToAdd'),
+          );
           return;
         }
         this.set({
