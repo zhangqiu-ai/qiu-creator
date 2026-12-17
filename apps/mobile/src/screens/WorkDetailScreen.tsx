@@ -10,7 +10,7 @@ import { imagesLimit, isUntitled, PLATFORM_LIMITS } from '@qiu-creator/contracts
 import { buildPreviewModel, deriveWorkVariantBody } from '@qiu-creator/platform-preview';
 import type { WechatThemeId } from '@qiu-creator/platform-preview/wechat';
 import { Image } from 'expo-image';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, useNavigation, usePreventRemove, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -116,6 +116,7 @@ import {
   type DocText,
 } from '../lib/docSync';
 import { useCreateAi } from '../lib/useCreateAi';
+import { inputHeightFor } from '../lib/inputFit';
 import { useVariantDrafts } from '../lib/useVariantDrafts';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
@@ -162,6 +163,7 @@ export function WorkDetailScreen({
   const [tagsEditing, setTagsEditing] = useState(false);
   const [editorMode, setEditorMode] = useState<EditorMode>('visual');
   const [dirty, setDirty] = useState(false);
+  const [descContentHeight, setDescContentHeight] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveStateKey, setSaveStateKey] = useState<MessageKey>('mobile.saveSynced');
   const [aiOpen, setAiOpen] = useState(false);
@@ -383,6 +385,8 @@ export function WorkDetailScreen({
     variantTagsText,
     setVariantTagsText,
     flushDrafts,
+    hasUnsavedDrafts,
+    unsavedPlatforms,
   } = useVariantDrafts({
     client,
     workId,
@@ -1026,6 +1030,43 @@ export function WorkDetailScreen({
     };
   }, [dirty, bodyDraft, titleDraft, work, saveWork, insertModalOpen]);
 
+  /**
+   * Leaving with platform text typed and not saved saves it first; when it cannot
+   * (a conflict, no connection) the page stays and says why, so nothing is lost silently.
+   */
+  const saveBeforeLeaving = useCallback(async (): Promise<boolean> => {
+    if (!hasUnsavedDrafts()) return true;
+    const res = await flushDrafts(unsavedPlatforms());
+    if (res === 'ok') return true;
+    hapticWarning();
+    if (res === 'conflict') {
+      Alert.alert(t('mobile.adaptConflictTitle'), t('mobile.adaptConflictDesc'), [
+        {
+          text: t('mobile.reload'),
+          onPress: () => {
+            void loadWork();
+          },
+        },
+      ]);
+    } else {
+      Alert.alert(t('mobile.saveFailed'), af('adaptLeaveUnsaved'));
+    }
+    return false;
+  }, [hasUnsavedDrafts, unsavedPlatforms, flushDrafts, loadWork]);
+  const saveBeforeLeavingRef = useRef(saveBeforeLeaving);
+  saveBeforeLeavingRef.current = saveBeforeLeaving;
+  const navigation = useNavigation();
+  const leaving = useRef(false);
+  // While platform text is typed and not saved, a back swipe waits for the save.
+  usePreventRemove(hasUnsavedDrafts(), ({ data }) => {
+    if (leaving.current) return;
+    leaving.current = true;
+    void saveBeforeLeavingRef.current().then((ok) => {
+      leaving.current = false;
+      if (ok) navigation.dispatch(data.action);
+    });
+  });
+
   const handleSaveVariant = async () => {
     if (work === null || activeVariant === null || variantSaving) return;
     setVariantSaving(true);
@@ -1511,7 +1552,9 @@ export function WorkDetailScreen({
               <Pressable
                 onPress={() => {
                   hapticLight();
-                  onBack();
+                  void saveBeforeLeaving().then((ok) => {
+                    if (ok) onBack();
+                  });
                 }}
                 hitSlop={4}
                 style={styles.backBtn}
@@ -1726,7 +1769,18 @@ export function WorkDetailScreen({
                         }}
                         placeholder={af(work.type === 'video' ? 'descHintVideo' : 'descHintImage')}
                         placeholderTextColor={colors.ink3}
-                        style={[styles.mediaDescInput, { color: colors.ink }]}
+                        style={[
+                          styles.mediaDescInput,
+                          {
+                            color: colors.ink,
+                            ...(descContentHeight !== null
+                              ? { height: inputHeightFor(descContentHeight, 64) }
+                              : {}),
+                          },
+                        ]}
+                        onContentSizeChange={(e) => {
+                          setDescContentHeight(e.nativeEvent.contentSize.height);
+                        }}
                         multiline
                         textAlignVertical="top"
                         scrollEnabled={false}

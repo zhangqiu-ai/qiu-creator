@@ -28,6 +28,11 @@ const messages = {
     '先存不了你打的字，所以没有送出',
     'Your text could not be saved first, so nothing was sent',
   ],
+  adaptLeaveUnsaved: [
+    '你打的字還沒存下，先留在這一頁。請檢查連線後再試。',
+    '你打的字还没存下，先留在这一页。请检查连线后再试。',
+    'Your text is not saved yet, so you are still on this page. Check the connection and try again.',
+  ],
   btnHistory: ['去歷史', '去历史', 'History'],
   fixAll: ['AI 修好 {count} 項', 'AI 修好 {count} 项', 'Fix {count} with AI'],
   pubLeft: ['還差 {count} 項', '还差 {count} 项', '{count} left'],

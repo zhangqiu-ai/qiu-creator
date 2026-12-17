@@ -108,3 +108,11 @@ void test('the shared description starts unticked only when it is over its limit
   assert.deepEqual(defaultUnpicked(150), ['xiaohongshu:description']);
   assert.deepEqual(defaultUnpicked(0), []);
 });
+
+void test('the description input follows its content up and down', async () => {
+  const { inputHeightFor } = await import('../src/lib/inputFit.ts');
+  assert.equal(inputHeightFor(0, 64), 64);
+  assert.equal(inputHeightFor(Number.NaN, 64), 64);
+  assert.equal(inputHeightFor(40, 64), 64); // shortened: back to the minimum
+  assert.equal(inputHeightFor(300.2, 64), 309); // undone: the long text fits again
+});

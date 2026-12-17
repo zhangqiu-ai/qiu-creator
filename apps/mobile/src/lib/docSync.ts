@@ -1,6 +1,6 @@
 import type { AiJobRecord } from '@qiu-creator/contracts';
 import { runErrorKey } from './aiFill.ts';
-import { renameBodyHeading } from './markdown.ts';
+import { displayBody, renameBodyHeading } from './markdown.ts';
 
 /**
  * Keeping what the user types safe from what the service writes (QC-274).
@@ -15,6 +15,15 @@ export interface DocText {
   title: string;
   frontMatter: string;
   body: string;
+}
+
+/**
+ * A work an older build created: the only text is its own title as a heading.
+ * It shows as blank (the heading is the title), but the service sees text, so
+ * 「用 AI 起草」 would be refused until the heading is cleared.
+ */
+export function onlyTitleHeading(text: DocText): boolean {
+  return text.body.trim() !== '' && displayBody(text.body, text.title).trim() === '';
 }
 
 export interface ReloadPlan {

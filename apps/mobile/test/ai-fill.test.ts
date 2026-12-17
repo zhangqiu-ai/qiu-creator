@@ -99,6 +99,13 @@ void test('every field result has a meaning', () => {
     r('written', { over_target: true, limit: 20, actual: 22 })?.key,
     'written_over_target',
   );
+  // at the suggested length (15 of 15) or under it nothing is "over"
+  assert.equal(r('written', { over_target: true, limit: 15, actual: 15 })?.key, 'written');
+  assert.equal(r('written', { over_target: true, limit: 15, actual: 14 })?.key, 'written');
+  assert.equal(
+    r('written', { over_target: true, limit: 15, actual: 16 })?.key,
+    'written_over_target',
+  );
   assert.equal(r('failed', { error_code: 'over_limit', candidate: '短' })?.candidate, '短');
   assert.equal(r('failed', { error_code: 'wrong_language' })?.key, 'wrong_language');
   assert.equal(r('failed', { error_code: 'output_truncated' })?.key, 'truncated');

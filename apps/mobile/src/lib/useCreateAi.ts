@@ -30,6 +30,7 @@ import {
 } from './aiFill';
 import {
   docErrorKey,
+  onlyTitleHeading,
   pendingRewrites,
   rewriteMayWrite,
   rewriteUnchanged,
@@ -442,10 +443,27 @@ export function useCreateAi(input: CreateAiInput) {
       hapticSelection();
       withConsent(() => {
         void (async () => {
-          const flushed = await flushWork();
+          let flushed = await flushWork();
           if (flushed === null) {
             setError(af('saveFirstFailed'));
             return;
+          }
+          if (onlyTitleHeading(flushed.text)) {
+            // An older build saved the title as a heading; the service wants a truly blank
+            // work, and the previous revision stays in the history.
+            try {
+              const cleared = await client.works.patch(workId, {
+                base_revision: flushed.revision,
+                markdown: joinFrontMatter(flushed.text.frontMatter, ''),
+              });
+              flushed = {
+                revision: cleared.current_revision_id,
+                text: { ...flushed.text, body: '' },
+              };
+            } catch {
+              setError(af('saveFirstFailed'));
+              return;
+            }
           }
           await runRewrite(
             buildDraftRequest({
@@ -464,7 +482,7 @@ export function useCreateAi(input: CreateAiInput) {
         })();
       });
     },
-    [model, withConsent, flushWork, setError, runRewrite],
+    [model, withConsent, flushWork, setError, runRewrite, client, workId],
   );
 
   /** Continue, polish, shorten, expand or re-tone the text (or the selected passage). */

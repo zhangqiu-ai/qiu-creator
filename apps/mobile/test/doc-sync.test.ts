@@ -121,3 +121,12 @@ void test('a retried rewrite keeps its key, a changed one gets a new key', () =>
   assert.notEqual(guard.keyFor('doc', requestFingerprint({ request: req, revision: 'r2' })), a);
   guard.finish('doc');
 });
+
+void test('a work an older build created holds only its title heading', async () => {
+  const { onlyTitleHeading } = await import('../src/lib/docSync.ts');
+  const doc = (body: string) => ({ title: '薄荷', frontMatter: '', body });
+  assert.equal(onlyTitleHeading(doc('# 薄荷\n\n')), true);
+  assert.equal(onlyTitleHeading(doc('')), false); // truly blank: nothing to clear
+  assert.equal(onlyTitleHeading(doc('# 薄荷\n\n第一段')), false);
+  assert.equal(onlyTitleHeading(doc('# 别的标题\n\n')), false);
+});
