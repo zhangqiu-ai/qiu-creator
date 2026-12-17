@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../Icon.js';
 import { formatNumber, t } from '../i18n.js';
 import { ActButton } from './ActButton.js';
-import { useAction, type TurnActions } from './ChangeParts.js';
+import { Changes, useAction, type TurnActions } from './ChangeParts.js';
 import { proposed } from './proposed.js';
 import { nextRun } from './when.js';
 import { WorkList, workTitle, type BotHost } from './WorkRows.js';
@@ -73,39 +73,15 @@ export function oldConfirmation(old: NonNullable<BotTask['confirmation']>): Conf
   };
 }
 
-/** Every place that would change, what goes struck through and what comes marked. */
-function Changes({ changes }: { changes: ReturnType<typeof proposed> }) {
-  return (
-    <ul className="bx-changes">
-      {changes.map((runs, i) => (
-        <li key={i}>
-          {runs.map(({ kind, text }, n) =>
-            kind === 'del' ? (
-              <del key={n}>{text}</del>
-            ) : kind === 'ins' ? (
-              <ins key={n}>{text}</ins>
-            ) : (
-              <span key={n}>{text}</span>
-            ),
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /** 確認: what it is about, what it does and what it costs, before anything happens. */
 export function ConfirmationCard({
   card,
   host,
   actions,
-  old = false,
 }: {
   card: Confirmation;
   host: BotHost;
   actions: TurnActions;
-  /** From an older service, which does not say what it costs. */
-  old?: boolean;
 }) {
   const { busy, error, run } = useAction();
   const [listing, setListing] = useState(false);
@@ -134,7 +110,7 @@ export function ConfirmationCard({
     failed: card.outcome ?? t('botReply.notDone'),
   }[state];
   const names = works.slice(0, 2).map(workTitle).join(t('botReply.listSeparator'));
-  // Once settled, a list of changes is history: what was done has a card of its own.
+  // Once settled, a list of changes is history.
   const open = state === 'pending' || (state === 'confirmed' && !undone && changes === null);
   const row = (label: string, value: ReactNode) => (
     <div>
@@ -156,7 +132,9 @@ export function ConfirmationCard({
               ? 'checkCircle'
               : state === 'expired' || state === 'failed'
                 ? 'alertCircle'
-                : ICON[card.action]
+                : card.action === 'other' && works.length > 0
+                  ? 'edit'
+                  : ICON[card.action]
           }
           size={16}
         />
@@ -213,13 +191,8 @@ export function ConfirmationCard({
               card.effects.map((effect, i) => <div key={i}>{effect}</div>),
             )}
           {state === 'pending' &&
-            !old &&
-            row(
-              t('botReply.cost'),
-              card.cost_max_usd === null
-                ? t('botReply.free')
-                : t('botReply.costMax', { amount: money(card.cost_max_usd) }),
-            )}
+            card.cost_max_usd !== null &&
+            row(t('botReply.cost'), t('botReply.costMax', { amount: money(card.cost_max_usd) }))}
         </dl>
       )}
       {open && listing && (

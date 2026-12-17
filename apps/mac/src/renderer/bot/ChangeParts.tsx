@@ -7,6 +7,7 @@ import { errorText, t } from '../i18n.js';
 import { isConflict } from '../creator-bot.js';
 import { diffSentences } from '../rewrite-diff.js';
 import { ActButton } from './ActButton.js';
+import { refined, type Passage } from './proposed.js';
 import { LoadLine, useLoaded, WorkPlatforms } from './WorkPlatforms.js';
 import { WorkCover, workTitle, type BotHost } from './WorkRows.js';
 
@@ -14,7 +15,7 @@ import { WorkCover, workTitle, type BotHost } from './WorkRows.js';
 export interface TurnActions {
   undo: (changeId: string, redo: boolean) => Promise<void>;
   retryStep: (changeId: string, useLatest: boolean) => Promise<void>;
-  /** The work was changed since the question: a step is only tried again on its latest text. */
+  /** The work was changed since the question: a step is tried again on its latest text. */
   changed: boolean;
   resolve: (confirmationId: string, approve: boolean) => Promise<void>;
   /** 更改: the request goes back into the input. */
@@ -52,22 +53,37 @@ export function useAction(): {
   return { busy, error, run };
 }
 
-type Passage = BotCardOf<'edit'>['diff'][number];
+function Marked({ passages }: { passages: readonly Passage[] }) {
+  return passages.map(({ op, text }, i) =>
+    op === 'removed' ? (
+      <del key={i}>{text}</del>
+    ) : op === 'added' ? (
+      <ins key={i}>{text}</ins>
+    ) : (
+      <span key={i}>{text}</span>
+    ),
+  );
+}
 
 export function Diff({ passages, cut = false }: { passages: readonly Passage[]; cut?: boolean }) {
   return (
     <div className="bx-diff">
-      {passages.map(({ op, text }, i) =>
-        op === 'removed' ? (
-          <del key={i}>{text}</del>
-        ) : op === 'added' ? (
-          <ins key={i}>{text}</ins>
-        ) : (
-          <span key={i}>{text}</span>
-        ),
-      )}
+      <Marked passages={refined(passages)} />
       {cut && <small>{t('botReply.diffCut')}</small>}
     </div>
+  );
+}
+
+/** Every place that would change. */
+export function Changes({ changes }: { changes: readonly Passage[][] }) {
+  return (
+    <ul className="bx-changes">
+      {changes.map((passages, i) => (
+        <li key={i}>
+          <Marked passages={passages} />
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -231,7 +247,7 @@ function Step({
                 }, t('botReply.stale'));
               }}
             >
-              {t(latest ? 'botReply.useLatest' : 'common.retry')}
+              {t(moved ? 'botReply.useLatest' : 'common.retry')}
             </ActButton>
           )}
         </span>

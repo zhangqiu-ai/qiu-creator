@@ -94,7 +94,15 @@ function BotReply({
 }: BotTurnProps) {
   const [source, setSource] = useState<SourceAsk>();
   const [tech, setTech] = useState(false);
-  const failed = task.status === 'failed';
+  // A step that did not work says why and is tried again by itself: the reply stands.
+  const inStep =
+    task.error?.code === 'unknown' &&
+    task.cards?.some(
+      (card) =>
+        card.kind === 'done' &&
+        card.steps.some((step) => step.state === 'failed' && step.can_retry),
+    );
+  const failed = task.status === 'failed' && inStep !== true;
   const stopped = task.status === 'cancelled';
   // One step tried again by itself leaves the rest of the reply where it is.
   const writing = writingTask(task) && actions.retrying === undefined;
@@ -156,7 +164,6 @@ function BotReply({
           {old && (
             <ConfirmationCard
               key={old.id}
-              old
               card={oldConfirmation(old)}
               host={host}
               actions={actions}

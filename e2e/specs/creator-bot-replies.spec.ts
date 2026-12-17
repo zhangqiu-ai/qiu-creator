@@ -390,9 +390,14 @@ test('先看再改的確認卡：標出每處改動，取消、過期、作品�
   const asked = now(botReplies.confirmReminder);
   const [card] = asked.cards ?? [];
   if (card?.kind !== 'confirmation') throw new Error('fixture');
+  const done = now(botReplies.edit);
+  const [edit] = done.cards ?? [];
+  if (edit?.kind !== 'edit') throw new Error('fixture');
   const proposal = (rest: Partial<typeof card> = {}): typeof card => ({
     ...card,
     action: 'other',
+    works: [edit.work],
+    works_total: 1,
     question: '要這樣改嗎？',
     subject: [
       '《收摊》→《收摊以后》',
@@ -411,16 +416,15 @@ test('先看再改的確認卡：標出每處改動，取消、過期、作品�
   });
   const told = (rest: Partial<typeof card>, more: Partial<BotTask> = {}) =>
     later(asked, { cards: [proposal(rest)], ...more });
-  const done = now(botReplies.edit);
-  const [edit] = done.cards ?? [];
-  if (edit?.kind !== 'edit') throw new Error('fixture');
   const partial = now(botReplies.partial);
   const steps = partial.cards?.find((item) => item.kind === 'done');
   if (steps?.kind !== 'done') throw new Error('fixture');
   const failed = steps.steps.find(({ state }) => state === 'failed');
   if (!failed) throw new Error('fixture');
+  const next = now(botReplies.works);
   const bot = await scripted(desktop, (call) => {
-    if (call.path.endsWith('/retry')) return told({});
+    if (call.path === '') return next;
+    if (call.path.endsWith('/retry')) return told({}, { attempt: 2 });
     if (call.path.endsWith('/undo'))
       return later(asked, {
         status: 'succeeded',
@@ -466,15 +470,14 @@ test('先看再改的確認卡：標出每處改動，取消、過期、作品�
   bot.emit({ type: 'task', task_id: asked.id, attempt: 1, task: told({}) });
   await ask.getByRole('button', { name: '就這樣改' }).focus();
   await page.keyboard.press('Space');
-  await expect(ask.getByText('照你說的做了')).toBeVisible();
+  await expect(dialog.getByRole('button', name('botReply.undo'))).toBeVisible();
   await expect(box).toBeFocused();
-  await expect(changes).toHaveCount(0);
-  await ask.getByRole('button', { name: translate('zh-Hant', 'botReply.seeChanges') }).click();
-  await expect(changes).toHaveCount(4);
+  await expect(ask).toHaveCount(0);
   await dialog.getByRole('button', name('botReply.undo')).focus();
   await page.keyboard.press('Enter');
   await expect(dialog.getByText(translate('zh-Hant', 'botReply.undone'))).toBeVisible();
   await expect(dialog.getByRole('button', name('botReply.redo'))).toBeFocused();
+  await expect(ask).toHaveCount(0);
 
   // Changed by the author meanwhile: said so, and the way on starts from the latest text.
   bot.emit({
@@ -483,25 +486,41 @@ test('先看再改的確認卡：標出每處改動，取消、過期、作品�
     attempt: 1,
     task: later(asked, {
       status: 'failed',
+      error: { code: 'unknown' },
       retry: { can_retry: true, target_changed: true },
       cards: [
-        { ...steps, steps: [{ ...failed, note: '原稿剛剛有更新，沒有覆蓋', can_retry: true }] },
+        {
+          ...steps,
+          work: edit.work,
+          steps: [{ ...failed, note: '原稿剛剛有更新，沒有覆蓋', can_retry: true }],
+        },
         proposal({ state: 'failed', outcome: '原稿剛剛有更新，沒有覆蓋' }),
       ],
     }),
   });
-  await expect(ask.getByText('原稿剛剛有更新，沒有覆蓋')).toBeVisible();
-  await dialog.getByRole('button', name('botReply.useLatest')).click();
+  await expect(dialog.getByText('原稿剛剛有更新，沒有覆蓋')).toHaveCount(1);
+  await expect(dialog.getByText(asked.reply)).toBeVisible();
+  await dialog.getByRole('button', name('common.retry')).click();
   await expect(changes).toHaveCount(4);
   expect(bot.calls.at(-1)?.body).toMatchObject({ change_id: failed.id, use_latest: true });
 
   // It runs out by itself while a button of it has focus.
-  const soon = told({ expires_at: until(2500) });
-  bot.emit({ type: 'task', task_id: asked.id, attempt: 1, task: soon });
+  const soon = told({ expires_at: until(2500) }, { attempt: 2 });
+  bot.emit({ type: 'task', task_id: asked.id, attempt: 2, task: soon });
   await ask.getByRole('button', { name: '就這樣改' }).focus();
   await expect(ask.getByText(translate('zh-Hant', 'botReply.expired'))).toBeVisible();
   await expect(ask.getByRole('button', name('botReply.askAgain'))).toBeVisible();
   await expect(box).toBeFocused();
+
+  // A card that waits keeps nobody from going on: what is sent next is a message of its own.
+  bot.emit({ type: 'task', task_id: asked.id, attempt: 2, task: told({}, { attempt: 2 }) });
+  await expect(changes).toHaveCount(4);
+  await expect(ask.getByText(translate('zh-Hant', 'botReply.cost'))).toHaveCount(0);
+  await expect(dialog.getByRole('button', name('ai.stop'))).toHaveCount(0);
+  await box.fill('我今天发了几个作品');
+  await dialog.getByRole('button', name('bot.send')).click();
+  await expect(dialog.getByRole('article')).toHaveCount(2);
+  expect(bot.calls.at(-1)).toMatchObject({ path: '', body: { text: '我今天发了几个作品' } });
 });
 
 test('長回答不把問題推出畫面；往上看時不拉回，可一鍵回到最新；空白時給建議', async ({

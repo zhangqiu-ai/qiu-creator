@@ -85,3 +85,21 @@ qiuge-design `40f2fed`，關鍵字：逐字、串流、streaming、思考中，�
 - 測試：Mac 單元 869／869；`creator-bot-replies`＋`creator-bot-confirmation` 一般、動效各 12／12（負載 9.47），v1 的 `creator-bot-replies` 9／9；型別、eslint、prettier 通過。
 - 設計參考庫 `40f2fed`，關鍵字 確認、approval、diff、改動、改動前後。採用 `cases/codex-change-proposal-comparison-table/case.md`（`concept`，一處改動一列，原句和新句放在一起）、`cases/peek-ui-component-gallery/case.md`（`concept`，對象、影響、費用和按鈕集中在同一張）、`cases/agent-ui-copy-essential-information/case.md`（`concept`，做完後不重複說明）。窄版沒有用表格，維持單欄。
 - `NOT_VERIFIED`：真模型、VoiceOver、打包版。
+
+### 與手機對齊的六點（2026-12-17）
+
+以這一節為準，取代上面關於「看改動」和「用最新內容重試」的說法。
+
+| 要求 | Mac 現在 |
+| --- | --- |
+| 長句只標變動的字，合成一段 | 確認卡和改稿卡用同一種標法；兩句相同的部分不到一半才整句先舊後新 |
+| 編輯類圖示 | 改作品的確認卡用鉛筆（原本是資訊圖示） |
+| 已有改動卡就不再多一列 | 確認後只留改動卡；撤銷後只寫「已恢復成原來的」和「重做」 |
+| 失敗只有一處說明、一個重試 | 只留那一步的原因和「重試」，回覆文字照常顯示；已知作品變了時直接依最新原稿重做，不會覆蓋。按下時才發現變了，會先說明並改成「用最新內容重試」 |
+| 等確認時輸入框是「傳送」 | 原本就符合；真服務上送出新訊息有回覆，舊卡還在、仍可確認 |
+| 不花錢不顯示費用 | 整列拿掉；有費用才顯示上限 |
+
+- 真服務重走（`f22a4b85`）：上面六點加五句測試句子都看過。
+- 測試：Mac 單元 871／871、i18n 33／33；兩支 Bot e2e 一般、動效各 12／12（負載 3.89），v1 的 `creator-bot-replies` 9／9。
+- 設計參考庫重新查過（`40f2fed`，關鍵字 確認、approval、diff、改動、重試），沒有新的適用卡片，沿用上面三張。
+- 已知：連續幾段都改時，改稿卡會把舊句再以「沒變」列一次。原因在服務的 `editCard`，已告訴後端，Mac 沒有繞過。
