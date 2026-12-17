@@ -6744,7 +6744,7 @@
     },
     {
       "id": "PT-20261217-002",
-      "title": "Bot 的回覆：等待與逐字出現、幾件事一起、卡片、先確認、每日簡報、定期工作與設定",
+      "title": "Bot 的回覆：等待與逐字出現、幾件事一起、卡片、先確認、每日簡報",
       "date": "2026-12-17",
       "status": "approved",
       "model": "claude-opus-5-5",
@@ -6790,7 +6790,8 @@
         "NOT_VERIFIED 等待時間和 AI 回答都是示意",
         "NOT_VERIFIED iPhone 是照元件程式碼和既有截圖手繪，沒有在模擬器逐張對照",
         "NOT_VERIFIED 真機、VoiceOver、iPad 版面",
-        "NOT_VERIFIED 定期工作的費用、模型和到期內容都是示意"
+        "NOT_VERIFIED 定期工作的費用、模型和到期內容都是示意",
+        "PENDING 定期工作與「簡報與定期工作」設定（說明頁第 7、8 節）是核准後才補畫的，尚待使用者核准，不在 approved 範圍"
       ]
     }
   ]
