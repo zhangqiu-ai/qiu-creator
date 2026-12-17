@@ -261,6 +261,17 @@ describe('接著往下寫 and 補細節', () => {
     expect(now).toBe(TEXT);
   });
 
+  it('has nothing to add when all of it is copied from the text', async () => {
+    const { job, now } = await run(
+      TEXT,
+      { mode: 'continue' },
+      ok('openai', '我種了 4 棵番茄。\n\n每天早上澆水。'),
+      check(),
+    );
+    expect(job).toMatchObject({ status: 'failed', error_code: 'nothing_to_add' });
+    expect(now).toBe(TEXT);
+  });
+
   it('does not take a few new words for the old ones', async () => {
     const { result } = await run(TEXT, { mode: 'continue' }, ok('openai', '再鬆土。'), check());
     expect(result?.text.trim()).toBe('再鬆土。');

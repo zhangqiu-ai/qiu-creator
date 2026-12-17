@@ -53,12 +53,14 @@ import { droppedParts, droppedSections, partsLine } from './content.js';
 import {
   grounded,
   asksBack,
+  atPlace,
   losesFacts,
   onlyGaps,
   onlyRepeats,
   overlap,
   proseLength,
   presents,
+  tellsDeeds,
   tellsOwn,
   withAsked,
 } from './grounds.js';
@@ -130,7 +132,7 @@ const CONTINUE_SYSTEM = [
   '- 順著原文最後談到的事寫下去；原文已經說過的不要再說一次，沒有寫完的清單或小節先接完。',
   '- 事實只能來自原文和作者的補充指令。原文沒有寫到的產品功能、操作步驟、介面、效果、數字、日期、地點、人名、引述、經歷，一律不寫，也不要用「會自動……」「能夠……」「支持……」替產品補上能力。',
   '- 補充指令點名要寫、卻沒有給資料的項目，在該寫的位置單獨寫一行佔位，說清楚缺的是什麼，例如「【待補充：週末的營業時間】」。',
-  '- 原文停在只起了頭的一節時，就拿前文已經寫到的事實（材料、數字、位置、時間）把這一節接完；前文沒寫到的工具、動作和結果都不要寫。',
+  '- 原文在講作者自己做過的事時，他怎麼做的、用了什麼、結果怎樣只有他知道：原文和補充指令沒有寫到的工具、位置、動作和結果一律不寫，也不要把前文寫過的事再說一次。最後一節只起了頭、又沒有資料可寫時，只輸出一行佔位，例如「【待補充：這一步是怎麼做的】」。',
   '- 能寫的是：把原文已有的事說得更具體（什麼人在什麼情況會用到、前後怎麼銜接、要留意什麼），或把還沒說完的意思說完。這些寫完就停，寧可比要求的長度短，也不要編。',
   '- 原文已經收尾或預告了下一篇時，不要替作者把下一篇寫出來，也不要推翻結尾；只補一小段和結尾銜接的話。',
   '- 不用套話：賦能、攜手前行、不僅……還……、無論……都……、像一位默默守候的夥伴、感受到科技的溫度、徹底告別……。',
@@ -288,18 +290,26 @@ const SECTION_CHARS = 220;
  * the author's facts are all there is, in one section; only a text about
  * something in general has common knowledge to fill any length.
  */
-type DraftKind = 'product' | 'own' | 'general';
+type DraftKind = 'product' | 'place' | 'own' | 'general';
 const draftKind = (title: string, instruction: string): DraftKind =>
-  presents(`${title}\n${instruction}`)
-    ? 'product'
-    : tellsOwn(title, instruction)
-      ? 'own'
-      : 'general';
+  atPlace(`${title}\n${instruction}`)
+    ? 'place'
+    : presents(`${title}\n${instruction}`)
+      ? 'product'
+      : tellsOwn(title, instruction)
+        ? 'own'
+        : 'general';
 const SECTIONS: Readonly<Record<DraftKind, { most: number; chars: number; line: string }>> = {
   product: {
     most: 4,
     chars: 260,
     line: '小節只有這四種，各最多一節：讀者原本的處境（還沒有它的時候，事情怎麼做、卡在哪裡）；為什麼一直是這樣；資料說了什麼（只有這一節談它，把資料說過的事說完就停，可以比別節短）；自己這邊先理好什麼（寫成沒聽過它的人也照樣用得上的整理工作，不提它、不提用它之前或用的時候要準備什麼）。不要寫取捨、疏漏、使用建議、注意事項、優缺點的小節。',
+  },
+  // Of a shop all else is how it is to go there, and that nobody but the author knows.
+  place: {
+    most: 3,
+    chars: 220,
+    line: '小節只有兩種。先寫讀者原本的處境，一到兩節：還不知道這裡的時候，他平常怎麼過、卡在哪裡；不提這家店或這個活動，也不寫排隊、座位、點單。最後一節寫資料說了什麼：只有這一節談它，把資料說過的事說完就結束，可以只有兩三句。不要寫怎麼去、幾點去、怎麼挑、怎麼避開人潮、去了會怎樣、事前準備的小節，也不要收尾。小標題只用資料說過的事，不要形容。',
   },
   own: {
     most: 5,
@@ -320,7 +330,7 @@ function planned(chars: number, kind: DraftKind): { chars: number; sections: num
 }
 
 const lengthLine = (chosen: number | undefined, kind: DraftKind): string[] => {
-  if (chosen === undefined) return [];
+  if (chosen === undefined) return kind === 'place' ? [SECTIONS.place.line] : [];
   const { chars, sections } = planned(chosen, kind);
   const each = Math.round(chars / sections);
   return [
@@ -330,7 +340,12 @@ const lengthLine = (chosen: number | undefined, kind: DraftKind): string[] => {
 };
 
 /** A draft under this share of the length asked for is asked for once more; sooner let be when there is little to go by. */
-const SHORT_OF: Readonly<Record<DraftKind, number>> = { general: 0.65, product: 0.5, own: 0.5 };
+const SHORT_OF: Readonly<Record<DraftKind, number>> = {
+  general: 0.65,
+  product: 0.5,
+  place: 0.4,
+  own: 0.5,
+};
 /** Under this share of the length chosen, the author is told it came out short. */
 const SAYS_SHORT = 0.75;
 
@@ -426,7 +441,7 @@ export class TextAiService {
             : []),
           ...(short
             ? [
-                `上一次只寫了約 ${String(written)} 字，離 ${String(wanted)} 字太遠。重新寫完整的一篇：每個小節都寫滿，把讀者的處境、原因和事前準備說具體；不要替產品、店家、作者或客戶加資料沒有的事，也不要重複。`,
+                `上一次只寫了約 ${String(written)} 字，離 ${String(wanted)} 字太遠。重新寫完整的一篇：${kind === 'place' ? '把讀者原本的處境說具體' : '每個小節都寫滿，把讀者的處境、原因和事前準備說具體'}；不要替產品、店家、作者或客戶加資料沒有的事，也不要重複。`,
               ]
             : []),
         ].join('\n\n'),
@@ -1019,8 +1034,9 @@ export class TextAiService {
       const nothing = (made: typeof composed): boolean =>
         made === null || onlyGaps(made.text) || onlyRepeats(made.text, said);
       if (nothing(composed)) {
-        // '' : all of it told the author's text again (`grounds.ts`).
-        throw output.text === '' || nothing(this.composed(output.first, task, source))
+        // '' : all of it told the author's text again (`grounds.ts`); what they did next only they know.
+        throw (!tellsDeeds(source) && output.text === '') ||
+          nothing(this.composed(output.first, task, source))
           ? providerError('nothing_to_add')
           : nothingSupported();
       }
