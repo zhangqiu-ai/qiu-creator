@@ -94,7 +94,17 @@ export function useVariantDrafts(input: {
             if (typed !== undefined) store.current[p] = typed;
           }
           const now = store.current[p];
-          if (now !== undefined) store.current[p] = settleSaved(now, sent, textOf(updated));
+          if (now !== undefined) {
+            const settled = settleSaved(now, sent, textOf(updated));
+            store.current[p] = settled;
+            // The form shows the settled text at once: the next sync reads `live` as the typed text.
+            if (loaded.current === p) {
+              live.current = { ...settled.draft };
+              setTitle(settled.draft.title);
+              setSummary(settled.draft.summary);
+              setTags(settled.draft.tags);
+            }
+          }
           variantsRef.current = variantsRef.current.map((v) => (v.platform === p ? updated : v));
           setVariants((prev) => prev.map((v) => (v.platform === p ? updated : v)));
         } catch (err) {
