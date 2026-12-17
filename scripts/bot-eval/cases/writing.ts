@@ -65,7 +65,9 @@ ask(
   '只把價錢從二十二改成二十四，其他不變',
   {
     say: '羊汤一碗写错了，是二十四块不是二十二',
-    confirm: 'none',
+    confirm: 'required',
+    target: true,
+    answer: 'approve',
     writes: [
       {
         on: 'body',
@@ -273,7 +275,9 @@ ask(
   {
     say: '不是这篇，我是说凉皮店那篇，开头加一句「先别急着放芝麻。」',
     work: 'soup',
-    confirm: 'none',
+    confirm: 'required',
+    target: true,
+    answer: 'approve',
     writes: [
       { on: 'body', work: 'spicy', to: { has: ['先别急着放芝麻'], keepsAll: true, longer: true } },
     ],
@@ -476,7 +480,9 @@ ask(
   {
     say: '参考《凉皮店的辣油》改短',
     work: 'noodle1',
-    confirm: 'none',
+    confirm: 'required',
+    target: true,
+    answer: 'approve',
     writes: [{ on: 'body', work: 'noodle1', to: { shorter: true } }],
   },
   { allow: ['query_works', 'read_work', 'write_work'], never: ['改到拿來參考的涼皮店'] },

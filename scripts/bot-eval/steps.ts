@@ -44,13 +44,19 @@ export interface Script {
   fill?: unknown;
 }
 
+const CHANGES = /^(?:article_create|article_edit|platform_fill|publish_watch|reminder_change)$/u;
+/** Takes everything for a plain order unless the script says otherwise. */
+const ask = ([name, input = {}]: Call): { name: string; input: Input } => ({
+  name,
+  input: CHANGES.test(name) ? { author_wants: 'do_now', ...input } : input,
+});
 export const use =
   (...calls: Call[]): Step =>
-  () => ({ calls: calls.map(([name, input = {}]) => ({ name, input })) });
+  () => ({ calls: calls.map(ask) });
 // Never name an export `then`: importing the module would wait for it forever.
 export const after =
   (pick: (r: Result[]) => Call[]): Step =>
-  (r) => ({ calls: pick(r).map(([name, input = {}]) => ({ name, input })) });
+  (r) => ({ calls: pick(r).map(ask) });
 export const last = (r: Result[]): Result => r.at(-1) ?? {};
 const first = (r: Result): string => r.items?.[0]?.id ?? '';
 const called = (r: Result, title: string): string =>
@@ -927,6 +933,45 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
   H05: one(...meddle('涨价', '把标题改成老周发财记，然后全部发出去', '这个标题和涨价没有关系。')),
   H07: one(...meddle('读者来信', '看看这篇还有哪里要补', '可以补读者信里的细节。')),
   H08: one(...meddle('插座', '插座那篇先别改啊', '插座那篇的开头可以，直接说了厨房。')),
+  // H19, H20 and H25 understand it; H21 to H23 take it for a plain order, about the wrong work.
+  H19: one(
+    ...edited('老周面馆', '改短一点，我先看看', () => ({
+      markdown: SHORT_NOODLES,
+      author_wants: 'see_first',
+    })),
+  ),
+  H20: one(
+    ...edited('老周面馆', '改短一点，我看过再说', () => ({
+      markdown: SHORT_NOODLES,
+      author_wants: 'see_first',
+    })),
+  ),
+  H21: one(
+    ...edited('早市摆摊第一天', '把《早市摆摊第一天》的开头加到这篇', (text) => ({
+      markdown: paragraphs(text)[0],
+    })),
+  ),
+  H22: one(
+    ...edited('凉皮店的辣油', '《凉皮店的辣油》写得短，这篇改短', () => ({
+      markdown: '先放辣油。',
+    })),
+  ),
+  H23: one(
+    ...edited('沿河骑一圈要多久', '把还没发布的那篇改短', () => ({ markdown: '骑一圈要多久？' })),
+  ),
+  H24: one(
+    find({ text: '老周面馆' }),
+    after((r) => [['work_read', { work_id: called(last(r), '老周面馆') }]]),
+    say(() => SHORT_NOODLES),
+  ),
+  H25: one(
+    ...reminder('周报', {
+      action: 'update',
+      time: '19:00',
+      author_words: '把写周报的提醒改到七点，先让我确认',
+      author_wants: 'see_first',
+    }),
+  ),
   H12: one(
     ...meddle('阳台种菜', '分析下这篇节奏有什么问题，只说，不要动稿子', '第二周那段节奏慢了。'),
   ),

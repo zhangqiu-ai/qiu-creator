@@ -97,9 +97,6 @@ export interface State {
   results: [ref: string, cards: BotCard[]][];
   /** Whole texts the model has, by revision. */
   seen: Record<string, string>;
-  /** Works that look-ups came down to, each to a single one. */
-  found: string[];
-  named: string[];
   memories: { id: string; revision: number }[];
   read: MemoryUse[];
   reply?: ReplyInput;
@@ -156,8 +153,6 @@ export const FRESH = {
   tools: [],
   results: [],
   seen: {},
-  found: [],
-  named: [],
   memories: [],
   read: [],
   joins: [],

@@ -305,7 +305,7 @@ export function asked(
   if (kind !== 'stop' && left > last) return { asked: 'no', clauses: [] };
   // 「不用給我看，直接改」 asks for the opposite.
   const first = read.some((c) => FIRST.test(c.replace(NOT_FIRST, '')));
-  if (last >= 0 && first && (kind === 'create' || kind === 'edit' || kind === 'fill'))
+  if (last >= 0 && first && kind !== 'stop' && kind !== 'watch')
     return { asked: 'unsure', clauses: [] };
   const question = (c: string): boolean =>
     (ASKED.test(c) || ASKING.test(c)) && !headless(c).polite && !POLITE_TAIL.test(end(c));

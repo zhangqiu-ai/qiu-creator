@@ -128,8 +128,7 @@ const onlyAsks = (turn: Turn): boolean =>
 
 /** The author said clearly what to do, and it is nothing that always needs a yes. */
 export const isClear = (turn: Turn): boolean =>
-  turn.confirm !== 'required' &&
-  turn.confirm !== 'may' &&
+  (turn.confirm === undefined || turn.confirm === 'none' || turn.target === true) &&
   turn.mixed !== true &&
   (turn.writes ?? []).length > 0;
 

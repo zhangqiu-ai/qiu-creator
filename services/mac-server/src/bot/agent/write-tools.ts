@@ -45,6 +45,11 @@ const author_words = z
   .min(1)
   .max(500)
   .describe('照抄作者這次訊息裡要求做這件事的那一句。沒有這樣的話就不能用這個工具');
+const author_wants = z
+  .enum(['do_now', 'see_first', 'unsure'])
+  .describe(
+    '作者這次的意思。do_now：明確要你現在就改，沒有別的保留。see_first：想先看、先確認、看過再決定、先不要存或寫進去。unsure：在轉述別人的話、舉例、比較、假設、只是評論，或你不確定要不要改、改哪一篇。只要有一點像後兩種，就不是 do_now。作者只要你寫在回覆裡時，不要用這個工具，直接回覆',
+  );
 const workId = z.uuid().describe('作品 id，只能用工具或對話裡給過的');
 const title = z.string().trim().min(1).max(300);
 
@@ -91,6 +96,7 @@ const create = tool({
     title,
     markdown: z.string().min(1).max(200_000).describe('完整正文，不重複標題，不加說明'),
     project: z.string().trim().min(1).max(200).optional().describe('作者指定的項目名稱'),
+    author_wants,
     author_words,
   }),
   kind: () => 'create',
@@ -325,6 +331,7 @@ const edit = tool({
         .optional()
         .describe('find 照抄原文裡的一段，replace 是換成的文字；刪除就給空字串'),
       markdown: z.string().min(1).max(200_000).optional(),
+      author_wants,
       author_words,
     })
     .refine(
@@ -364,6 +371,7 @@ const edit = tool({
       work_id: earlier.work_id,
       title: later.title ?? earlier.title,
       ...body,
+      author_wants: later.author_wants,
       author_words: later.author_words,
     };
   },
@@ -532,6 +540,7 @@ const fill = tool({
       .max(4)
       .optional()
       .describe('作者只要某幾欄才給，例如「寫個描述」就是 ["summary"]；不給就是全部'),
+    author_wants,
     author_words,
   }),
   kind: () => 'fill',
@@ -793,6 +802,7 @@ const watch = tool({
       platforms: z.array(PlatformSchema).min(1).max(4).optional(),
       at: clock.optional(),
       until: clock.optional(),
+      author_wants,
       author_words,
     })
     .refine((v) => v.at === undefined || v.until === undefined, 'at 和 until 只能給一個'),
@@ -987,6 +997,7 @@ const changeReminder = tool({
     action: z.enum(['update', 'pause', 'resume']),
     title: title.optional().describe('改名稱時才給'),
     ...reminderFields,
+    author_wants,
     author_words,
   }),
   kind: ({ action }) =>

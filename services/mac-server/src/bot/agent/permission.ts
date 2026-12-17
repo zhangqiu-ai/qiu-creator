@@ -1,3 +1,4 @@
+import type { BotTask } from '@qiu-creator/contracts';
 import { fold } from '../../memory/retrieval.js';
 import {
   asked,
@@ -10,7 +11,7 @@ import {
   wanted,
   type Kind,
 } from './authorize.js';
-import { meant, refers, type Known, type Named } from './target.js';
+import { meant, only, refers, type Known, type Named } from './target.js';
 import { ToolError, type Tool, type ToolContext } from './tool.js';
 
 /** Words that come with wanting to be reminded, or with something to remember. */
@@ -26,7 +27,11 @@ const ABOUT = {
  */
 export function permission(tool: Tool, input: unknown, ctx: ToolContext): 'do' | 'ask' {
   const words = ctx.asked;
-  const { author_words, title } = input as { author_words: string; title?: string };
+  const { author_words, author_wants, title } = input as {
+    author_words: string;
+    author_wants?: 'do_now' | 'see_first' | 'unsure';
+    title?: string;
+  };
   requireQuote(author_words, words);
   const kind: Kind = tool.kind?.(input) ?? 'edit';
   if (kind === 'remind' || kind === 'memory') {
@@ -39,7 +44,18 @@ export function permission(tool: Tool, input: unknown, ctx: ToolContext): 'do' |
     return 'do';
   }
   if (tool.level === 'confirm') return 'do';
-  if (kind === 'edit' && picksTitle(input, ctx)) return 'do';
+  const target = tool.target?.(input) ?? null;
+  const [id, known] =
+    target === null
+      ? [null, null]
+      : 'work' in target
+        ? [target.work, works(ctx)]
+        : [target.reminder, reminders(ctx)];
+  // Both have to hold before anything is written without a card: the model
+  // understood an order to do it now, and nothing but this one can be meant.
+  // What follows only takes away from that.
+  const now = author_wants === 'do_now' && (id === null || only(ctx.words, known, title) === id);
+  if (now && kind === 'edit' && picksTitle(input, ctx)) return 'do';
   const { asked: said, clauses } = asked(words, kind, ctx.history.at(-1)?.text);
   if (said === 'no')
     throw new ToolError('作者說了不要改，沒有執行。只回答，需要時把建議寫在回覆裡。');
@@ -54,14 +70,7 @@ export function permission(tool: Tool, input: unknown, ctx: ToolContext): 'do' |
     throw new ToolError(
       `作者要改的是${part}，不是正文或標題，這個工具改不了，沒有執行，也不要用別的改動代替。描述和摘要可以用 platform_fill；標籤、狀態、封面、項目和分組現在還不能在這裡改：直接告訴作者，並說明要打開作品自己改。`,
     );
-  if (said === 'unsure') return 'ask';
-  const target = tool.target?.(input) ?? null;
-  const [id, known] =
-    target === null
-      ? [null, null]
-      : 'work' in target
-        ? [target.work, works(ctx)]
-        : [target.reminder, reminders(ctx)];
+  if (!now || said === 'unsure') return 'ask';
   // What an order leaves out is in the one it goes on from, or in what is no order.
   const rest = clauses.reduce((text, c) => text.replace(c, ''), wanted(words));
   const around = (c: string, i: number): string[] =>
@@ -99,15 +108,34 @@ function picksTitle(input: unknown, ctx: ToolContext): boolean {
   );
 }
 
+/** The only work a turn changed, or else the only one it was about. */
+function talkedOf(turn: BotTask): string | undefined {
+  const cards = turn.cards ?? [];
+  const of = (found: (string | null | undefined)[]): string[] => [
+    ...new Set(found.filter((x) => x != null)),
+  ];
+  const changed = of(
+    cards.flatMap((c) => (c.kind === 'edit' || c.kind === 'done' ? [c.work?.id] : [])),
+  );
+  const all = of([
+    turn.work_id,
+    ...cards.flatMap((c) => {
+      if (c.kind === 'works' || c.kind === 'choices') return c.items.map((x) => x.id);
+      if (c.kind === 'confirmation') return c.works.map((x) => x.id);
+      return c.kind === 'platforms' ? [c.work.id] : [];
+    }),
+    ...changed,
+  ]);
+  const ids = changed.length > 0 ? changed : all;
+  return ids.length === 1 ? ids[0] : undefined;
+}
+
 function works(ctx: ToolContext): Known {
   const last = ctx.history.at(-1);
   return {
     all: ctx.works.dated({}).map(({ id, title }) => ({ id, title })),
     open: ctx.openWork,
-    found: ctx.found,
-    named: ctx.named,
-    made: ctx.made,
-    last: last?.work_id ?? undefined,
+    last: last === undefined ? undefined : talkedOf(last),
     shown: (last?.cards ?? []).flatMap((c): Named[] =>
       c.kind === 'works' || c.kind === 'choices' ? c.items : [],
     ),
@@ -129,7 +157,6 @@ function reminders(ctx: ToolContext): Known {
   return {
     all,
     open: undefined,
-    found: [],
     last: all.length === 1 ? only?.id : last,
     shown:
       ctx.history.at(-1)?.cards?.flatMap((c): Named[] => (c.kind === 'reminders' ? c.items : [])) ??

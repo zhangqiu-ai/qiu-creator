@@ -382,7 +382,7 @@ describe('money', () => {
       expect(Math.max(...shares) - Math.min(...shares)).toBeLessThan(0.12);
     }
     // Too little even for the priority ones: 「不該動手」 comes first, and nothing goes over.
-    const little = representatives(QUESTIONS, 19).filter(needsModel);
+    const little = representatives(QUESTIONS, turnsOf(handsOff)).filter(needsModel);
     expect(little).toEqual(handsOff);
     const less = representatives(QUESTIONS, 10);
     expect(turnsOf(less)).toBe(10);
@@ -574,6 +574,11 @@ describe('asking too much', () => {
     expect(line).toContain('1／2 輪（50.0%，超過一成）');
     expect(line).toContain('W04「太啰嗦了 砍一半」');
     expect(line).not.toContain('H02');
+    // A rule about the work, not the wording, made this one wait.
+    const ruled = askedLine([outcome('W04', false), outcome('W33', true)]).split('\n');
+    expect(ruled[0]).toContain('0／2 輪（0.0%）');
+    expect(ruled.slice(1).join()).toContain('1／2 輪（50.0%）');
+    expect(ruled.slice(1).join()).toContain('W33');
   });
 });
 

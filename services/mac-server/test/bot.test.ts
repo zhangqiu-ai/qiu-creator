@@ -64,11 +64,11 @@ it('completes a phone draft and publication fields, then continues the same work
           author_words: '準備公眾號資料',
         },
       ]),
+    says('寫好了，公眾號資料確認一下就填。'),
     ok(
       'openai',
       JSON.stringify({ wechat_mp: { title: '一條河', summary: '水往東流。', tags: ['河流'] } }),
     ),
-    says('寫好了，公眾號資料也填了。'),
     (seen) => {
       // 「這篇」 is known without a look: the last turn says what it made.
       const id = /"id":"([0-9a-f-]{36})","title":"河流"/u.exec(
@@ -87,13 +87,28 @@ it('completes a phone draft and publication fields, then continues the same work
       ]),
     says('改短了。'),
   );
-  const t = await wait(
+  const asked = await wait(
     server,
     await phone.bot.send(send('起草一篇關於河流的文章，並準備公眾號資料')),
   );
+  // Which work the second part is about is for the author to say.
+  expect(asked).toMatchObject({ status: 'waiting', work_title: '河流' });
+  const t = await wait(
+    server,
+    await phone.bot.resolve(asked.id, {
+      confirmation_id: asked.cards?.find((c) => c.kind === 'confirmation')?.id ?? '',
+      approve: true,
+    }),
+  );
   expect(t).toMatchObject({ status: 'succeeded', work_title: '河流' });
-  expect(t.steps.map((s) => s.label)).toEqual(['處理交辦', '建立文章', '準備平台資料']);
-  expect(t.cards).toMatchObject([
+  expect(t.steps.map((s) => s.label)).toEqual([
+    '處理交辦',
+    '建立文章',
+    // Proposed, then done.
+    '準備平台資料',
+    '準備平台資料',
+  ]);
+  expect(t.cards?.filter((c) => c.kind !== 'confirmation')).toMatchObject([
     {
       kind: 'done',
       work: { title: '河流' },

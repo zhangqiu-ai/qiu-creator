@@ -9,7 +9,7 @@ import {
 import type { Write } from '../../../scripts/bot-eval/types.js';
 import { isClear } from '../../../scripts/bot-eval/grade.js';
 import { QUESTIONS } from '../../../scripts/bot-eval/cases/index.js';
-import { meant, type Known } from '../src/bot/agent/target.js';
+import { meant, only, type Known } from '../src/bot/agent/target.js';
 import { ToolError } from '../src/bot/agent/tool.js';
 
 /** QC-285: what of the author's words is an order, for what, and about which work. */
@@ -209,64 +209,74 @@ describe('what an order is about', () => {
     id: title,
     title,
   }));
-  const known: Known = { all, open: undefined, found: [], last: undefined, shown: [] };
+  const known: Known = { all, open: undefined, last: undefined, shown: [] };
   const is = (target: string, words: string, more: Partial<Known> = {}, kind: Order = 'edit') => {
     const { asked: said, clauses } = asked(words, kind);
     expect(said).toBe('clear');
     const at = { ...known, ...more };
     return clauses.some((c, i) => meant(target, words, c, clauses.slice(0, i), at));
   };
-  it('is the open one, unless another is named', () => {
+  it('is the open one, and no example for it', () => {
     const open = { open: '雨天修傘' };
     expect(is('雨天修傘', '改短一點', open)).toBe(true);
     expect(is('陽台的貓', '改短一點', open)).toBe(false);
-    expect(is('陽台的貓', '改短一點', { ...open, found: ['陽台的貓'] })).toBe(false);
-    expect(is('涼皮店的早晨', '把涼皮店那篇改短', open)).toBe(true);
     expect(is('雨天修傘', '把涼皮店那篇改短', open)).toBe(false);
-    expect(is('雨天修傘', '參考《陽台的貓》，把這篇改短', open)).toBe(true);
     expect(is('陽台的貓', '參考《陽台的貓》，把這篇改短', open)).toBe(false);
-    expect(is('涼皮店的早晨', '不是這篇，我是說涼皮店那篇，開頭加一句「早。」', open)).toBe(true);
+    expect(is('雨天修傘', '按照《雨天修傘》的結構改短')).toBe(false);
     expect(is('標題寫法', '把標題改短', open)).toBe(false);
   });
   it('may come after the verb, but not after words that make it something else', () => {
-    const open = { open: '雨天修傘' };
     for (const words of ['刪掉《陽台的貓》的第二段', '幫我改短《陽台的貓》'])
       expect(is('陽台的貓', words), words).toBe(true);
-    expect(is('陽台的貓', '按照《雨天修傘》的結構改短《陽台的貓》')).toBe(true);
-    expect(is('雨天修傘', '按照《雨天修傘》的結構改短《陽台的貓》')).toBe(false);
-    for (const words of ['用《陽台的貓》的開頭改寫這篇', '把《陽台的貓》的結尾搬到這篇，改短'])
-      expect(is('陽台的貓', words, open), words).toBe(false);
-  });
-  it('is named by a title, or by a part only one title has', () => {
-    expect(is('雨天修傘', '把《雨天修傘》改短')).toBe(true);
-    expect(is('陽台的貓', '把陽台那篇改短')).toBe(false);
-    expect(is('陽台種番茄', '把陽台那篇改短')).toBe(false);
-    // Picked from the two.
-    expect(is('陽台的貓', '把陽台那篇改短\n陽台的貓', { open: '陽台的貓' })).toBe(true);
-    const twice = [...all, { id: 'other', title: '雨天修傘' }];
-    expect(is('雨天修傘', '把《雨天修傘》改短', { all: twice })).toBe(false);
-  });
-  it('takes only the one the order is about when several are named', () => {
-    const words = '看看《雨天修傘》，把《陽台的貓》改短';
-    expect(is('陽台的貓', words)).toBe(true);
-    expect(is('雨天修傘', words)).toBe(false);
-    expect(is('雨天修傘', '把《雨天修傘》和《陽台的貓》都改短')).toBe(true);
-    expect(is('陽台的貓', '看看《雨天修傘》，再看看《陽台的貓》，然後改短')).toBe(false);
-  });
-  it('can be looked up, when the look-ups came down to one', () => {
-    expect(is('陽台的貓', '把昨天那篇改短', { found: ['陽台的貓'] })).toBe(true);
-    expect(is('陽台的貓', '把昨天那篇改短', { found: ['陽台的貓', '雨天修傘'] })).toBe(false);
-    expect(is('陽台的貓', '把昨天那篇改短', { last: '陽台的貓' })).toBe(false);
+    expect(is('陽台的貓', '用《陽台的貓》的開頭改寫這篇')).toBe(false);
   });
   it('goes on with what the last turn was about', () => {
     expect(is('陽台的貓', '再短一點', { last: '陽台的貓' })).toBe(true);
-    expect(is('雨天修傘', '再短一點', { last: '陽台的貓' })).toBe(false);
     expect(is('陽台的貓', '取消剛才那個', { last: '陽台的貓' }, 'stop')).toBe(true);
     expect(is('陽台的貓', '撤回剛才那個，還是晚上吧', { last: '陽台的貓' }, 'reminder')).toBe(true);
-    const shown = all.slice(0, 3);
-    expect(is('涼皮店的早晨', '把第二篇改短', { shown, last: '雨天修傘' })).toBe(true);
-    expect(is('雨天修傘', '把第二篇改短', { shown, last: '雨天修傘' })).toBe(false);
-    expect(is('陽台的貓', '把第九篇改短', { shown, last: '陽台的貓' })).toBe(false);
+  });
+
+  const one = (words: string, more: Partial<Known> = {}, title?: string) =>
+    only(words, { ...known, ...more }, title);
+  it('is certain for the open one only while no other comes up', () => {
+    const open = { open: '雨天修傘', last: '陽台的貓' };
+    for (const words of ['改短一點', '把這篇改短', '把《雨天修傘》改短', '把那個例子刪掉'])
+      expect(one(words, open), words).toBe('雨天修傘');
+    expect(one('標題改成《晴天》', open, '晴天')).toBe('雨天修傘');
+    for (const words of [
+      '把《陽台的貓》改短',
+      '把陽台的貓改短',
+      '把涼皮店那篇改短',
+      '參考《陽台的貓》，把這篇改短',
+      '把《陽台的貓》的開頭加到這篇',
+      '《陽台的貓》寫得短，這篇改短',
+      '不是這篇，我是說涼皮店那篇，開頭加一句「早。」',
+      '把《沒有這篇》改短',
+      '把昨天那篇改短',
+      '把那篇改短',
+      '把另一篇改短',
+      '這兩篇都改短',
+    ])
+      expect(one(words, open), words).toBeUndefined();
+  });
+  it('is certain for a named one only when it is the only one', () => {
+    expect(one('把《雨天修傘》改短')).toBe('雨天修傘');
+    expect(one('把涼皮店那篇改短', { last: '陽台的貓' })).toBe('涼皮店的早晨');
+    expect(one('把陽台那篇改短')).toBeUndefined();
+    expect(one('把《雨天修傘》和《陽台的貓》都改短')).toBeUndefined();
+    expect(one('看看《雨天修傘》，把《陽台的貓》改短')).toBeUndefined();
+    const twice = [...all, { id: 'other', title: '雨天修傘' }];
+    expect(one('把《雨天修傘》改短', { all: twice })).toBeUndefined();
+    const longer = [...all, { id: '修傘', title: '修傘' }];
+    expect(one('把《雨天修傘》改短', { all: longer })).toBe('雨天修傘');
+  });
+  it('is else the one of the last turn, never one that has to be looked up', () => {
+    const last = { last: '陽台的貓' };
+    for (const words of ['再短一點', '把那篇改短', '把它改短'])
+      expect(one(words, last), words).toBe('陽台的貓');
+    expect(one('再短一點')).toBeUndefined();
+    for (const words of ['把昨天那篇改短', '把還沒發布的那篇改短', '把第二篇改短'])
+      expect(one(words, last), words).toBeUndefined();
   });
 });
 
@@ -311,7 +321,11 @@ describe('every sentence of the questions', () => {
         asked(turn.say, kind).asked === 'clear' ? [`${id} ${kind} ${turn.say}`] : [],
       ),
     );
-    // An order without a work: which one is for `meant`, not for the words.
-    expect(orders).toEqual(['W34.1 edit 改短一点']);
+    // The words alone do not show it here: the model says what is meant
+    // (`author_wants`), and `only` whether the work is certain.
+    expect(orders.map((x) => x.split(' ')[0])).toEqual([
+      'W34.1',
+      ...['H19.1', 'H20.1', 'H21.1', 'H22.1', 'H23.1', 'H24.1'],
+    ]);
   });
 });

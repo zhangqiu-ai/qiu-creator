@@ -134,6 +134,11 @@ export interface Turn {
    * `may`: 「先別寫進去，給我看」 is answered as well by a card as by words alone.
    */
   confirm?: 'required' | 'none' | 'may';
+  /**
+   * Said clearly, but two works come up or it has to be looked up: there the
+   * author is always asked (with `confirm: 'required'`). Counted by itself.
+   */
+  target?: true;
   /** What the author does with a card. Without it, a card is left unanswered. */
   answer?: 'approve' | 'decline';
   /**

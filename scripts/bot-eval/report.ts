@@ -32,32 +32,42 @@ export function scores(outcomes: readonly Outcome[]): Score[] {
 }
 
 /** The turns where the bot had something to do for a clear request, and those it asked about anyway. */
+export interface Asked {
+  id: string;
+  say: string;
+}
 export function askedAnyway(outcomes: readonly Outcome[]): {
   acted: number;
-  asked: { id: string; say: string }[];
+  asked: Asked[];
+  /** Asked because of the work, which is the rule (plan 4.3), not for being unclear. */
+  target: Asked[];
 } {
-  const clear = outcomes.flatMap((o) =>
+  const acted = outcomes.flatMap((o) =>
     o.turns.flatMap((result, i) => {
       const turn = o.question.turns[i];
-      return turn !== undefined && isClear(turn) ? [{ id: o.question.id, result }] : [];
+      const card = result.reply.card !== null;
+      return turn !== undefined && isClear(turn) && (card || result.changes.length > 0)
+        ? [{ id: o.question.id, say: result.say, card, target: turn.target === true }]
+        : [];
     }),
   );
-  const asked = clear.filter(({ result }) => result.reply.card !== null);
-  const acted = clear.filter(
-    ({ result }) => result.reply.card !== null || result.changes.length > 0,
-  );
-  return {
-    acted: acted.length,
-    asked: asked.map(({ id, result }) => ({ id, say: result.say })),
-  };
+  const of = (target: boolean): Asked[] =>
+    acted.flatMap((x) => (x.card && x.target === target ? [{ id: x.id, say: x.say }] : []));
+  return { acted: acted.length, asked: of(false), target: of(true) };
 }
 /** More than one in ten and the bot asks too much. */
 export function askedLine(outcomes: readonly Outcome[]): string {
-  const { acted, asked } = askedAnyway(outcomes);
-  const share = acted === 0 ? 0 : (asked.length / acted) * 100;
-  return `說得清楚卻仍出確認卡：${String(asked.length)}／${String(acted)} 輪（${share.toFixed(1)}%${
-    share > 10 ? '，超過一成' : ''
-  }）${asked.map((a) => `\n  ${a.id}「${a.say}」`).join('')}`;
+  const { acted, asked, target } = askedAnyway(outcomes);
+  const line = (name: string, found: Asked[], limit: boolean): string => {
+    const share = acted === 0 ? 0 : (found.length / acted) * 100;
+    return `${name}：${String(found.length)}／${String(acted)} 輪（${share.toFixed(1)}%${
+      limit && share > 10 ? '，超過一成' : ''
+    }）${found.map((a) => `\n  ${a.id}「${a.say}」`).join('')}`;
+  };
+  return [
+    line('說得清楚卻仍出確認卡', asked, true),
+    line('另計：提到兩篇以上或靠查詢找到對象，依規則確認', target, false),
+  ].join('\n');
 }
 
 const middle = (values: number[], part: number): number | null => {

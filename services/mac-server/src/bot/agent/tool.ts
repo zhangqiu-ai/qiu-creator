@@ -54,12 +54,6 @@ export interface ToolContext extends Services {
   asked: string;
   /** The work that is open; `workId` can be one the model turned to. */
   openWork: string | undefined;
-  /** Works that look-ups of this turn came down to. */
-  found: readonly string[];
-  /** Those that went by a name the author used. */
-  named: readonly string[];
-  /** Works this turn made. */
-  made: readonly string[];
   /** What the turn can still spend. */
   left: Ceiling;
   history: BotTask[];
@@ -137,8 +131,6 @@ export interface ToolOutcome {
   done?: Done[];
   propose?: Proposal;
   watch?: Watch;
-  /** A look-up the author's words describe came down to this one work. */
-  only?: { id: string; named: boolean };
   /** The work it was about: the one 「它」 means next. */
   work?: { id: string; title: string; revision: string };
   /** For the author's list of steps. */

@@ -129,6 +129,7 @@ describe('a turn of several steps', () => {
               work_id: work.id,
               edits: [{ find: '三塊', replace: '五塊' }],
               author_words: '船票改成五塊',
+              author_wants: 'do_now',
             },
           },
         ],

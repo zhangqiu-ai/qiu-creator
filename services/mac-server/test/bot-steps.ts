@@ -21,9 +21,15 @@ import { makeTempHome, startTestServer, type TestServer } from './helpers.js';
 
 type CallInput = [name: string, input?: Record<string, unknown>];
 
+const CHANGES = /^(?:article_create|article_edit|platform_fill|publish_watch|reminder_change)$/u;
+/** A model that takes everything for a plain order, unless a test has it say otherwise. */
+export const call = (name: string, input: Record<string, unknown> = {}) => ({
+  name,
+  input: CHANGES.test(name) ? { author_wants: 'do_now', ...input } : input,
+});
 /** Calls tools, all at once. */
 export const uses = (...calls: CallInput[]): FakeReply =>
-  streamed('openai', { chunks: [], calls: calls.map(([name, input = {}]) => ({ name, input })) });
+  streamed('openai', { chunks: [], calls: calls.map(([name, input]) => call(name, input)) });
 
 /** Answers, with cards (`reply_cards`) when given. */
 export const says = (

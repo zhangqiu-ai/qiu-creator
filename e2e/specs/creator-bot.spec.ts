@@ -204,7 +204,12 @@ test('手機改寫途中 Mac 存入新版，Bot 保留新稿，核對新版本�
     provider: 'anthropic',
   } as const;
   const rewrite = (markdown: string) =>
-    uses('article_edit', { work_id: work.id, markdown, author_words: request.text });
+    uses('article_edit', {
+      work_id: work.id,
+      markdown,
+      author_words: request.text,
+      author_wants: 'do_now',
+    });
   // Hold the provider response until the author has had a chance to save.
   upstream.script(
     'anthropic',
@@ -290,7 +295,12 @@ test('手機建稿重送只生成一篇，已開啟的 Mac 對話收到成果並
   } as const;
   upstream.script(
     'anthropic',
-    uses('article_create', { title: '旅行', markdown: '旅程。', author_words: request.text }),
+    uses('article_create', {
+      title: '旅行',
+      markdown: '旅程。',
+      author_words: request.text,
+      author_wants: 'do_now',
+    }),
     says('已寫好'),
   );
   await expect(phone.bot.send(request)).rejects.toThrow('Lost response');

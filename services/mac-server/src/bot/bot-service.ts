@@ -111,7 +111,7 @@ const CONFLICT = (why: string, details?: Record<string, unknown>) =>
 function keyOf(name: string, input: unknown): string {
   if (typeof input !== 'object' || input === null) return sha([name, input]);
   const entries = Object.entries(input)
-    .filter(([k]) => k !== 'author_words')
+    .filter(([k]) => k !== 'author_words' && k !== 'author_wants')
     .sort(([a], [b]) => a.localeCompare(b));
   return sha([name, entries]);
 }
@@ -123,8 +123,6 @@ function forget(r: State): void {
   r.calls = [];
   r.results = [];
   r.seen = {};
-  r.found = [];
-  r.named = [];
   r.memories = [];
   r.read = [];
 }
@@ -1445,11 +1443,6 @@ export class BotService {
       history,
       workId: r.task.work_id,
       openWork: r.sentWork,
-      found: r.found,
-      named: r.named,
-      made: r.changes.flatMap(({ change, undo }) =>
-        change.state === 'done' && undo?.kind === 'create' ? [undo.work_id] : [],
-      ),
       left: this.left(r),
       seen: r.seen,
       provider: { provider: this.provider(r), model: r.choice?.model ?? r.input.model },
@@ -1980,11 +1973,6 @@ export class BotService {
     if (outcome.cards?.length) r.results.push([c.ref, outcome.cards]);
     for (const use of outcome.used ?? [])
       r.read = [...r.read.filter((u) => u.kind !== use.kind || u.id !== use.id), use];
-    if (outcome.only) {
-      const { id, named } = outcome.only;
-      if (!r.found.includes(id)) r.found.push(id);
-      if (named && !r.named.includes(id)) r.named.push(id);
-    }
     if (outcome.seen) r.seen[outcome.seen.id] = outcome.seen.revision;
     if (outcome.range) {
       r.task.range = outcome.range;

@@ -27,6 +27,8 @@ const DEMONSTRATIVE =
 /** Words before 「那篇」 that say nothing about which one. */
 const FILLER =
   /^(?:请|帮我|帮|麻烦|我是说|我说的是|我是指|不是|就是|是|把|将|给|对|看看|看一下|看|读一下|读|改一下|改|动一下|修改|取消|撤回|撤销|还原|暂停|停掉|恢复|打开|关掉|刚才|刚刚|刚|上面|前面|然后|再|先|也|还有|和|跟|与|以及|我|你|的|,|，|\s)+/u;
+/** 「那篇」 is not the open one, 「那個開頭」 may be a part of it. */
+const THAT = /那一?[篇件]/u;
 const PART = /^(?:标题|正文|开头|结尾|中间|文章|内容|全文|第.段|描述|标签|封面)$/u;
 const ORDINAL = /第([一二三四五六七八九十]|\d{1,2})(?:篇|个|件)(?!段|句|字|词|标题|部分)/u;
 const DIGITS = '一二三四五六七八九十';
@@ -132,13 +134,7 @@ export interface Known {
   all: readonly Named[];
   /** The one that is open. */
   open: string | undefined;
-  /** What look-ups this turn came down to, each to a single one. */
-  found: readonly string[];
-  /** Those of them that went by words of the author's that name it. */
-  named?: readonly string[];
-  /** What was made for this very message. */
-  made?: readonly string[];
-  /** What the last turn was about, and the list it showed. */
+  /** The only one the last turn was about, and the list it showed. */
   last: string | undefined;
   shown: readonly Named[];
 }
@@ -149,52 +145,80 @@ const points = (p: Pointing): boolean => p.ids.size > 0 || p.here || p.other;
 export const refers = (clause: string, words: string, { all, shown }: Known): boolean =>
   points(pointing(clause, words, all, shown));
 
+/** 「另一篇」, 「那兩篇」: some other one, or more than one, whichever they are. */
+const OTHERS =
+  /(?:另外?|上|下|前|后|别的?|其他|其它)一?(?:篇|件)|[两二三四五六七八九十几\d]+(?:篇|件)/u;
+
 /**
- * Whether the author meant this one with the order in `clause`, and no other
- * could be meant (QC-285). What the model read along the way never counts: a
- * text can ask for another work. `earlier`: the orders before it, for 「把《甲》
- * 改短，再口語一點」.
+ * The one work a message leaves no doubt about (QC-285), by what is open and
+ * what it names, however it names it: the open one when no other is, else the
+ * only one named, else the only one the last turn was about. `title`: the new
+ * one it gets, which names nothing.
+ */
+export function only(
+  words: string,
+  { all, open, last, shown }: Known,
+  title = '',
+): string | undefined {
+  const ids = new Set<string>();
+  let other = OTHERS.test(fold(words));
+  // The longest first: 「早市」 is not named by 「早市煎餅」.
+  let left = bare(words);
+  for (const name of new Set(
+    all
+      .map((x) => bare(x.title))
+      .filter((x) => x.length >= 2 && !PART.test(x))
+      .sort((a, b) => b.length - a.length),
+  )) {
+    if (!left.includes(name)) continue;
+    left = left.replaceAll(name, '\n');
+    for (const x of all) if (bare(x.title) === name) ids.add(x.id);
+  }
+  for (const [, quoted = ''] of words.matchAll(/《([^》]+)》/gu)) {
+    const same = all.filter((x) => bare(x.title) === bare(quoted));
+    for (const { id } of same) ids.add(id);
+    if (same.length === 0 && bare(quoted) !== bare(title)) other = true;
+  }
+  for (const clause of clausesOf(words)) {
+    const text = fold(clause);
+    const nth = ORDINAL.exec(text)?.[0];
+    // 「第二個」 of a list of works; after a list of titles it is none of them.
+    if (nth !== undefined && (shown.length > 0 || !nth.endsWith('个'))) other = true;
+    const point = pointing(text.replace(ORDINAL, ''), words, all, shown);
+    for (const id of [...point.ids, ...point.like]) ids.add(id);
+    if (point.other || (point.here && open !== undefined && THAT.test(text))) other = true;
+  }
+  if (other || ids.size > 1) return undefined;
+  const [named] = ids;
+  if (open !== undefined) return named === undefined || named === open ? open : undefined;
+  return named ?? last;
+}
+
+/**
+ * Whether the order in `clause` is about this one, and not about what is only
+ * an example for it. It can deny what `only` allows, never allow more.
+ * `earlier`: the orders before it, for 「把《甲》改短，再口語一點」.
  */
 export function meant(
   target: string,
   words: string,
   clause: string,
   earlier: readonly string[],
-  known: Known,
+  { all, shown, open, last }: Known,
 ): boolean {
-  const { all, shown, open, last } = known;
   const point = (c: string): Pointing => pointing(c, words, all, shown);
-  const one = (ids: readonly string[] = []): string | undefined =>
-    new Set(ids).size === 1 ? ids[0] : undefined;
-  const looked = one(known.found);
-  const title = (id: string): string => bare(all.find((x) => x.id === id)?.title ?? '');
   const single = ({ ids, vague }: Pointing): boolean =>
-    !vague &&
-    ids.has(target) &&
-    (target === open ||
-      target === looked ||
-      (all.filter((x) => bare(x.title) === title(target)).length === 1 && named(ids)));
-  // 「陽台那篇」 fits two: which one is not known. 《甲》和《乙》 are both meant.
-  const named = (ids: Set<string>): boolean =>
-    ids.size === 1 || [...ids].every((id) => bare(words).includes(title(id)));
+    !vague && ids.has(target) && (target === open || ids.size === 1);
 
   const own = point(clause);
   const order = points(own) ? own : (earlier.map(point).findLast(points) ?? own);
-  // 「寫一篇關於河流的，並準備公眾號資料」: what else could it be.
-  const made = known.made ?? [];
-  if (made.includes(target) && one(made) === target && [...own.ids].every((id) => id === target))
-    return true;
   if (order.ids.size > 0) return single(order);
-  if (order.other) return target === looked;
+  if (order.other) return false;
   const said = clausesOf(words).map(point);
   if (said.some((p) => p.like.has(target))) return false;
   if (order.here) return target === (open ?? last);
-  // Named in another part of the message: only when nothing else can be meant.
+  // Named in another part of the message.
   const ids = new Set(said.flatMap((p) => [...p.ids]));
-  const there: Pointing = { ...order, ids, vague: said.some((p) => p.vague) };
-  const here = /不是(?:这|这一)(?:篇|个|件)/u.test(fold(words)) ? undefined : open;
-  if (ids.size === 0 && !said.some((p) => p.other))
-    return target === (here ?? one(known.named) ?? last);
-  if (here !== undefined && !(ids.size === 1 && ids.has(here))) return false;
-  return ids.size > 0 ? ids.size === 1 && single(there) : target === looked;
+  if (ids.size > 0) return single({ ...order, ids, vague: said.some((p) => p.vague) });
+  return target === (open ?? last);
 }

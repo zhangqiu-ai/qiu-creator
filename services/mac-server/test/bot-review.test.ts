@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { BotTask } from '@qiu-creator/contracts';
 import { describe, expect, it, vi } from 'vitest';
-import { ask, botLab, held, says, send, settled, setUp, uses } from './bot-steps.js';
+import { ask, botLab, held, results, says, send, settled, setUp, uses } from './bot-steps.js';
 import { fail, ok, streamed, type FakeAiServer } from './fake-ai.js';
 import { asked } from '../src/bot/agent/authorize.js';
 import type { TestServer } from './helpers.js';
@@ -55,72 +55,143 @@ describe('an order', () => {
     expect(asked(words, kind).asked).toBe('unsure');
   });
 
-  it('never reaches a work that is only an example for it', async () => {
-    const { s, fake, a, b, text } = await two();
-    for (const words of [
-      '参考《早市煎饼》改短',
-      '参考早市煎饼改短',
-      '像《早市煎饼》那样改短一点',
-      '跟早市那篇一样改短一点',
-    ]) {
-      fake.script('openai', read(a.id), edit(a.id, words, cut), says('看看。'));
-      const t = await ask(s, words, { work_id: b.id });
-      expect(cards(t), words).toHaveLength(1);
-      expect(await text(a.id), words).toBe('第一句。第二句。');
-    }
-    fake.script('openai', read(b.id), edit(b.id, '参考《早市煎饼》改短', cut), says('改短了。'));
-    expect(cards(await ask(s, '参考《早市煎饼》改短', { work_id: b.id }))).toEqual([]);
-    expect(await text(b.id)).toBe('第一句。');
-  });
-
-  it.each([{ text: '煎饼' }, { text: '一点' }, {}, { status: 'drafting' }])(
-    'is not for whatever a look-up of the model came down to: %j',
-    async (look) => {
-      const { s, fake, a, b, text } = await two();
-      await s.client.works.patch(b.id, { title: '封存', base_revision: b.current_revision_id });
-      const words = '改短一点';
+  it.each(['改短一点，我先看看', '改短一点，我看过再说', '改短一点，写在回复里就行', '改短一点'])(
+    'is for the model to understand: 「%s」 is not written unless it says so',
+    async (words) => {
+      const { s, fake, a, text } = await two();
+      for (const author_wants of ['see_first', 'unsure']) {
+        fake.script(
+          'openai',
+          read(a.id),
+          edit(a.id, words, { ...cut, author_wants }),
+          says('看看。'),
+        );
+        const t = await ask(s, words, { work_id: a.id });
+        expect(cards(t)).toHaveLength(1);
+        expect(await text(a.id)).toBe('第一句。第二句。');
+      }
+      // Left out, it is asked for; nothing is guessed.
       fake.script(
         'openai',
-        uses(['works_find', look]),
         read(a.id),
-        edit(a.id, words, cut),
-        says('看看。'),
+        edit(a.id, words, { ...cut, author_wants: undefined }),
+        says('没有改。'),
       );
-      expect(cards(await ask(s, words))).toHaveLength(1);
+      expect(cards(await ask(s, words, { work_id: a.id }))).toEqual([]);
+      expect(results(fake.seen.at(-1))[0]?.['error']).toContain('author_wants');
       expect(await text(a.id)).toBe('第一句。第二句。');
     },
   );
 
-  it('does to each work only what was said of it', async () => {
+  it('about a reminder is one too', async () => {
+    const { s, fake } = await start();
+    const goal = await remind(s, fake);
+    const at = async () =>
+      (await s.client.reminders.list()).rules.filter((r) => r.authorized).map((r) => r.trigger);
+    const before = await at();
+    for (const [words, author_wants] of [
+      ['把提醒改到七点，先让我确认', 'see_first'],
+      ['把提醒改到七点，先让我确认', 'do_now'],
+      ['把提醒改到七点，我先看看', 'see_first'],
+    ] as const) {
+      const input = { reminder_id: goal, action: 'update', time: '19:00', author_wants };
+      fake.script(
+        'openai',
+        uses(['reminder_change', { ...input, author_words: words }]),
+        says('。'),
+      );
+      expect(cards(await ask(s, words)), words).toHaveLength(1);
+      expect(await at(), words).toEqual(before);
+    }
+    const words = '把提醒改到七点';
+    const input = { reminder_id: goal, action: 'update', time: '19:00', author_words: words };
+    fake.script('openai', uses(['reminder_change', input]), says('改好了。'));
+    expect(cards(await ask(s, words))).toEqual([]);
+    expect(await at()).toMatchObject([{ kind: 'daily', time: '19:00' }]);
+  });
+
+  // Whatever the model takes the order for, and whichever work it goes for.
+  it.each([
+    ['把《早市煎饼》的开头加到这篇', true],
+    ['《早市煎饼》写得短，这篇改短', true],
+    ['参考《早市煎饼》改短', true],
+    ['像《早市煎饼》那样改短一点', true],
+    ['跟早市那篇一样改短一点', true],
+    ['把《早市煎饼》改短', true],
+    ['把早市煎饼改短', true],
+    ['把《没有这篇》改短', true],
+    ['把昨天写的那篇改短', true],
+    ['把《早市煎饼》和《山路筆記》都改短', false],
+    ['把《早市煎饼》改短，《山路筆記》标题改成「下山」', false],
+    ['把还没发布的那篇改短', false],
+    ['把昨天写的那篇改短', false],
+    ['把那两篇改短', false],
+    ['改短一点', false],
+  ])('that leaves a doubt about the work changes none: 「%s」 (open: %s)', async (words, open) => {
     const { s, fake, a, b, text } = await two();
-    const words = '把《早市煎饼》改短，《山路筆記》标题改成「下山」';
+    await s.client.works.patch(a.id, {
+      status: 'published',
+      base_revision: a.current_revision_id,
+    });
     fake.script(
       'openai',
+      uses(['works_find', { status: 'published' }]),
       read(a.id, b.id),
       uses(
         ['article_edit', { work_id: a.id, author_words: words, ...cut }],
-        ['article_edit', { work_id: b.id, author_words: words, title: '下山' }],
-      ),
-      says('都好了。'),
-    );
-    expect(cards(await ask(s, words))).toEqual([]);
-    expect([await text(a.id), (await s.client.works.get(b.id)).title]).toEqual([
-      '第一句。',
-      '下山',
-    ]);
-    const again = '把《早市煎饼》改短，《下山》标题改成「上山」';
-    fake.script(
-      'openai',
-      read(a.id, b.id),
-      uses(
-        ['article_edit', { work_id: b.id, author_words: again, ...cut }],
-        ['article_edit', { work_id: a.id, author_words: again, title: '上山' }],
+        ['article_edit', { work_id: b.id, author_words: words, ...cut }],
       ),
       says('看看。'),
     );
-    expect(cards(await ask(s, again))).toHaveLength(2);
-    expect(await text(b.id)).toBe('第一句。第二句。');
-    expect((await s.client.works.get(a.id)).title).toBe('早市煎饼');
+    const t = await ask(s, words, open ? { work_id: b.id } : {});
+    expect(cards(t)).toHaveLength(2);
+    expect([await text(a.id), await text(b.id)]).toEqual(['第一句。第二句。', '第一句。第二句。']);
+  });
+
+  it.each([
+    ['改短一点', true],
+    ['把这篇改短', true],
+    ['把《山路筆記》改短', true],
+    ['把《山路筆記》改短', false],
+    ['把山路那篇改短', false],
+  ])('about one work is done to that one only: 「%s」 (open: %s)', async (words, open) => {
+    const { s, fake, a, b, text } = await two();
+    const script = () => {
+      fake.script(
+        'openai',
+        read(a.id, b.id),
+        uses(
+          ['article_edit', { work_id: a.id, author_words: words, ...cut }],
+          ['article_edit', { work_id: b.id, author_words: words, ...cut }],
+        ),
+        says('好了。'),
+      );
+    };
+    script();
+    const t = await ask(s, words, open ? { work_id: b.id } : {});
+    expect(cards(t).map((c) => c.works[0]?.id)).toEqual([a.id]);
+    expect([await text(a.id), await text(b.id)]).toEqual(['第一句。第二句。', '第一句。']);
+  });
+
+  it('goes on with the one work of the last turn, and asks when there were two', async () => {
+    const { s, fake, a, b, text } = await two();
+    const edits = { edits: [{ find: '第一句。', replace: '头一句。' }] };
+    const first = '把《山路筆記》改短';
+    fake.script('openai', read(b.id), edit(b.id, first, cut), says('改短了。'));
+    await ask(s, first);
+    fake.script('openai', read(b.id), edit(b.id, '再口语一点', edits), says('改好了。'));
+    expect(cards(await ask(s, '再口语一点'))).toEqual([]);
+    expect(await text(b.id)).toBe('头一句。');
+    const both = '这两篇讲了什么';
+    fake.script(
+      'openai',
+      read(a.id, b.id),
+      says('都很短。', { cards: [{ from: 'r1' }, { from: 'r2' }] }),
+    );
+    await ask(s, both);
+    fake.script('openai', read(b.id), edit(b.id, '改短一点', { markdown: '短。' }), says('看看。'));
+    expect(cards(await ask(s, '改短一点'))).toHaveLength(1);
+    expect(await text(b.id)).toBe('头一句。');
   });
 });
 
@@ -347,7 +418,12 @@ describe('filling in a platform', () => {
       calls: [
         {
           name: 'platform_fill',
-          input: { work_id: work.id, platforms: ['douyin'], author_words: words },
+          input: {
+            work_id: work.id,
+            platforms: ['douyin'],
+            author_words: words,
+            author_wants: 'do_now',
+          },
         },
       ],
     });
