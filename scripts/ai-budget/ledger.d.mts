@@ -1,0 +1,44 @@
+export const LIMIT_USD: number;
+export const FIRST_ROUND_USD: number;
+export const DEFAULT_LEDGER: string;
+export class BudgetReached extends Error {}
+export type Round = 'first' | 'rerun';
+export interface LedgerRun {
+  id: string;
+  suite: string;
+  model: string;
+  round: Round;
+  started_at: string;
+  ended_at: string | null;
+  turns: number;
+  note: string | null;
+  calls: number;
+  failed: number;
+  unknown: number;
+  usd: number;
+}
+export interface Ledger {
+  file: string;
+  left(round: Round): number;
+  spentUsd(run?: string): number;
+  start(run: { id: string; suite: string; model: string; round: Round; capUsd: number }): void;
+  finish(id: string, end: { turns: number; note?: string | null }): void;
+  hold(run: string, model: string, usd: number): number;
+  settle(
+    id: number,
+    paid: {
+      usd: number;
+      state?: 'paid' | 'failed';
+      input?: number | null;
+      output?: number | null;
+      note?: string | null;
+    },
+  ): void;
+  refused(run: string): string | null;
+  count(run: string, state: 'held' | 'paid' | 'failed' | 'refused'): number;
+  perTurn(suite: string, model: string): { turns: number; usd: number } | null;
+  runs(): LedgerRun[];
+  close(): void;
+}
+export function createLedger(file?: string, limitUsd?: number): void;
+export function openLedger(file?: string): Ledger;
