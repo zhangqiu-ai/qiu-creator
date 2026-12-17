@@ -126,13 +126,15 @@ test('QC-216：助手回覆可點段落定位（第 1 段）與對話失敗技�
   });
 
   await test.step('對話失敗時提供可展開的技術細節', async () => {
-    upstream.script('anthropic', {
+    const refused = {
       status: 401,
       body: {
         type: 'error',
         error: { type: 'authentication_error', message: 'invalid x-api-key' },
       },
-    });
+    };
+    // A refused key refuses both calls: the one that judges the message, and the answer.
+    upstream.script('anthropic', refused, refused);
     await input(page).fill('再幫我看第二段');
     await input(page).press('Enter');
     const errRow = panel(page).locator('.yj-srow--err').last();

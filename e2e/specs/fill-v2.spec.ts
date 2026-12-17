@@ -580,6 +580,8 @@ test('v2 視頻的 AI 分頁也能對話：一次填點名的幾欄，列出寫�
   await test.step('說到哪幾欄就填哪幾欄，兩個平台各自的內容都列出來', async () => {
     upstream.script(
       'anthropic',
+      // The words alone may not settle it: the model is asked first.
+      json({ change_now: 'yes' }),
       streamed('anthropic', {
         chunks: [],
         tool: {

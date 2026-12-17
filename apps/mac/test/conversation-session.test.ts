@@ -352,6 +352,8 @@ describe('ConversationSession (QC-209)', () => {
     const { s, fake, work, conversation } = await open();
     fake.script(
       'anthropic',
+      // The words alone do not settle it: the model is asked first.
+      ok('anthropic', '{"change_now":"yes"}'),
       streamed('anthropic', {
         chunks: [],
         tool: {

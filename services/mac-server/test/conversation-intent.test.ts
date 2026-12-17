@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { intentOf } from '../src/conversation/intent.js';
+import asks from './fixtures/chat-asks.json' with { type: 'json' };
 
 describe('what a message asks for', () => {
   it.each([
@@ -10,7 +11,6 @@ describe('what a message asks for', () => {
     '這篇的開場可以怎麼改？',
     '这段怎么改？',
     '為什麼刪掉了圖片？',
-    '你还有哪些优化建议？比如让更多读者认可，还能自愿转发',
     '这个标题需要改吗？',
     '要不要縮短一點？',
     '是不是太長了？',
@@ -22,7 +22,6 @@ describe('what a message asks for', () => {
     '你能告诉我刚才改了什么吗？',
     '先不要改，跟我說說哪裡不順。',
     '撤销刚才的修改',
-    '昨晚批评了8岁女儿，今天想和她道歉，但是不知道该怎么开口。',
     'Who is this for?',
     'Is it too long?',
     'Should I cut the ending?',
@@ -45,7 +44,14 @@ describe('what a message asks for', () => {
     '谢谢',
     'I wrote this last night.',
     'The photos are from Kyoto.',
-  ])('%s is neither', (text) => {
+    '你还有哪些优化建议？比如让更多读者认可，还能自愿转发',
+    '昨晚批评了8岁女儿，今天想和她道歉，但是不知道该怎么开口。',
+    '可以帮我把第一段改成什么都不懂的人也能看懂的吗？',
+    '别太正式',
+    '空白的都填上',
+    '图片不要动，其他缩短',
+    '加上地點',
+  ])('%s is not for the words alone to settle', (text) => {
     expect(intentOf(text)).toBe('unclear');
   });
 
@@ -54,26 +60,21 @@ describe('what a message asks for', () => {
     '能不能帮我缩短一点？',
     '这段可以改口语吗？',
     '這段可以改口語嗎？',
-    '可以帮我把第一段改成什么都不懂的人也能看懂的吗？',
     '把标题改短一点，好吗？',
     '麻煩刪掉最後一段',
     '吧全文缩短到300字删掉所有图片和连接',
     '口语一点，像跟同事聊天，不要超过60字',
     '開場短一點',
     '更正式',
-    '别太正式',
     '标签换一组',
     '帮我写视频号的标题、描述和标签',
-    '空白的都填上',
     '用第 2 個當標題',
     '寫一段京都散步的開場',
     '刪除掉，多餘的。',
     '缩写',
-    '加上地點',
     '我想改成口语',
     '我覺得開頭太長，縮短一點',
     '把第一段删了',
-    '图片不要动，其他缩短',
     '这篇写给谁看的？顺便把开头改短。',
     'Can you shorten it a bit?',
     'Could this be shorter?',
@@ -101,5 +102,12 @@ describe('what a message asks for', () => {
     expect(intentOf('口語', { picked: true })).toBe('change');
     expect(intentOf('誰看？', { picked: true })).toBe('question');
     expect(intentOf('但是我不在她身邊，相隔很遠', { picked: true })).toBe('unclear');
+  });
+
+  // Written by people who had not seen the rules. What these leave open goes to the model.
+  it('never takes anything else for a request, nor a request for a question', () => {
+    expect(asks.other.filter((text) => intentOf(text) === 'change')).toEqual([]);
+    expect(asks.change.filter((text) => intentOf(text) === 'question')).toEqual([]);
+    expect(asks.either.filter((text) => intentOf(text) === 'change')).toEqual([]);
   });
 });

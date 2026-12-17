@@ -86,7 +86,15 @@ import type { IdempotencyService } from '../idempotency/idempotency-service.js';
 import type { VariantService } from '../variants/variant-service.js';
 import { isTypedWork } from '../works/typed-media.js';
 import type { WorkService } from '../works/work-service.js';
-import { intentOf } from './intent.js';
+import {
+  type Around,
+  intentOf,
+  JUDGE_SCHEMA,
+  JUDGE_SYSTEM,
+  JUDGE_TOKENS,
+  judgedChange,
+  judgePrompt,
+} from './intent.js';
 import {
   askLine,
   chatSystem,
@@ -587,6 +595,13 @@ export class ConversationService {
       model_source: model.source,
       prompt_id: library?.id ?? null,
     };
+    // A message the rules cannot tell is judged first: that call counts in the estimate too.
+    const seq = this.row(ids.authorId)?.seq ?? 0;
+    const around = this.around(workId, seq, req.target);
+    const judging =
+      command === null && intentOf(req.text, around) === 'unclear'
+        ? `\n\n${JUDGE_SYSTEM}\n\n${judgePrompt(req.text, around)}`
+        : '';
     const outputBudget = clamp(estimateTokens(current) * 2.5 + 512, 2048, 32_000);
     return this.ai.submit(
       {
@@ -602,7 +617,7 @@ export class ConversationService {
             command === null
               ? chatSystem(ids.language, this.works.get(workId).type)
               : commandSystem(),
-          prompt: `${workContext(this.works.get(workId).title, base)}\n\n${req.text || '（指令）'}`,
+          prompt: `${workContext(this.works.get(workId).title, base)}\n\n${req.text || '（指令）'}${judging}`,
           max_output_tokens: outputBudget,
         },
       },
@@ -777,17 +792,15 @@ export class ConversationService {
     );
     // The tools only come with a message that asks for a change: what the model cannot call, it
     // cannot write with.
-    const writes =
-      command === null &&
-      intentOf(author.text, {
-        last: this.lastReply(workId, author.seq),
-        picked: target.kind === 'body' && target.scope !== 'full',
-      }) === 'change';
+    const around = this.around(workId, author.seq, target);
+    const intent = command === null ? intentOf(author.text, around) : null;
+    const judged = intent === 'unclear' ? await this.judge(ctx, author.text, around) : null;
+    const writes = intent === 'change' || judged?.change === true;
     const request: AiChatRequest = {
       model: ctx.job.model,
       system:
         command === null
-          ? chatSystem(language, this.works.get(workId).type, writes)
+          ? chatSystem(language, this.works.get(workId).type, writes, judged !== null)
           : commandSystem(),
       context:
         workContext(this.works.get(workId).title, base) +
@@ -826,7 +839,17 @@ export class ConversationService {
         this.emit({ type: 'tool_started', work_id: workId, message_id: reply.id, target });
       },
     };
-    const first = await this.stream(ctx, request, command !== null, reply, events);
+    const streamed = await this.stream(ctx, request, command !== null, reply, events);
+    const first =
+      judged === null
+        ? streamed
+        : {
+            ...streamed,
+            usage: {
+              input_tokens: streamed.usage.input_tokens + judged.usage.input_tokens,
+              output_tokens: streamed.usage.output_tokens + judged.usage.output_tokens,
+            },
+          };
     let result: AiChatResult =
       command !== null || writes ? first : { ...first, toolInput: null, toolName: null };
     if (ctx.signal.aborted) return result;
@@ -1307,6 +1330,40 @@ export class ConversationService {
     // Every provider wants the conversation to start with the author.
     while (kept[0]?.role === 'assistant') kept.shift();
     return kept;
+  }
+
+  private around(workId: string, seq: number, target: ConversationTarget): Around {
+    return {
+      last: this.lastReply(workId, seq),
+      picked: target.kind === 'body' && target.scope !== 'full',
+    };
+  }
+
+  /** Whether a message the rules cannot tell asks for a change now: no answer is a no. */
+  private async judge(
+    ctx: Parameters<AiTaskExecutor>[0],
+    message: string,
+    around: Around,
+  ): Promise<{ change: boolean; usage: AiTextResult['usage'] }> {
+    try {
+      const said = await this.ai.generateText(
+        ctx.job.provider,
+        {
+          model: ctx.job.model,
+          system: JUDGE_SYSTEM,
+          prompt: judgePrompt(message, around),
+          jsonSchema: JUDGE_SCHEMA,
+          maxOutputTokens: JUDGE_TOKENS,
+          signal: ctx.signal,
+        },
+        ctx.apiKey,
+        ctx.baseUrl,
+      );
+      return { change: said.finish === 'stop' && judgedChange(said.text), usage: said.usage };
+    } catch (err) {
+      if (isAbort(err, ctx.signal)) throw err;
+      return { change: false, usage: { input_tokens: 0, output_tokens: 0 } };
+    }
   }
 
   /** What the assistant said just before this message. */

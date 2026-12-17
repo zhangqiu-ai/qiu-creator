@@ -878,6 +878,7 @@ describe('the conversation fills through the same engine (QC-266)', () => {
 
     fake.script(
       'openai',
+      json({ change_now: 'yes' }),
       rewrite('長'.repeat(20)),
       json({ wechat_channels: { title: '長度剛好的標題' } }),
     );

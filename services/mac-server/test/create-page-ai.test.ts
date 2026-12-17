@@ -323,6 +323,7 @@ describe('several fields asked for in the conversation', () => {
     await s.client.variants.patch(work.id, 'douyin', { base_revision: 0, summary: '我自己寫的' });
     fake.script(
       'openai',
+      json({ change_now: 'yes' }),
       streamed('openai', {
         chunks: [],
         toolName: 'fill_platforms',

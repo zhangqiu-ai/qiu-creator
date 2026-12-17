@@ -73,6 +73,7 @@ export function chatSystem(
   replyLanguage: AiConcreteLanguage,
   workType: WorkType,
   writes = true,
+  unsure = false,
 ): string {
   if (!writes) {
     return [
@@ -84,6 +85,11 @@ export function chatSystem(
       '- 作者提問或想聽意見時，直接回答：簡短、具體，指出是原文的哪一段。想看候選時，直接在回覆裡列出幾個。',
       '- 作者在補充情況或說感受時，回應他說的事；可能想改作品時，用一句話問他要不要改、怎麼改。',
       '- 看不懂、像打錯字時，說出你猜的意思並用一句話確認；猜得到的問題就順便回答。',
+      ...(unsure
+        ? [
+            '- 這一則可能是想改作品，但沒有說清楚：先簡短回應；要是看起來想改，最後用一句話問他要改哪裡、改成什麼樣。只是道謝、打招呼或問問題時不用問。',
+          ]
+        : []),
       '- 作者想撤銷或恢復時，告訴他用那則改寫旁的「撤銷」，或在版本歷史裡恢復。',
       `- 平台欄位的候選要能直接發布，只寫作品裡有的事，並守住上限：${limitsLine(workType)}`,
       `- ${HISTORY_RULE}`,
