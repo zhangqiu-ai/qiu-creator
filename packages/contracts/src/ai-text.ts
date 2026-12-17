@@ -232,6 +232,15 @@ export const RewriteResultSchema = z.object({
   /** `draft` jobs only (QC-161 G9): whether the server wrote it. */
   draft: z.lazy(() => DraftOutcomeSchema).optional(),
   /**
+   * `draft` jobs only: it came out well short of the `target_chars` chosen,
+   * because the author gave little to go by and nothing was made up to fill
+   * it. Say so, and that another draft can be asked for with more to go by.
+   * `chars`: what was written, gaps left out; `wanted`: what was chosen.
+   */
+  short: z
+    .object({ chars: z.number().int().nonnegative(), wanted: z.number().int().positive() })
+    .optional(),
+  /**
    * Present when the candidate still loses or makes up pictures, files or
    * links after asking again: say which. Accepting a text that does is refused
    * (422 `ai_job_not_acceptable`, with them as `details.references`) without `allow_reference_changes`.

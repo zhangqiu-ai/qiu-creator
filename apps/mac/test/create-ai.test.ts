@@ -121,7 +121,7 @@ describe('用 AI 起草', () => {
     const draft = drafting(work);
     provider.replies.push('周六早上去菜市场。\n\n【待补充：坛子的容量】\n');
     await draft.start(work.current_revision_id, null, {
-      instruction: '写给第一次做的人',
+      instruction: '写给第一次做的人。写上坛子的容量。',
       targetChars: 300,
     });
     await until(() => draft.snapshot.phase === 'written', 'the draft');

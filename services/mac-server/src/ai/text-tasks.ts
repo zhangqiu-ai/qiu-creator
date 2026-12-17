@@ -52,11 +52,14 @@ import { isTypedWork } from '../works/typed-media.js';
 import { droppedParts, droppedSections, partsLine } from './content.js';
 import {
   grounded,
+  asksBack,
   losesFacts,
   onlyGaps,
   onlyRepeats,
   overlap,
   proseLength,
+  presents,
+  tellsOwn,
   withAsked,
 } from './grounds.js';
 import { asksToDelete, asksToShorten, keepLine, redoLine, referenceChanges } from './references.js';
@@ -88,6 +91,7 @@ const REWRITE_SYSTEM = [
   '規則：',
   '- 保留 Markdown 結構：標題層級、清單、引用、表格、連結與圖片語法（`![說明](路徑)`）及其網址或路徑原樣保留。',
   '- 不杜撰原文沒有的事實、數字、地點或人名，也不要替產品加上原文沒有的評價（高效、流暢、無縫、深度整合）。',
+  '- 不改變原文寫的做法、條件、數量和先後順序，除非補充指令要求。',
   `- ${MATERIAL_RULE}`,
   '- 使用與原文相同的語言與字體（繁體或簡體）。',
   '- 只輸出改寫後的 Markdown 本身，不要加說明、前言或程式碼圍欄。',
@@ -100,9 +104,12 @@ const DRAFT_SYSTEM = [
   '- 事實只能來自作品標題與使用者的補充指令。它們沒有說的產品功能、運作方式、操作步驟、權限、相容性、效果、數字、日期、地點、人名、引述、客戶案例、使用經歷，一律不寫，也不要替產品作保證。',
   '- 補充指令給的資料每一項都要寫進去。作者要寫自己的經歷、卻沒說發生了什麼時，用佔位，不要替作者講。',
   '- 說到產品時，只能把標題與補充指令說過的事換句話說，不能補上「還可以……」「會自動……」「不需要……」「輸入……就能……」這類它們沒有說的細節，再合理也不行。',
+  '- 題目談一般的事（搬家、種菜、爬山）時，做法、步驟、順序、清單這類常識直接寫出來，不要用佔位；佔位只給作者才知道的事：價格、版本、數字、他的經歷、誰對他說過什麼。',
   '- 補充指令點名要寫、卻沒有給資料的項目，一律用單獨一行的佔位，放在談這件事的小標底下，說清楚缺的是什麼，例如寫餐館時的「【待補充：週末的營業時間】」、寫課程時的「【待補充：一共幾堂課、每堂多久】」。一個項目一行，前後各空一行，不要合併，也不要集中堆在文章最後；沒有點名的，只有介紹產品、店家、活動的那一節缺了非有不可的資料時才用，一個小節不能只有佔位；佔位的前後不要再用含糊的話帶過（「方案很靈活」「主流的都能用」也是編的）。寫給誰看、語氣、長度是寫法的要求，照著做就好，不是缺的資料。',
-  '- 篇幅靠讀者那一側撐起來，這一側可以放心展開，用大家都知道的常識寫具體：讀者平常在什麼時候、什麼地方遇到這件事，卡在哪一步，為什麼會這樣；什麼情況值得做、什麼情況不必；動手前自己這邊要先理好什麼；做的時候怎麼取捨，常見的疏漏是什麼。',
-  '- 產品、店家、活動本身只在一個小節裡談，把資料說過的每一件事都寫進去，說完就停。其他小節的每一句話，換成別的工具、別的店，或者什麼都不用，也要成立：不寫用了它之後會怎樣、省了什麼、不用再擔心什麼，也不寫怎麼操作、畫面上有什麼，以及要不要網路、帳號、權限、安裝這類前提，除非資料說過。',
+  '- 篇幅靠讀者那一側撐起來，這一側可以放心展開，用大家都知道的常識寫具體：讀者平常在什麼時候、什麼地方遇到這件事，卡在哪一步，為什麼會這樣；動手前自己這邊要先理好什麼。不要在這裡提到產品、店家或活動。',
+  '- 產品、店家、活動本身只在一個小節裡談，把資料說過的每一件事都寫進去，說完就停。其他小節的每一句話，換成別的工具、別的店，或者什麼都不用，也要成立：不寫用了它之後會怎樣、省了什麼、不用再擔心什麼，也不寫怎麼操作、畫面上有什麼，會出什麼問題、有什麼風險、使用時要注意什麼，以及要不要網路、帳號、權限、安裝這類前提，除非資料說過。',
+  '- 作者自己的事（我、我家、有名字的人或寵物）也只在一個小節裡談，只用資料說過的事，說完就停。其他小節用「新手」「小貓」「很多人」這種泛稱談一般情況，不寫「它終於」「總算」「早就」這種已經發生的事，也不替作者寫心情。',
+  '- 資料少就寫短一點，不要為了長度編；補充指令裡說怎麼寫的話（「像聊天一樣寫」）不要抄進文章。',
   '- 讀者那一側也不寫數字、統計和某個人的故事。',
   '- 每一句都要多說一件事：不重複前面說過的，不用形容詞和同義句湊字數。',
   '- 不用套話：賦能、定心丸、安全衛士、大費周章、徹底告別、答案是可以完全放心、指數級、數位垃圾。',
@@ -123,6 +130,7 @@ const CONTINUE_SYSTEM = [
   '- 順著原文最後談到的事寫下去；原文已經說過的不要再說一次，沒有寫完的清單或小節先接完。',
   '- 事實只能來自原文和作者的補充指令。原文沒有寫到的產品功能、操作步驟、介面、效果、數字、日期、地點、人名、引述、經歷，一律不寫，也不要用「會自動……」「能夠……」「支持……」替產品補上能力。',
   '- 補充指令點名要寫、卻沒有給資料的項目，在該寫的位置單獨寫一行佔位，說清楚缺的是什麼，例如「【待補充：週末的營業時間】」。',
+  '- 原文停在只起了頭的一節時，就拿前文已經寫到的事實（材料、數字、位置、時間）把這一節接完；前文沒寫到的工具、動作和結果都不要寫。',
   '- 能寫的是：把原文已有的事說得更具體（什麼人在什麼情況會用到、前後怎麼銜接、要留意什麼），或把還沒說完的意思說完。這些寫完就停，寧可比要求的長度短，也不要編。',
   '- 原文已經收尾或預告了下一篇時，不要替作者把下一篇寫出來，也不要推翻結尾；只補一小段和結尾銜接的話。',
   '- 不用套話：賦能、攜手前行、不僅……還……、無論……都……、像一位默默守候的夥伴、感受到科技的溫度、徹底告別……。',
@@ -275,18 +283,56 @@ const CONTINUE_CHARS = 500;
 /** Models count sections and sentences better than characters: the length as so many of them. */
 const SECTION_CHARS = 220;
 
-const lengthLine = (chars: number | undefined): string[] => {
-  if (chars === undefined) return [];
-  const sections = clamp(Math.round(chars / SECTION_CHARS), 2, 8);
+/**
+ * What a draft can say without making things up. Of a product or of their own
+ * the author's facts are all there is, in one section; only a text about
+ * something in general has common knowledge to fill any length.
+ */
+type DraftKind = 'product' | 'own' | 'general';
+const draftKind = (title: string, instruction: string): DraftKind =>
+  presents(`${title}\n${instruction}`)
+    ? 'product'
+    : tellsOwn(title, instruction)
+      ? 'own'
+      : 'general';
+const SECTIONS: Readonly<Record<DraftKind, { most: number; chars: number; line: string }>> = {
+  product: {
+    most: 4,
+    chars: 260,
+    line: '小節只有這四種，各最多一節：讀者原本的處境（還沒有它的時候，事情怎麼做、卡在哪裡）；為什麼一直是這樣；資料說了什麼（只有這一節談它，把資料說過的事說完就停，可以比別節短）；自己這邊先理好什麼（寫成沒聽過它的人也照樣用得上的整理工作，不提它、不提用它之前或用的時候要準備什麼）。不要寫取捨、疏漏、使用建議、注意事項、優缺點的小節。',
+  },
+  own: {
+    most: 5,
+    chars: 240,
+    line: '作者自己的事只放在一節，可以只有兩三句；其餘小節談一般情況：新手常遇到什麼、為什麼會這樣、事前準備什麼、什麼情況要先處理。最後不要寫感想、往後的日子或溫馨的畫面。',
+  },
+  general: {
+    most: 8,
+    chars: Infinity,
+    line: '各節談不同的事：先寫讀者的處境，接著用一兩節直接回答題目（具體的做法、步驟、順序或清單，用常識寫出來，不要留佔位），補充指令有資料就寫進去；其餘幾節從為什麼會這樣、什麼情況要先處理、自己這邊怎麼準備、怎麼取捨、常見疏漏裡挑跟題目最有關的。',
+  },
+};
+/** How long a draft of this kind is asked to be: shorter than chosen when it would have to make things up. */
+function planned(chars: number, kind: DraftKind): { chars: number; sections: number } {
+  const { most, chars: room } = SECTIONS[kind];
+  const sections = clamp(Math.round(chars / SECTION_CHARS), 2, most);
+  return { sections, chars: Math.min(chars, sections * room) };
+}
+
+const lengthLine = (chosen: number | undefined, kind: DraftKind): string[] => {
+  if (chosen === undefined) return [];
+  const { chars, sections } = planned(chosen, kind);
   const each = Math.round(chars / sections);
   return [
     `長度：全文約 ${String(chars)} 字，至少 ${String(Math.round(chars * 0.75))} 字，不要超過 ${String(Math.round(chars * 1.15))} 字。分成 ${String(sections)} 個小節，每節用一個二級小標題（##），寫 ${String(Math.max(1, Math.round(each / 110)))} 段、共約 ${String(each)} 字，每段三到五句。佔位不算字數。`,
-    '各節談不同的事：先寫讀者的處境，再寫資料說了什麼，其餘幾節從為什麼會這樣、什麼情況要先處理、自己這邊怎麼準備、怎麼取捨、常見疏漏裡挑跟題目最有關的。小標題要寫出那一節在說什麼，不要用「讀者的處境」這種名稱。',
+    `${SECTIONS[kind].line}小標題要寫出那一節在說什麼，不要用「讀者的處境」這種名稱。`,
   ];
 };
 
-/** A draft under this share of the length asked for is asked for once more. */
-const SHORT_OF = 0.65;
+/** A draft under this share of the length asked for is asked for once more; sooner let be when there is little to go by. */
+const SHORT_OF: Readonly<Record<DraftKind, number>> = { general: 0.65, product: 0.5, own: 0.5 };
+/** Under this share of the length chosen, the author is told it came out short. */
+const SAYS_SHORT = 0.75;
 
 /** New text in one script: a model now and then mixes the other in, or writes all of it so. */
 const inScript = (text: string, language: AiConcreteLanguage | undefined): string =>
@@ -350,8 +396,12 @@ export class TextAiService {
       const changes = this.changes(task, source, made.full);
       const parts = this.leftOut(task, job.work_id, source, made.text);
       const written = proseLength(made.text);
-      const wanted = task.mode === 'draft' ? (task.target_chars ?? 0) : 0;
-      const short = written < wanted * SHORT_OF;
+      const kind = draftKind(this.works.get(job.work_id).title, task.instruction ?? '');
+      const wanted =
+        task.mode === 'draft' && task.target_chars !== undefined
+          ? planned(task.target_chars, kind).chars
+          : 0;
+      const short = written < wanted * SHORT_OF[kind];
       // Another draft is only better when it is still about what was asked for.
       const about = `${this.works.get(job.work_id).title}\n${task.instruction ?? ''}`;
       const related = (text: string): boolean => {
@@ -360,14 +410,23 @@ export class TextAiService {
           said >= overlap(about, made.text) / 2 && (said > 0 || overlap(made.text, text) >= 0.2)
         );
       };
-      if (changes === null && parts.length === 0 && !short) return null;
+      // Handed back as a question: in a text about something in general, anyone can write it.
+      const asks = (text: string): boolean =>
+        task.mode === 'draft' && kind === 'general' && asksBack(text, task.instruction ?? '');
+      const handsBack = asks(made.text);
+      if (changes === null && parts.length === 0 && !short && !handsBack) return null;
       return {
         say: [
           ...(changes === null ? [] : [redoLine(changes)]),
           ...(parts.length === 0 ? [] : [partsLine(parts)]),
+          ...(handsBack
+            ? [
+                '上一次把該寫的內容留成了【待補充】。作者沒有點名要自己補什麼：這是一般的題目，做法、步驟、順序和清單都用常識直接寫具體。重新寫完整的一篇，一個【待補充】都不要留。',
+              ]
+            : []),
           ...(short
             ? [
-                `上一次只寫了約 ${String(written)} 字，離 ${String(wanted)} 字太遠。重新寫完整的一篇：每個小節都寫滿，把讀者的處境、原因、準備、取捨和判斷說具體；不要替產品、店家、作者或客戶加資料沒有的事，也不要重複。`,
+                `上一次只寫了約 ${String(written)} 字，離 ${String(wanted)} 字太遠。重新寫完整的一篇：每個小節都寫滿，把讀者的處境、原因和事前準備說具體；不要替產品、店家、作者或客戶加資料沒有的事，也不要重複。`,
               ]
             : []),
         ].join('\n\n'),
@@ -386,6 +445,7 @@ export class TextAiService {
           if (this.leftOut(task, job.work_id ?? '', source, next.text).length > parts.length) {
             return false;
           }
+          if (handsBack && asks(next.text)) return false;
           return !short || proseLength(next.text) > written;
         },
       };
@@ -399,7 +459,14 @@ export class TextAiService {
         const source = this.works.revisionMarkdown(job.work_id, job.source_revision);
         const sources = this.sourcesOf(task, job.work_id, source);
         if (sources === null) return output;
-        const text = await grounded(stripFence(output).trim(), source, sources, ask, task.language);
+        const text = await grounded(
+          stripFence(output).trim(),
+          source,
+          sources,
+          ask,
+          task.language,
+          task.continues === true ? 'continue' : 'new',
+        );
         return task.mode === 'draft' ? withAsked(text, task.instruction ?? '', sources) : text;
       },
     });
@@ -548,7 +615,7 @@ export class TextAiService {
       '為這篇作品寫第一版草稿。',
       ...(title === '' ? [] : [`作品標題：${title}`]),
       ...(req.instruction === undefined ? [] : [`補充指令：${req.instruction}`]),
-      ...lengthLine(req.target_chars),
+      ...lengthLine(req.target_chars, draftKind(title, req.instruction ?? '')),
       // These instructions are in Traditional Chinese; said last, the draft's language holds.
       ...(language === 'zh-Hans' ? ['请用简体中文写，用词照中国大陆的习惯。'] : []),
     ].join('\n');
@@ -910,6 +977,9 @@ export class TextAiService {
     // blank: write on the latest revision, keeping that title.
     const work = this.works.get(workId);
     const changes = this.changes(task, '', text);
+    const chars = proseLength(text);
+    const wanted = task.target_chars ?? 0;
+    const short = chars < wanted * SAYS_SHORT ? { chars, wanted } : undefined;
     const written =
       work.markdown.trim() === '' && changes === null
         ? this.works.acceptAi(workId, work.current_revision_id, { markdown: text, aiJobId: jobId })
@@ -928,6 +998,7 @@ export class TextAiService {
               revision_id: null,
             }
           : { status: 'written', reason: null, revision_id: written.current_revision_id },
+      ...(short === undefined ? {} : { short }),
       ...(changes === null ? {} : { references: changes }),
       ...(task.language === undefined ? {} : { language: task.language }),
       ...(task.language_source === undefined ? {} : { language_source: task.language_source }),
@@ -948,7 +1019,8 @@ export class TextAiService {
       const nothing = (made: typeof composed): boolean =>
         made === null || onlyGaps(made.text) || onlyRepeats(made.text, said);
       if (nothing(composed)) {
-        throw nothing(this.composed(output.first, task, source))
+        // '' : all of it told the author's text again (`grounds.ts`).
+        throw output.text === '' || nothing(this.composed(output.first, task, source))
           ? providerError('nothing_to_add')
           : nothingSupported();
       }

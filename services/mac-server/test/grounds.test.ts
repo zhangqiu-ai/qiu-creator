@@ -368,7 +368,8 @@ describe('what the author named', () => {
       `## 澆水\n\n先看土。早上澆水。\n\n## 自己收成那天的經過\n\n早上澆水。\n\n${gap}`,
     );
     const bare = '【待補充：甲乙丙】\n\n【待補充：丁戊己】\n\n【待補充：庚辛壬】';
-    expect(withAsked(bare, '', '番茄').trim()).toBe('【待補充：甲乙丙】\n\n【待補充：丁戊己】');
+    // Nothing else was written: there is no draft without them.
+    expect(withAsked(bare, '', '番茄').trim()).toBe(bare);
   });
 
   it('finds the untold story under another heading, and 「我」 elsewhere', () => {
@@ -380,11 +381,11 @@ describe('what the author named', () => {
     );
   });
 
-  it('leaves two questions when the author named nothing', () => {
+  it('asks nothing when the author named nothing, and leaves no empty section', () => {
     const text =
-      '## 罈子\n\n【待補充：罈子的容量】\n\n【待補充：鹽的牌子】\n\n【待補充：菜的產地】';
+      '## 先洗菜\n\n菜要晾乾。\n\n## 罈子\n\n【待補充：罈子的容量】\n\n【待補充：鹽的牌子】\n\n## 下鹽\n\n### 分兩次\n\n先撒一半。\n\n## 收尾';
     expect(withAsked(text, '寫給第一次做的人', '泡菜\n寫給第一次做的人').trim()).toBe(
-      '## 罈子\n\n【待補充：罈子的容量】\n\n【待補充：鹽的牌子】',
+      '## 先洗菜\n\n菜要晾乾。\n\n## 下鹽\n\n### 分兩次\n\n先撒一半。',
     );
   });
 
@@ -535,5 +536,213 @@ describe('a text about something in general', () => {
     expect(await ask('', '陽台番茄怎麼種', '早上澆水。')).toBe('【待補充：具體內容】');
     // Whatever the model says.
     expect(await ask('', '番茄助手手機端上手')).toBe('【待補充：具體內容】');
+  });
+});
+
+describe('one section for the author’s own, one for the product', () => {
+  const note = '我家貓叫豆包，三個月大，第一天一直躲在床底，第三天晚上才出來吃東西。';
+  const none = () => Promise.resolve(null);
+
+  it('tells of the author’s own only what they said, and nothing that happened elsewhere', async () => {
+    const text = [
+      '## 剛到家為什麼躲起來',
+      '',
+      '小貓換了地方會先找地方躲。一進門它就已經嚇壞了。',
+      '',
+      '## 豆包的頭三天',
+      '',
+      '豆包第一天一直躲在床底，第三天晚上才出來吃東西。看著它終於肯低頭舔水，懸著的心總算放下。',
+      '',
+      '## 先準備什麼',
+      '',
+      '如果它已經兩天沒吃，先打電話問醫院。貓砂盆放在安靜的角落，別常常換位置。',
+    ].join('\n');
+    const out = await grounded(text, '', `小貓到家第一週\n${note}`, none, 'zh-Hant');
+    expect(out).not.toMatch(/嚇壞|終於|總算/u);
+    expect(out).toContain('小貓換了地方會先找地方躲。');
+    expect(out).toContain('豆包第一天一直躲在床底，第三天晚上才出來吃東西。');
+    expect(out).toContain('如果它已經兩天沒吃，先打電話問醫院。');
+  });
+
+  it('drops a section that only paints a scene of their home', async () => {
+    const text = [
+      '## 頭三天',
+      '',
+      '豆包第一天一直躲在床底，第三天晚上才出來吃東西。',
+      '',
+      '## 先準備什麼',
+      '',
+      '貓砂盆先放在安靜的角落。水碗離遠一點。新手最好別急著抱。',
+      '',
+      '## 一起生活',
+      '',
+      '小傢伙在客廳裡大搖大擺地走來走去。夕陽照進窗台，毛茸茸的一團睡得正香。推開門的那一刻都有了期待。',
+    ].join('\n');
+    const out = await grounded(text, '', `小貓到家第一週\n${note}`, none, 'zh-Hant');
+    expect(out).not.toContain('一起生活');
+    expect(out).not.toContain('期待');
+    expect(out).toContain('水碗離遠一點。');
+    expect(out).toContain('豆包第一天一直躲在床底');
+  });
+
+  it('says nothing of the product in what is said of the reader', async () => {
+    const facts = '點餐助手\n客人掃碼就能點餐，廚房同步收到。以前靠服務員抄單。';
+    const text = [
+      '## 以前怎麼點餐',
+      '',
+      '中午人一多，服務員抄單容易漏。每桌都得等人過來。結帳時還要再對一次單。老闆在櫃台喊菜。',
+      '',
+      '## 點餐助手',
+      '',
+      '客人掃碼就能點餐，廚房同步收到。',
+      '',
+      '## 最容易出的疏漏',
+      '',
+      '沒等同步完就關機，廚房會少一張單。菜單先分好類。價格先對過。忌口先問清楚。',
+    ].join('\n');
+    const n = 10;
+    const out = await grounded(text, '', facts, () =>
+      Promise.resolve(
+        JSON.stringify({
+          name: '點餐助手',
+          items: Array.from({ length: n + 4 }, (_, i) => ({
+            n: i + 1,
+            about: 'reader',
+            quote: '',
+            extra: '',
+            fix: '',
+          })),
+          terms: ['掃碼', '同步'],
+        }),
+      ),
+    );
+    expect(out).not.toContain('關機');
+    expect(out).toContain('客人掃碼就能點餐，廚房同步收到。');
+    expect(out).toContain('服務員抄單容易漏。');
+  });
+
+  it('keeps the way the author does it when a rewrite changes it', async () => {
+    const source = '土乾了再澆水。葉子黃了就剪掉。';
+    const text = '等土完全乾透了再澆透水。葉子黃了就剪掉，別心疼。';
+    const out = await grounded(
+      text,
+      source,
+      source,
+      (request) => {
+        expect(request.system).toContain('changed');
+        return Promise.resolve(
+          JSON.stringify({
+            name: '',
+            items: [
+              { n: 1, about: 'changed', quote: '土乾了再澆水', extra: '完全乾透', fix: '' },
+              { n: 2, about: 'reader', quote: '', extra: '', fix: '' },
+            ],
+          }),
+        );
+      },
+      'zh-Hant',
+      'rewrite',
+    );
+    expect(out).toBe('土乾了再澆水。葉子黃了就剪掉，別心疼。');
+  });
+});
+
+describe('what was asked for', () => {
+  it('is one thing when it is one, and has one gap', () => {
+    expect(
+      askedItems('寫上前三盆是怎麼死的、現在多久澆一次水，還有樓下花店老闆跟我說的話。'),
+    ).toEqual(['前三盆是怎麼死的', '現在多久澆一次水', '樓下花店老闆跟我說的話']);
+    const ask = '寫上疫苗打了哪幾針，還有樓下花店老闆跟我說的話。';
+    const text =
+      '## 打針\n\n帶出門前先墊好箱子。\n\n【待補充：疫苗打了哪幾針】\n\n【待補充：具體打了哪幾種和哪幾針疫苗】\n\n【待補充：樓下花店老闆】\n\n【待補充：跟我說的話】';
+    const out = withAsked(text, ask, `小貓\n${ask}`);
+    expect(out.match(/【待補充/gu)).toHaveLength(2);
+    expect(out).toContain('【待補充：樓下花店老闆跟我說的話】');
+    // One for both: only for the one that has none.
+    const both = withAsked(
+      '## 打針\n\n【待補充：疫苗打了哪幾針】\n\n## 花店\n\n【待補充：疫苗打了哪幾針，還有樓下花店老闆跟我說的話】',
+      ask,
+      `小貓\n${ask}`,
+    );
+    expect(both).toBe(
+      '## 打針\n\n【待補充：疫苗打了哪幾針】\n\n## 花店\n\n【待補充：樓下花店老闆跟我說的話】',
+    );
+  });
+
+  it('is never how to write it, and nothing is said twice', () => {
+    const ask = '電腦上點連接手機，手機掃碼就連上。像聊天一樣寫。';
+    const title = '車間師傅用手機就能找到圖紙';
+    const text = `## 怎麼用\n\n${title}\n\n電腦上點連接手機，手機掃碼就連上。電腦上點連接手機，手機一掃碼就連上了。`;
+    const out = withAsked(text, ask, `${title}\n${ask}`);
+    expect(out).not.toContain('像聊天');
+    expect(out).not.toContain(title);
+    expect(out.match(/連接手機/gu)).toHaveLength(1);
+  });
+
+  it.each([
+    ['獸醫給的健康建議', '醫生給的建議', true],
+    ['聽聽醫生怎麼說', '醫生給的建議', true],
+    // One of the author's stories: what was made up for it goes altogether.
+    ['花店老闆跟我說的話', '花店老闆跟我說的話', false],
+    ['真實客戶的使用效果', '一個真實客戶的使用效果', false],
+    ['阿明教我的辦法', '阿明教我的辦法', false],
+  ])('leaves only the question under 「%s」', (heading, item, moved) => {
+    const body = '有異常時要及時記錄下來。';
+    const text = `## 先看土\n\n土乾了再澆。\n\n## ${heading}\n\n${body}\n\n【待補充：${item}】`;
+    const ask = `寫上${item}。`;
+    const sections = withAsked(text, ask, `陽台種花\n${ask}`)
+      .trim()
+      .split(/\n(?=## )/u);
+    expect(sections.slice(1, -1).map((part) => part.trim())).toEqual(
+      moved ? [`## 日常要留意的事\n\n${body}`] : [],
+    );
+    expect(sections.at(-1)).toMatch(new RegExp(`^## .+\\n\\n【待補充：${item}】$`, 'u'));
+  });
+
+  it.each(['醫生的建議', '花店老闆跟我說的話', '真實客戶的使用效果', '阿明教我的辦法'])(
+    'has nobody say it under 「%s」 when nothing was asked',
+    (heading) => {
+      const body = '\n\n有異常時要及時記錄下來。';
+      expect(withAsked(`## ${heading}${body}`, '', '陽台種花').trim()).toBe(
+        `## 日常要留意的事${body}`,
+      );
+    },
+  );
+
+  it('leaves the heading over what the author told or nobody says', () => {
+    const body = '\n\n有異常時要及時記錄下來。';
+    const told = '醫生建議有異常時要及時記錄下來。';
+    expect(withAsked(`## 醫生的建議\n\n${told}`, told, `陽台種花\n${told}`)).toContain(
+      '## 醫生的建議',
+    );
+    for (const heading of ['給客戶的建議', '什麼時候要看醫生', '怎麼跟醫生說清楚']) {
+      expect(withAsked(`## ${heading}${body}`, '', '陽台種花').trim()).toBe(`## ${heading}${body}`);
+    }
+  });
+
+  it('writes what the author told where the draft asked for it', () => {
+    const ask = '我家貓叫豆包，三個月大，到家第一天一直躲在床底。寫上疫苗打了哪幾針。';
+    const text =
+      '## 豆包到家\n\n【待補充：豆包到家第一天一直躲在床底】\n\n## 看醫生\n\n【待補充：疫苗打了哪幾針】\n\n先約好時間。';
+    const out = withAsked(text, ask, `小貓到家\n${ask}`);
+    expect(out).toContain('我家貓叫豆包，三個月大，到家第一天一直躲在床底。');
+    expect(out.match(/待補充/gu)).toHaveLength(1);
+    expect(out).toContain('【待補充：疫苗打了哪幾針】');
+  });
+
+  it('does not take a gap or a heading for what the author told', () => {
+    const ask = '我前後養死了三盆薄荷，第四盆活到現在八個月了。寫上前三盆是怎麼死的。';
+    const text =
+      '## 我養死三盆的經歷\n\n第四盆活到現在八個月了。\n\n【待補充：前三盆是怎麼死的】\n\n## 先看土\n\n土乾了再澆。';
+    expect(withAsked(text, ask, `陽台種薄荷\n${ask}`)).toContain('我前後養死了三盆薄荷');
+  });
+
+  it('is said where the rest of it is, and no fact twice for its figures', () => {
+    const ask = '老周麵館賣牛肉麵，早上六點半開門。寫上一個真實客戶的效果。';
+    const text =
+      '## 早上吃什麼\n\n出門前想吃口熱的。\n\n## 麵館\n\n老周麵館賣牛肉麵。清晨六點半，大門準時打開迎接街坊。\n\n## 先想好\n\n趕時間就早點出門。';
+    const out = withAsked(text, ask, `老周麵館\n${ask}`);
+    expect(out.match(/六點半/gu)).toHaveLength(1);
+    expect(out.split('## 先想好')[0]).toContain('【待補充：一個真實客戶的效果】');
   });
 });
