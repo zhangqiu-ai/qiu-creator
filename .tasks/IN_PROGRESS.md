@@ -1,3 +1,9 @@
+## QC-277: 記憶 v3 介面原型（Mac 與手機）
+
+**Priority:** P1 | **Assignee:** qc-prototype | **Tags:** prototype, frontend, mobile
+
+使用者 2026-12-17 要求依審核後的最終方案完成記憶功能設計。依 [記憶 v3 方案](../docs/qiu-creator-memory-architecture-v3.md) 第 9 節做本地 HTML 原型，給使用者核准。
+
 ## QC-033: Mac 生產可用實機驗收
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3

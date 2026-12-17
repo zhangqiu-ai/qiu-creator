@@ -1,5 +1,35 @@
 # Next
 
+## QC-278: 記憶 v3 · S1 撤回範圍與歷史
+
+**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend
+
+一條記憶的變更只影響用過它的對話。含 migration，整套級驗證。依方案第 6 節與 S1。
+
+## QC-279: 記憶 v3 · S2 Bot 與作品對話
+
+**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend
+
+適用的記憶整批附上，模型回報用了哪些；格式小錯先修正，最多重送一次。依方案第 7 節與 S2。依賴 QC-278。
+
+## QC-280: 記憶 v3 · S3 起草、改寫、建議與補齊
+
+**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend
+
+偏好在寫稿的地方生效，字數與禁用詞由程式檢查。整套級驗證。依方案第 7、8 節與 S3。依賴 QC-279。
+
+## QC-281: 記憶 v3 · S4 Mac 與手機介面
+
+**Priority:** P1 | **Assignee:** qc-frontend、qc-bugfix | **Tags:** frontend, mobile
+
+依核准的原型實作開關、引用區、規則說明與未守住的說明。依方案第 9 節。依賴 QC-277 核准、QC-280。
+
+## QC-282: 記憶 v3 · S5 真實模型驗收
+
+**Priority:** P1 | **Assignee:** qc-test | **Tags:** backend
+
+36 題固定考題、假模型版本與估價。真實呼叫前先列模型與最高費用，等使用者同意。依方案第 10 節。依賴 QC-281。
+
 ## QC-135: 時序敏感 e2e 改寫
 
 **Priority:** P3 | **Assignee:** qc-test | **Tags:** test
