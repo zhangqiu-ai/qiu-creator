@@ -284,7 +284,9 @@ describe('turns an older release left open', () => {
     });
     expect(done.status).toBe('succeeded');
     expect((await again.client.memory.list()).items).toMatchObject([{ content: '標題用短句' }]);
-    expect((await again.client.bot.get(checks.id)).status).toBe('waiting');
+    const watching = await again.client.bot.get(checks.id);
+    expect(watching.status).toBe('waiting');
+    expect(watching.steps.at(-1)?.status).toBe('waiting');
     expect((await again.client.bot.cancel(checks.id)).reply).toContain('停止追蹤');
   });
 

@@ -1976,11 +1976,11 @@ export class BotService {
             ),
         ...lists.map((c) => describeCheck(c, platformName(c.platform, this.context(now)), t)),
       ].join('\n');
-      for (const s of now.task.steps) if (s.status === 'waiting') s.status = 'succeeded';
       const until = watch.until === null ? Infinity : Date.parse(watch.until);
       const over = until <= Date.now();
       const base = now.said ?? '';
       if (watch.at !== null || blocking === 0 || over) {
+        for (const s of now.task.steps) if (s.status === 'waiting') s.status = 'succeeded';
         delete now.watch;
         now.task.next_run_at = null;
         now.task.reply = paragraphs(
