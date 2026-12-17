@@ -94,6 +94,7 @@ import { MemoryService } from './memory/service.js';
 import { ReminderService } from './reminders/service.js';
 import { registerMemoryRoutes } from './routes/memory.js';
 import { BotService } from './bot/bot-service.js';
+import { thinkingFrom } from './bot/agent/thinking.js';
 import { registerBotRoutes } from './routes/bot.js';
 import { registerConversationRoutes } from './routes/conversation.js';
 import { ConversationService } from './conversation/conversation-service.js';
@@ -564,6 +565,7 @@ async function buildExclusive(
     feed,
     accounts: draftAccounts,
     restoring: () => backups.isRestoring,
+    thinking: thinkingFrom(process.env['CREATORHUB_BOT_THINKING']),
   });
   const conversation = new ConversationService(
     db,

@@ -1,80 +1,8 @@
 import type { BotCard, BotCardOf, BotChange, BotWork } from '@qiu-creator/contracts';
-import { z } from 'zod';
-import type { AiChatTool } from '../../ai/provider.js';
-import { USED_MEMORY_PROPERTY } from '../../memory/prompt.js';
+import { fold } from '../../memory/retrieval.js';
 import { passages } from './passages.js';
 import { countChars } from './read-tools.js';
-
-/** Ends a turn: says which results go under the words as cards. */
-export const REPLY_TOOL = 'reply_cards';
-const KINDS = [
-  'works',
-  'groups',
-  'dates',
-  'platforms',
-  'choices',
-  'stats',
-  'assets',
-  'reminders',
-  'memories',
-] as const;
-const ReplySchema = z.object({
-  cards: z
-    .array(
-      z.object({
-        from: z.string(),
-        kind: z.enum(KINDS).optional().catch(undefined),
-        pick: z.array(z.string()).optional().catch(undefined),
-      }),
-    )
-    .catch([]),
-  next: z.array(z.string()).catch([]),
-  used_memory: z.array(z.string()).catch([]),
-});
-export type ReplyInput = z.output<typeof ReplySchema>;
-export const replyInput = (input: unknown): ReplyInput =>
-  ReplySchema.catch({ cards: [], next: [], used_memory: [] }).parse(input);
-
-export function replyTool(memories: boolean): AiChatTool {
-  return {
-    name: REPLY_TOOL,
-    description: [
-      '和最後的回覆文字一起呼叫，只呼叫一次：指定回覆下面放哪些卡片。標題和數字由 Mac 填。只是聊天就不用呼叫。',
-      'works 作品清單，groups 各組數量，dates 各項目上次更新，platforms 平台資料，choices 請作者選一件，stats 數字，assets 素材，reminders 提醒，memories 記憶。',
-      '放對回答有用的，通常一張。只回答其中幾件時用 pick 挑出來。改了什麼和確認卡會自動顯示，不用放。',
-    ].join('\n'),
-    schema: {
-      type: 'object',
-      properties: {
-        cards: {
-          type: 'array',
-          items: {
-            type: 'object',
-            properties: {
-              from: { type: 'string', description: '工具結果的 ref，例如 r2' },
-              kind: { type: 'string', enum: [...KINDS] },
-              pick: {
-                type: 'array',
-                items: { type: 'string' },
-                description: '只放這幾件：作品 id，或分組、項目的名稱。省略就是全部',
-              },
-            },
-            required: ['from'],
-            additionalProperties: false,
-          },
-        },
-        next: {
-          type: 'array',
-          items: { type: 'string' },
-          description: '最多三句作者可能接著說的話，用作者的口吻，例如「這週發了什麼」。沒有就省略',
-        },
-        ...(memories ? { used_memory: USED_MEMORY_PROPERTY } : {}),
-      },
-      required: memories ? ['used_memory'] : [],
-      additionalProperties: false,
-    },
-  };
-}
+import type { Wish } from './reply.js';
 
 /** The card with only what was picked; null when nothing of it is left. */
 function only(card: BotCard, pick: readonly string[] | undefined): BotCard | null {
@@ -111,7 +39,7 @@ const SHOWN = 3;
 
 /** The cards the model asked for, from what the tools really gave. */
 export function picked(
-  wanted: ReplyInput['cards'],
+  wanted: NonNullable<Wish['cards']>,
   results: ReadonlyMap<string, readonly BotCard[]>,
 ): BotCard[] {
   const out: BotCard[] = [];
@@ -132,19 +60,75 @@ export function picked(
   return out.slice(0, SHOWN);
 }
 
-/** Without a word from the model: the works the reply names, from the last result that has them. */
-export function fitting(text: string, results: ReadonlyMap<string, readonly BotCard[]>): BotCard[] {
-  for (const cards of [...results.values()].reverse())
-    for (const card of cards) {
-      if (card.kind !== 'works') continue;
-      const named = card.items.filter((w) => w.title !== '' && text.includes(w.title));
-      const shown = only(
-        card,
-        named.map((w) => w.id),
-      );
-      if (named.length > 0 && shown !== null) return [shown];
+const NUMERALS = ['零', '一', '两', '三', '四', '五', '六', '七', '八', '九', '十'];
+/** Whether the reply gives this number as a count. */
+function counts(text: string, n: number): boolean {
+  const word = NUMERALS[n];
+  return (
+    new RegExp(`(?<![\\d.:])${String(n)}(?![\\d.:%])`, 'u').test(text) ||
+    (word !== undefined && new RegExp(`${word}(?:个|件|篇|条|支|部|组|项)`, 'u').test(text))
+  );
+}
+/** 「你說的是哪一篇？」 */
+const WHICH =
+  /哪(?:一|几)?(?:篇|个|件|条|支|部)[^。！!\n]*[?？]\s*$|\bwhich (?:one|of)\b[^.!\n]*\?\s*$/u;
+/** Nothing was found, or it cannot be done: what else was looked at is not the answer. */
+const NOTHING =
+  /没有?(?:找到|符合|查到|这)|(?:找|查)不到|\b(?:no|nothing|couldn't|could not) (?:\w+ )?f(?:ou|i)nd\b/u;
+
+/** What one look-up has to show under this reply; `sure` when the reply speaks of it. */
+function fit(
+  text: string,
+  cards: readonly BotCard[],
+  open: string | undefined,
+): { card: BotCard; sure: boolean } | null {
+  // A sum beside the reply that gives it says nothing more.
+  const card = cards.find((c) => c.kind !== 'choices' && c.kind !== 'stats');
+  if (card === undefined) return null;
+  const read = fold(text);
+  const named = (name: string): boolean => name !== '' && read.includes(fold(name));
+  switch (card.kind) {
+    case 'works': {
+      const titles = card.items.filter((w) => named(w.title));
+      // 「發了 6 件，最近的是《甲》」 speaks of all six.
+      if (titles.length > 0 && !(card.total > 1 && counts(read, card.total))) {
+        const shown = only(
+          card,
+          titles.map((w) => w.id),
+        );
+        return shown === null ? null : { card: shown, sure: true };
+      }
+      if (titles.length === 0 && card.items.length === 1 && card.items[0]?.id === open) return null;
+      return { card, sure: titles.length > 0 || counts(read, card.total) };
     }
-  return [];
+    case 'groups':
+    case 'dates':
+      return card.rows.length === 0 ? null : { card, sure: card.rows.some((r) => named(r.name)) };
+    default:
+      return { card, sure: false };
+  }
+}
+
+/**
+ * The card a reply gets when the model said nothing about it: from the last
+ * look-up the reply speaks of, else from the last one that gave something.
+ * `open`: the work the author has in front of them, which needs no card.
+ */
+export function fitting(
+  text: string,
+  results: ReadonlyMap<string, readonly BotCard[]>,
+  open?: string,
+): BotCard[] {
+  const found = [...results.values()].reverse();
+  if (WHICH.test(fold(text))) {
+    const choices = found
+      .flatMap((cards) => cards.filter((c) => c.kind === 'choices'))
+      .find((c) => c.items.length > 1);
+    if (choices) return [structuredClone(choices)];
+  }
+  const fits = found.flatMap((cards) => fit(text, cards, open) ?? []);
+  const best = fits.find((f) => f.sure) ?? (NOTHING.test(fold(text)) ? undefined : fits[0]);
+  return best === undefined ? [] : [structuredClone(best.card)];
 }
 
 export function editCard(

@@ -82,18 +82,22 @@ describe('a turn of several steps', () => {
         ['works_find', { date: { of: 'published', in: '最近' } }],
         ['works_find', { project: '沒有的項目' }],
         ['works_find', { hours: '00:00-06:00' }],
+        ['works_find', { date: { of: 'published', in: '2020-01-01..' } }],
         ['works_find', { date: { of: 'published', in: 'today' } }],
       ),
-      says('今天發了 1 件，另有 1 件沒有發布時間的記錄。', { cards: [{ from: 'r5' }] }),
+      says('今天發了 1 件。', { cards: [{ from: 'r6' }] }),
     );
     const t = await ask(s, '今天發了幾件');
-    const [today, hours, project, span, unknown] = results(fake.seen[1]);
+    const [today, ever, hours, project, span, unknown] = results(fake.seen[1]);
     expect(unknown?.['error']).toContain('published_after');
     expect(span?.['error']).toContain('看不懂日期「最近」');
     expect(project?.['error']).toContain('沒有叫「沒有的項目」的項目');
     expect(hours?.['error']).toContain('date');
-    expect(today).toMatchObject({ total: 1, published_without_record: 1 });
-    expect(t).toMatchObject({ undated_count: 1, cards: [{ kind: 'works', total: 1 }] });
+    expect(ever).toMatchObject({ total: 1, published_without_record: 1 });
+    // It was published before times were written down, so not today: nothing to say (QC-289).
+    expect(today).toMatchObject({ total: 1 });
+    expect(today).not.toHaveProperty('published_without_record');
+    expect(t).toMatchObject({ undated_count: 0, cards: [{ kind: 'works', total: 1 }] });
   });
 
   it.each(PROVIDERS)('works the same with %s, and gives it its thinking back', async (provider) => {
