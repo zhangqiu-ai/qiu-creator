@@ -130,3 +130,14 @@ void test('a work an older build created holds only its title heading', async ()
   assert.equal(onlyTitleHeading(doc('# 薄荷\n\n第一段')), false);
   assert.equal(onlyTitleHeading(doc('# 别的标题\n\n')), false);
 });
+
+void test('after the title heading is cleared a draft sees a clean editor, and typing still counts', async () => {
+  const { rewriteMayWrite } = await import('../src/lib/docSync.ts');
+  const sent = { title: '老文章', frontMatter: '', body: '' };
+  // the editor follows the cleared text: the draft may write
+  assert.equal(rewriteMayWrite(sent, { ...sent }), true);
+  // typed while it ran: kept for the author's word
+  assert.equal(rewriteMayWrite(sent, { ...sent, body: '我又写了' }), false);
+  // the stale editor (heading still there) is what wrongly read as typed
+  assert.equal(rewriteMayWrite(sent, { ...sent, body: '# 老文章\n\n' }), false);
+});

@@ -116,7 +116,6 @@ import {
   type DocText,
 } from '../lib/docSync';
 import { useCreateAi } from '../lib/useCreateAi';
-import { inputHeightFor } from '../lib/inputFit';
 import { useVariantDrafts } from '../lib/useVariantDrafts';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
@@ -163,7 +162,10 @@ export function WorkDetailScreen({
   const [tagsEditing, setTagsEditing] = useState(false);
   const [editorMode, setEditorMode] = useState<EditorMode>('visual');
   const [dirty, setDirty] = useState(false);
-  const [descContentHeight, setDescContentHeight] = useState<number | null>(null);
+  // The description input is rebuilt when its text is replaced from outside (an AI write or its
+  // undo): iOS keeps the old height of a non-scrolling multiline input otherwise.
+  const [descEpoch, setDescEpoch] = useState(0);
+  const descTypedRef = useRef('');
   const [saving, setSaving] = useState(false);
   const [saveStateKey, setSaveStateKey] = useState<MessageKey>('mobile.saveSynced');
   const [aiOpen, setAiOpen] = useState(false);
@@ -499,6 +501,13 @@ export function WorkDetailScreen({
       return revision === null ? null : { revision, text: sentText };
     },
     localText: () => localTextRef.current,
+    onBodyCleared: (cleared) => {
+      setWork(cleared);
+      baseTextRef.current = docOf(cleared);
+      localTextRef.current = { ...localTextRef.current, body: docOf(cleared).body };
+      setBodyDraft(docOf(cleared).body);
+      setDirty(false);
+    },
     openHistory: () => {
       setHistoryOpen(true);
     },
@@ -628,6 +637,13 @@ export function WorkDetailScreen({
     () => joinFrontMatter(frontMatter, bodyDraft),
     [frontMatter, bodyDraft],
   );
+
+  useEffect(() => {
+    if (bodyDraft !== descTypedRef.current) {
+      descTypedRef.current = bodyDraft;
+      setDescEpoch((e) => e + 1);
+    }
+  }, [bodyDraft]);
 
   const saveWork = useCallback(
     async (manual = false): Promise<string | null> => {
@@ -1039,31 +1055,56 @@ export function WorkDetailScreen({
     const res = await flushDrafts(unsavedPlatforms());
     if (res === 'ok') return true;
     hapticWarning();
-    if (res === 'conflict') {
-      Alert.alert(t('mobile.adaptConflictTitle'), t('mobile.adaptConflictDesc'), [
-        {
-          text: t('mobile.reload'),
-          onPress: () => {
-            void loadWork();
-          },
+    // Never a trap: the person can stay, or leave and let the unsaved text go.
+    return new Promise<boolean>((resolve) => {
+      const stay = {
+        text: af('leaveStay'),
+        style: 'cancel' as const,
+        onPress: () => {
+          resolve(false);
         },
-      ]);
-    } else {
-      Alert.alert(t('mobile.saveFailed'), af('adaptLeaveUnsaved'));
-    }
-    return false;
+      };
+      const leave = {
+        text: af('leaveDiscard'),
+        style: 'destructive' as const,
+        onPress: () => {
+          setDiscardLeave(true);
+          resolve(true);
+        },
+      };
+      if (res === 'conflict') {
+        Alert.alert(t('mobile.adaptConflictTitle'), t('mobile.adaptConflictDesc'), [
+          {
+            text: t('mobile.reload'),
+            onPress: () => {
+              void loadWork();
+              resolve(false);
+            },
+          },
+          stay,
+          leave,
+        ]);
+      } else {
+        Alert.alert(t('mobile.saveFailed'), af('adaptLeaveUnsaved'), [stay, leave]);
+      }
+    });
   }, [hasUnsavedDrafts, unsavedPlatforms, flushDrafts, loadWork]);
   const saveBeforeLeavingRef = useRef(saveBeforeLeaving);
   saveBeforeLeavingRef.current = saveBeforeLeaving;
   const navigation = useNavigation();
   const leaving = useRef(false);
+  const [discardLeave, setDiscardLeave] = useState(false);
   // While platform text is typed and not saved, a back swipe waits for the save.
-  usePreventRemove(hasUnsavedDrafts(), ({ data }) => {
+  usePreventRemove(!discardLeave && hasUnsavedDrafts(), ({ data }) => {
     if (leaving.current) return;
     leaving.current = true;
     void saveBeforeLeavingRef.current().then((ok) => {
       leaving.current = false;
-      if (ok) navigation.dispatch(data.action);
+      // After 「不儲存」 the guard lifts on the next render, then the back action goes through.
+      if (ok)
+        setTimeout(() => {
+          navigation.dispatch(data.action);
+        }, 120);
     });
   });
 
@@ -1758,8 +1799,10 @@ export function WorkDetailScreen({
                     </MediaCard>
                     <MediaCard label={af('descLabel')} counts={descCounts}>
                       <TextInput
+                        key={descEpoch}
                         value={bodyDraft}
                         onChangeText={(text) => {
+                          descTypedRef.current = text;
                           setBodyDraft(text);
                           setDirty(true);
                           setSaveStateKey('mobile.saveUnsaved');
@@ -1769,18 +1812,7 @@ export function WorkDetailScreen({
                         }}
                         placeholder={af(work.type === 'video' ? 'descHintVideo' : 'descHintImage')}
                         placeholderTextColor={colors.ink3}
-                        style={[
-                          styles.mediaDescInput,
-                          {
-                            color: colors.ink,
-                            ...(descContentHeight !== null
-                              ? { height: inputHeightFor(descContentHeight, 64) }
-                              : {}),
-                          },
-                        ]}
-                        onContentSizeChange={(e) => {
-                          setDescContentHeight(e.nativeEvent.contentSize.height);
-                        }}
+                        style={[styles.mediaDescInput, { color: colors.ink }]}
                         multiline
                         textAlignVertical="top"
                         scrollEnabled={false}

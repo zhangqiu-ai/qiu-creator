@@ -67,6 +67,8 @@ export interface CreateAiInput {
   /** What the editor holds right now. */
   localText: () => DocText;
   reloadWork: () => void;
+  /** The title heading was cleared before a draft: the editor and its saved base become blank too. */
+  onBodyCleared: (cleared: WorkDetail) => void;
   /** The work revision the screen shows now. */
   workRevision: string | null;
   /** The selected range of the text (source mode), or null. */
@@ -136,6 +138,7 @@ export function useCreateAi(input: CreateAiInput) {
     online,
     active,
     flushWork,
+    onBodyCleared,
     reloadWork,
     workRevision,
     openHistory,
@@ -456,6 +459,7 @@ export function useCreateAi(input: CreateAiInput) {
                 base_revision: flushed.revision,
                 markdown: joinFrontMatter(flushed.text.frontMatter, ''),
               });
+              onBodyCleared(cleared);
               flushed = {
                 revision: cleared.current_revision_id,
                 text: { ...flushed.text, body: '' },
@@ -482,7 +486,7 @@ export function useCreateAi(input: CreateAiInput) {
         })();
       });
     },
-    [model, withConsent, flushWork, setError, runRewrite, client, workId],
+    [model, withConsent, flushWork, setError, runRewrite, client, workId, onBodyCleared],
   );
 
   /** Continue, polish, shorten, expand or re-tone the text (or the selected passage). */
