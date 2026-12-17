@@ -142,13 +142,23 @@ for (const shell of ['v1', 'v2'] as const) {
         // An edit that is not saved yet (saves fail for now), then the file goes.
         const service = backend.works;
         const patch = service.patch.bind(service);
-        service.patch = () => {
+        let failedWithAll = false;
+        service.patch = (_id, input) => {
+          if (input.markdown?.includes('原檔不見後打的字') === true) failedWithAll = true;
           throw new Error('disk full');
         };
         await typeAfter(page, '外部的第一段', '原檔不見後打的字');
+        // A save that fails while typing goes on is followed by another autosave;
+        // after one that failed with the whole text, only the retry below saves.
+        await expect.poll(() => failedWithAll).toBe(true);
         await expect(saveState(page, shell)).toContainText('儲存失敗');
-        service.patch = patch;
-        rmSync(file);
+        // The file goes as the retry reaches the service: removed before the click,
+        // the file watcher could turn the work read-only first and take 重試 away.
+        service.patch = (id, input) => {
+          service.patch = patch;
+          rmSync(file);
+          return patch(id, input);
+        };
         await retrySave(page, shell);
         await expect(pane(page).getByText('找不到原檔，唯讀')).toBeVisible();
         await expect(
