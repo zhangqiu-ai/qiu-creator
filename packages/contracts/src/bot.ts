@@ -1,4 +1,4 @@
-import { MemoryUseSchema, MemoryOptions } from './memory.js';
+import { MemoryUnmetSchema, MemoryUseSchema, MemoryOptions } from './memory.js';
 import { z } from 'zod';
 import { IdSchema, TimestampSchema, WorkTypeSchema } from './entities.js';
 import { AiLanguageRequestShape } from './ai-prompts.js';
@@ -97,7 +97,9 @@ export const BotTaskSchema = z.object({
   error: z.object({ code: BotErrorCodeSchema }).nullable().optional(),
   details: BotDetailsSchema.optional(),
   /** Memories given to the model; `memory_used` are those it says it used. */
-  memory_sent: z.number().int().nonnegative().optional(),
+  memory_sent: z.union([z.number().int().nonnegative(), z.array(MemoryUseSchema)]).optional(),
+  memory_omitted: z.number().int().nonnegative().optional(),
+  memory_unmet: z.array(MemoryUnmetSchema).optional(),
   /**
    * For apps before QC-285, and only its first two kinds: the first pending
    * `confirmation` card. New apps read the cards.

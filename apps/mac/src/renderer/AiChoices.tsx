@@ -2,6 +2,7 @@ import { Listbox, ListboxGroup, ListboxGroupLabel, ListboxItem } from '@ui-sdk/r
 import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
 import {
   AI_PROVIDER_NAMES,
+  isVerifiedMemoryModel,
   type AiConcreteLanguage,
   type AiModelChoice,
   type AiModelsResponse,
@@ -348,7 +349,14 @@ export function ModelList({
                 >
                   <span className="qpop__ck">{on && <Icon name="check" size={14} />}</span>
                   <AiBrandIcon provider={m.provider} model={m.model} size={15} />
-                  <span className="qpop__name">{m.model}</span>
+                  {isVerifiedMemoryModel(m.provider, m.model) ? (
+                    <span className="qpop__name">{m.model}</span>
+                  ) : (
+                    <span className="mx-model">
+                      <span className="qpop__name">{m.model}</span>
+                      <small>{t('memory.modelUntested')}</small>
+                    </span>
+                  )}
                   {same(last, m.provider, m.model) && (
                     <span className="qpop__d">{t('ai.modelLast')}</span>
                   )}

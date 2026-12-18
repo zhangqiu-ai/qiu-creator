@@ -174,7 +174,7 @@ function BotReply({
             <Stopped task={task} ready={ready} onRetry={onRetry} onReview={onReview} />
           )}
           {task.attempt === undefined && !task.cards && <OldWorks task={task} host={host} />}
-          <Sources used={task.memory_used} />
+          <Sources used={task.memory_used} sent={task.memory_sent} omitted={task.memory_omitted} />
           {tech && <Details task={task} />}
           {newest && task.status === 'succeeded' && !!task.next?.length && (
             <div className="bx-next">

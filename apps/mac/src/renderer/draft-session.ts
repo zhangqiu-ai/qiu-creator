@@ -1,5 +1,11 @@
 import { rewriteOf, type CreatorHubClient } from '@qiu-creator/api-client';
-import type { AiJobRecord, AiModelChoice, ReferenceChanges } from '@qiu-creator/contracts';
+import type {
+  AiJobRecord,
+  AiModelChoice,
+  MemoryUnmet,
+  ReferenceChanges,
+  WritingMemoryMode,
+} from '@qiu-creator/contracts';
 import { interfaceLanguage } from './ai-library.js';
 import {
   AI_BLOCK_LABEL,
@@ -30,12 +36,15 @@ export interface DraftState {
   written: string | null;
   /** Written, but well short of the length chosen: there was little to go by. */
   short: boolean;
+  memoryUnmet?: readonly MemoryUnmet[];
+  memoryMode?: WritingMemoryMode;
 }
 
 /** What the person asked for beside the title. */
 export interface DraftAsk {
   instruction?: string;
   targetChars?: number;
+  memoryMode?: WritingMemoryMode;
 }
 
 const IDLE: DraftState = { phase: 'idle', text: null, error: null, written: null, short: false };
@@ -47,6 +56,7 @@ export class DraftSession {
   private disposed = false;
   /** Counts the starts, so one stopped while it was being sent is stopped when its job is known. */
   private turn = 0;
+  private lastMemoryMode: WritingMemoryMode | undefined = undefined;
 
   constructor(
     private readonly client: CreatorHubClient,
@@ -80,6 +90,7 @@ export class DraftSession {
   ): Promise<void> {
     if (this.state.phase === 'running') return;
     const turn = ++this.turn;
+    this.lastMemoryMode = ask.memoryMode;
     this.set({ phase: 'running', text: null, error: null });
     try {
       const picked = await this.providers.pick(model?.provider ?? null);
@@ -103,6 +114,7 @@ export class DraftSession {
         interface_language: interfaceLanguage(),
         ...(ask.instruction === undefined ? {} : { instruction: ask.instruction }),
         ...(ask.targetChars === undefined ? {} : { target_chars: ask.targetChars }),
+        ...(ask.memoryMode === undefined ? {} : { memory_mode: ask.memoryMode }),
       });
       if (turn !== this.turn) {
         await this.client.ai.stop(job.id).catch(() => undefined);
@@ -164,7 +176,13 @@ export class DraftSession {
       return;
     }
     if (draft.status === 'written') {
-      this.set({ phase: 'written', written: result.text, short: result.short !== undefined });
+      this.set({
+        phase: 'written',
+        written: result.text,
+        short: result.short !== undefined,
+        ...(result.memory_unmet?.length ? { memoryUnmet: result.memory_unmet } : {}),
+        ...(this.lastMemoryMode === undefined ? {} : { memoryMode: this.lastMemoryMode }),
+      });
       this.onWritten();
       return;
     }

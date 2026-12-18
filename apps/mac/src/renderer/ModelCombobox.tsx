@@ -7,7 +7,11 @@ import {
   AutocompleteList,
   AutocompleteTrigger,
 } from '@ui-sdk/react/autocomplete';
-import type { AiProviderModelsResponse } from '@qiu-creator/contracts';
+import {
+  isVerifiedMemoryModel,
+  type AiProvider,
+  type AiProviderModelsResponse,
+} from '@qiu-creator/contracts';
 import { useRef, useState } from 'react';
 import { Chip } from './Chip.js';
 import { ExitFade } from './motion.js';
@@ -53,6 +57,7 @@ export function ModelCombobox({
   validate,
   invalidMessage,
   builtin = false,
+  provider,
 }: {
   id: string;
   label: string;
@@ -69,6 +74,7 @@ export function ModelCombobox({
    * or refresh and every model is a chat model, so the relay controls go.
    */
   builtin?: boolean;
+  provider?: AiProvider;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
@@ -248,6 +254,13 @@ export function ModelCombobox({
                         >
                           <span className="mono mcombo__id">{m.id}</span>
                           {m.id === saved && <Chip tone="accent">{t('modelPicker.current')}</Chip>}
+                          {provider !== undefined &&
+                            m.kind !== 'image' &&
+                            !isVerifiedMemoryModel(provider, m.id) && (
+                              <span className="faint mx-model-cap">
+                                {t('memory.modelUntested')}
+                              </span>
+                            )}
                           <span className="faint mcombo__kind">{t(KIND_LABEL[m.kind])}</span>
                         </AutocompleteItem>
                       ))}

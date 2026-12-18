@@ -10,6 +10,7 @@ import {
   type RewriteMode,
   type ReferenceChanges,
   type RewriteResult,
+  type WritingMemoryMode,
   ReferenceChangesSchema,
 } from '@qiu-creator/contracts';
 import { interfaceLanguage } from './ai-library.js';
@@ -289,11 +290,13 @@ export interface RewriteInput {
   model?: AiModelChoice | null;
   /** Markdown range of the current revision; null = the whole text. */
   range: { start: number; end: number } | null;
+  memoryMode?: WritingMemoryMode;
 }
 
 export interface RewriteCandidate {
   jobId: string;
   result: RewriteResult;
+  memoryMode?: WritingMemoryMode;
   /** The model that wrote it (QC-075: the candidate bar names it). */
   model: AiModelChoice;
   /** Full Markdown of the source revision. */
@@ -360,6 +363,7 @@ export interface RewriteDone {
   hunks: number;
   model: AiModelChoice;
   result: RewriteResult;
+  memoryMode?: WritingMemoryMode;
   lengths: { before: number; after: number };
   /** Where the rewritten text is in the work's Markdown now. */
   range: { start: number; end: number };
@@ -490,6 +494,7 @@ export class RewriteSession {
         ...(input.tone === undefined ? {} : { tone: input.tone }),
         ...(input.instruction === undefined ? {} : { instruction: input.instruction }),
         ...(input.range === null ? {} : { selection: input.range }),
+        ...(input.memoryMode === undefined ? {} : { memory_mode: input.memoryMode }),
       });
       this.follow(job.id);
     } catch (err) {

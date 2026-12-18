@@ -2,7 +2,14 @@ import type { Platform, VariantFieldMarks, WorkTextField, WorkType } from '@qiu-
 import { createPortal } from 'react-dom';
 import { Icon } from '../Icon.js';
 import { t } from '../i18n.js';
-import { FieldAi, FieldOffer, FillBanners, fillLine, type Fill } from '../publish/Fill.js';
+import {
+  FieldAi,
+  FieldOffer,
+  FieldUnmet,
+  FillBanners,
+  fillLine,
+  type Fill,
+} from '../publish/Fill.js';
 import type { FillRow } from '../publish/fill-model.js';
 import { fieldName } from '../publish/PublishData.js';
 import { useSlot } from '../slots.js';
@@ -68,6 +75,11 @@ export function OwnFields({
         {...(onTellAi === undefined ? {} : { onTell: onTellAi })}
       />
       <FieldOffer fill={fill} field={own === 'title' ? 'title' : 'summary'} />
+      <FieldUnmet
+        fill={fill}
+        field={own === 'title' ? 'title' : 'summary'}
+        value={fill.rowOf(own === 'title' ? 'title' : 'summary')?.count ?? 0}
+      />
     </>
   );
   return (

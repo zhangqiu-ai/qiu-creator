@@ -116,7 +116,7 @@ export function BotCards({ cards, host, actions, picked, source }: BotCardsProps
           <ul key={i} className="bx-card">
             {card.items.map((item) => (
               <PlainRow key={item.id} icon="spark" title={item.content}>
-                {t(`memory.${item.scope}`)}
+                {item.scope === 'personal' ? t('memory.personalWhere') : t(`memory.${item.scope}`)}
               </PlainRow>
             ))}
           </ul>

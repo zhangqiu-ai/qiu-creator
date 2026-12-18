@@ -563,6 +563,7 @@ function SessionEditor({
   const articleAi = useArticleAi({
     client,
     workId: work.id,
+    projectIds: work.project_ids,
     session,
     ai: v2 ? ai : null,
     title: state.draft.title,

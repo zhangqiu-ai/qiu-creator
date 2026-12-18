@@ -85,13 +85,13 @@ export function aiNoticeTemplate(provider: AiProvider): {
 export function aiConsentNotice(provider: AiProvider): string {
   if (provider === 'new-api') {
     return [
-      '你主動送出的作品文字與圖片會傳到你設定的 New API 中轉站，由中轉站轉送給模型供應商。',
+      '你主動送出的作品文字與圖片，以及適用的記憶和近期對話，會傳到你設定的 New API 中轉站，由中轉站轉送給模型供應商。',
       '中轉站和模型供應商可能依各自的設定及條款保留內容。費用依中轉站的計價為準。',
     ].join('\n');
   }
   const { name, company } = AI_PROVIDER_NAMES[provider];
   return [
-    `使用 ${name} 時，你主動送出的內容（作品標題、正文、標籤，以及你選擇的圖片或視頻）會經網路傳送到 ${company} 的伺服器處理。`,
+    `使用 ${name} 時，你主動送出的內容（作品標題、正文、標籤、你選擇的圖片或視頻，以及適用的記憶和近期對話）會經網路傳送到 ${company} 的伺服器處理。`,
     `${company} 依其服務條款處理與保留這些資料；本 App 不會在你沒有操作時自動送出任何內容。`,
     '費用由你的 API 金鑰帳戶支付，App 顯示的金額是依參考價格的估算。',
   ].join('\n');
