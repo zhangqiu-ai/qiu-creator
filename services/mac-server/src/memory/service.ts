@@ -3,25 +3,51 @@ import path from 'node:path';
 import fs from 'node:fs';
 import Database from 'better-sqlite3';
 import type {
+  AiJobRecord,
   BotMessagePart,
   MemoryMode,
+  MemoryRule,
   MemoryScope,
   MemoryItem,
   MemoryAction,
   MemoryState,
+  MemoryUnmet,
   MemoryUse,
+  WritingMemoryMode,
 } from '@qiu-creator/contracts';
 import type { Db } from '../db/database.js';
+import { currentPrincipal } from '../auth/actor-context.js';
 import { ServiceError, notFound } from '../errors.js';
 import { LocalProvider, fold } from './retrieval.js';
 import { memoryAlias, memoryBlock } from './prompt.js';
+import { parseRules } from './rules.js';
 import { selectMemories } from './select.js';
 import { mentions, MemoryTraces } from './trace.js';
+export type MemoryEntry =
+  'bot' | 'home' | 'conversation' | 'draft' | 'continue' | 'rewrite' | 'suggest' | 'fill';
+export interface MemoryNote {
+  alias: string;
+  item: MemoryItem;
+}
+export interface WorkMemorySelection {
+  notes: MemoryNote[];
+  items: MemoryItem[];
+  omitted: number;
+  block: string;
+  rules: MemoryRule[];
+  facts: string[];
+}
 export interface MemoryOptions {
   memory_mode?: MemoryMode;
   project_id?: string;
   work_id?: string;
   session_id?: string;
+  /** Writing entries (`selectForWork`): union all active projects of `work_id`. */
+  work_projects?: boolean;
+  /** Eligible memories omitted due to budget (`MEMORY_MAX_ITEMS` / `MEMORY_MAX_CHARS`). */
+  omitted?: number;
+  /** Unmet rule summaries recorded for a turn (never raw memory text). */
+  unmet?: MemoryUnmet[];
 }
 export interface Turn extends MemoryOptions {
   ref: string;
@@ -81,6 +107,9 @@ function options(t: MemoryOptions) {
     project_id: t.project_id,
     work_id: t.work_id,
     session_id: t.session_id,
+    ...(t.work_projects === true ? { work_projects: true } : {}),
+    ...(t.omitted !== undefined && t.omitted > 0 ? { omitted: t.omitted } : {}),
+    ...(t.unmet !== undefined && t.unmet.length > 0 ? { unmet: t.unmet } : {}),
   };
 }
 function canExtract(text: string) {
@@ -207,6 +236,16 @@ export class MemoryService {
   assertContext(t: MemoryOptions) {
     if (!this.validContext(t)) throw invalid('作品與項目範圍不符');
   }
+  private workProjects(workId: string): string[] {
+    return this.db
+      .prepare<[string], { id: string }>(
+        `SELECT p.project_id id FROM work_projects p
+         JOIN projects pr ON pr.id = p.project_id
+         WHERE p.work_id = ? AND pr.deleted_at IS NULL AND pr.archived_at IS NULL`,
+      )
+      .all(workId)
+      .map((r) => r.id);
+  }
   private visible(s: Scope, t: MemoryOptions) {
     if (s.scope === 'personal') {
       if (t.project_id) return this.config('project:' + t.project_id) !== '0';
@@ -214,10 +253,16 @@ export class MemoryService {
         !t.work_id ||
         !this.db
           .prepare(
-            "SELECT 1 FROM work_projects p JOIN memory_config c ON c.key='project:'||p.project_id WHERE p.work_id=? AND c.value='0'",
+            `SELECT 1 FROM work_projects p
+             JOIN projects pr ON pr.id = p.project_id
+             JOIN memory_config c ON c.key = 'project:' || p.project_id
+             WHERE p.work_id = ? AND pr.deleted_at IS NULL AND pr.archived_at IS NULL AND c.value = '0'`,
           )
           .get(t.work_id)
       );
+    }
+    if (s.scope === 'project' && t.work_projects === true && t.work_id !== undefined) {
+      return s.scope_id !== null && this.workProjects(t.work_id).includes(s.scope_id);
     }
     return (
       s.scope_id ===
@@ -261,10 +306,17 @@ export class MemoryService {
   /** The item when it is active and `t` may see it, whether or not its time has passed. */
   private reachable(item: Item | undefined, t: MemoryOptions): MemoryItem | null {
     if (item?.status !== 'active' || !this.visible(item, t)) return null;
+    const projects =
+      t.work_projects === true && t.work_id !== undefined ? this.workProjects(t.work_id) : null;
     const own = this.sources(item.id).every((source) => {
       const original = JSON.parse(source.options) as MemoryOptions;
+      const projectOk =
+        !original.project_id ||
+        (projects !== null
+          ? projects.includes(original.project_id)
+          : original.project_id === t.project_id);
       return (
-        (!original.project_id || original.project_id === t.project_id) &&
+        projectOk &&
         (!(item.scope === 'session' && original.work_id) || original.work_id === t.work_id)
       );
     });
@@ -307,6 +359,116 @@ export class MemoryService {
     return { block: memoryBlock(items), items, omitted };
   }
   /**
+   * Select memories for one of the five writing entries (`draft | continue | rewrite | suggest | fill`).
+   * Unions memories across all active projects of `workId`, excludes `inferred` memories, and
+   * excludes personal memories whenever any active linked project has `inherit = false`.
+   */
+  selectForWork(
+    workId: string,
+    _entry: Exclude<MemoryEntry, 'bot' | 'home' | 'conversation'>,
+    mode: WritingMemoryMode | undefined,
+    text: string,
+  ): WorkMemorySelection {
+    if (this.isolated || mode === 'off' || !this.active({ scope: 'work', scope_id: workId })) {
+      return { notes: [], items: [], omitted: 0, block: '', rules: [], facts: [] };
+    }
+    const turn: Turn = {
+      ref: '',
+      channel: 'manual',
+      work_id: workId,
+      work_projects: true,
+      memory_mode: 'normal',
+      text,
+    };
+    const eligible = this.eligible(turn);
+    const { items, omitted } = selectMemories(eligible, {
+      inferred: false,
+      ranked: this.local.rank(text, eligible).map((i) => i.id),
+    });
+    const notes = items.map((item, n) => ({ alias: memoryAlias(n), item }));
+    const rules = notes.flatMap(({ alias, item }) =>
+      parseRules(item.content, {
+        alias,
+        scope: item.scope,
+        valid_from: item.valid_from,
+        basis: item.basis,
+      }),
+    );
+    const facts = items
+      .filter((i) => i.kind === 'fact' && i.basis === 'explicit')
+      .map((i) => i.content);
+    return { notes, items, omitted, block: memoryBlock(items), rules, facts };
+  }
+  /** Record the trace of a writing job (`ref = 'job:' + jobId`). */
+  traceWork(
+    jobId: string,
+    workId: string,
+    entry: Exclude<MemoryEntry, 'bot' | 'home' | 'conversation'>,
+    mode: WritingMemoryMode | undefined,
+    selection: WorkMemorySelection,
+  ) {
+    this.traces.record(
+      `job:${jobId}`,
+      jobId,
+      entry,
+      options({
+        work_id: workId,
+        work_projects: true,
+        memory_mode: mode ?? 'normal',
+        omitted: selection.omitted,
+      }),
+      selection.notes.map(({ alias, item }) => ({
+        kind: 'memory' as const,
+        id: item.id,
+        revision: String(item.revision),
+        title: '',
+        used: false,
+        alias,
+      })),
+    );
+  }
+  /** Rules parsed from the exact memories that were attached to `jobId`. */
+  rulesForJob(jobId: string): MemoryRule[] {
+    if (this.isolated) return [];
+    const rules: MemoryRule[] = [];
+    const seen = new Set<string>();
+    for (const trace of this.traces.ofJob(jobId)) {
+      if (trace.stale || trace.blocked) continue;
+      for (const i of trace.items) {
+        if (i.kind !== 'memory' || i.alias === null || seen.has(i.alias)) continue;
+        const item = this.getItem(i.id);
+        if (!item || !this.current(item) || this.reachable(item, trace.context) === null) continue;
+        seen.add(i.alias);
+        rules.push(
+          ...parseRules(item.content, {
+            alias: i.alias,
+            scope: item.scope,
+            valid_from: item.valid_from,
+            basis: item.basis,
+          }),
+        );
+      }
+    }
+    return rules;
+  }
+  /** Confirmed explicit facts (`kind === 'fact' && basis === 'explicit'`) attached to `jobId`. */
+  factsForJob(jobId: string): string[] {
+    if (this.isolated) return [];
+    const facts: string[] = [];
+    const seen = new Set<string>();
+    for (const trace of this.traces.ofJob(jobId)) {
+      if (trace.stale || trace.blocked) continue;
+      for (const i of trace.items) {
+        if (i.kind !== 'memory' || seen.has(i.id)) continue;
+        const item = this.getItem(i.id);
+        if (!item || !this.current(item) || this.reachable(item, trace.context) === null) continue;
+        seen.add(i.id);
+        if (item.kind === 'fact' && item.basis === 'explicit') facts.push(item.content);
+      }
+    }
+    return facts;
+  }
+  /**
    * The request `jobId` was given these memories, and its answer rests on
    * `read`. Being given a memory is not using it: see `noteUsed`.
    */
@@ -315,18 +477,25 @@ export class MemoryService {
     jobId: string,
     memories: readonly Pick<MemoryItem, 'id' | 'revision'>[],
     read: readonly MemoryUse[] = [],
+    omitted = 0,
   ) {
-    this.traces.record(t.ref, jobId, t.channel, options(t), [
-      ...read.map((use) => ({ ...use, used: true })),
-      ...memories.map((i, n) => ({
-        kind: 'memory' as const,
-        id: i.id,
-        revision: String(i.revision),
-        title: '',
-        used: false,
-        alias: memoryAlias(n),
-      })),
-    ]);
+    this.traces.record(
+      t.ref,
+      jobId,
+      t.channel,
+      options({ ...t, ...(omitted > 0 ? { omitted } : {}) }),
+      [
+        ...read.map((use) => ({ ...use, used: true })),
+        ...memories.map((i, n) => ({
+          kind: 'memory' as const,
+          id: i.id,
+          revision: String(i.revision),
+          title: '',
+          used: false,
+          alias: memoryAlias(n),
+        })),
+      ],
+    );
   }
   /**
    * The turn used these of the memories it was given: the model said so, or
@@ -343,6 +512,157 @@ export class MemoryService {
   /** How many memories the requests of a turn were given. */
   sent(ref: string): number {
     return this.traces.given(ref).length;
+  }
+  /** Whether any trace is recorded under `ref`. */
+  hasTrace(ref: string): boolean {
+    return this.traces.ofTurn(ref).length > 0;
+  }
+  /**
+   * Active memories attached to `ref` with `used = 0` (sent for reference, not
+   * reported/matched as used). Computed from traces so raw memory text is never
+   * persisted in job results.
+   */
+  sentUses(ref: string): MemoryUse[] {
+    if (this.isolated) return [];
+    const traces = this.traces.ofTurn(ref);
+    const usedIds = new Set<string>();
+    for (const trace of traces) {
+      for (const i of trace.items) {
+        if (i.used && i.kind === 'memory') usedIds.add(i.id);
+      }
+    }
+    const uses = new Map<string, MemoryUse>();
+    for (const trace of traces) {
+      if (trace.blocked) continue;
+      for (const { kind, id, revision, used } of trace.items) {
+        if (used || kind !== 'memory' || usedIds.has(id)) continue;
+        const item = this.getItem(id);
+        if (item?.status === 'active' && this.current(item) && this.reachable(item, trace.context))
+          uses.set(kind + ':' + id, { kind, id, title: item.content.slice(0, 64), revision });
+      }
+    }
+    return [...uses.values()];
+  }
+  /** How many eligible memories were omitted due to budget on `ref`. */
+  omitted(ref: string): number {
+    if (this.isolated) return 0;
+    let max = 0;
+    for (const trace of this.traces.ofTurn(ref)) {
+      if (!trace.blocked && (trace.context.omitted ?? 0) > max) max = trace.context.omitted ?? 0;
+    }
+    return max;
+  }
+  /** Store unmet rule summaries (never raw memory text) on a turn's trace. */
+  noteUnmet(ref: string, unmet: readonly MemoryUnmet[]) {
+    if (unmet.length === 0) return;
+    this.traces.patchContext(ref, { unmet: [...unmet] });
+  }
+  /** Active unmet rule summaries recorded on `ref`, dropping any forgotten/retracted memory. */
+  unmet(ref: string): MemoryUnmet[] {
+    if (this.isolated) return [];
+    const raw = this.traces.ofTurn(ref).flatMap((t) => t.context.unmet ?? []);
+    return this.filterUnmet(ref, raw);
+  }
+  /**
+   * Filter `unmet` entries against active, still-reachable memories of `ref`,
+   * and strip internal `alias` markers before returning to clients.
+   */
+  filterUnmet(ref: string, unmet: readonly MemoryUnmet[] | undefined): MemoryUnmet[] {
+    if (unmet === undefined || unmet.length === 0 || this.isolated) return [];
+    const activeAliases = new Set<string>();
+    for (const trace of this.traces.ofTurn(ref)) {
+      for (const i of trace.items) {
+        if (i.kind !== 'memory' || i.alias === null) continue;
+        const item = this.getItem(i.id);
+        if (
+          item?.status === 'active' &&
+          this.current(item) &&
+          this.reachable(item, trace.context) !== null &&
+          !(trace.blocked && Number(i.revision) !== item.revision)
+        ) {
+          activeAliases.add(i.alias);
+        }
+      }
+    }
+    const out: MemoryUnmet[] = [];
+    for (const u of unmet) {
+      if (u.alias !== undefined && !activeAliases.has(u.alias)) continue;
+      const clean: MemoryUnmet = {
+        content: u.content,
+        ...(u.actual === undefined ? {} : { actual: u.actual }),
+        ...(u.limit === undefined ? {} : { limit: u.limit }),
+      };
+      out.push(clean);
+    }
+    return out;
+  }
+  /**
+   * Attach live `memory_sent`, `memory_omitted` and filtered `memory_unmet` to
+   * a writing job's `result.json` at read time (hidden from external agent tokens).
+   */
+  decorateJob(job: AiJobRecord): AiJobRecord {
+    const raw = job.result?.json;
+    if (raw === null || raw === undefined || typeof raw !== 'object') return job;
+    const json = raw as Record<string, unknown>;
+    const type = json['type'];
+    if (type !== 'rewrite' && type !== 'platform_suggestions' && type !== 'platform_extract') {
+      return job;
+    }
+    const isAgent = currentPrincipal()?.kind === 'agent';
+    const ref = `job:${job.id}`;
+    const keepUnmet = (value: unknown): { memory_unmet?: MemoryUnmet[] } => {
+      if (isAgent || !Array.isArray(value)) return {};
+      const filtered = this.filterUnmet(ref, value as MemoryUnmet[]);
+      return filtered.length === 0 ? {} : { memory_unmet: filtered };
+    };
+    const stripMarks = (obj: Record<string, unknown>): Record<string, unknown> => {
+      const copy = { ...obj };
+      delete copy['memory_sent'];
+      delete copy['memory_unmet'];
+      delete copy['memory_omitted'];
+      return copy;
+    };
+    let decorated: Record<string, unknown> = {
+      ...stripMarks(json),
+      ...keepUnmet(json['memory_unmet']),
+    };
+    if (type === 'platform_extract') {
+      if (Array.isArray(json['fields'])) {
+        decorated['fields'] = (json['fields'] as Record<string, unknown>[]).map((f) => ({
+          ...stripMarks(f),
+          ...keepUnmet(f['memory_unmet']),
+        }));
+      }
+      if (Array.isArray(json['work_fields'])) {
+        decorated['work_fields'] = (json['work_fields'] as Record<string, unknown>[]).map((f) => ({
+          ...stripMarks(f),
+          ...keepUnmet(f['memory_unmet']),
+        }));
+      }
+    } else if (type === 'platform_suggestions' && Array.isArray(json['platforms'])) {
+      decorated['platforms'] = (json['platforms'] as Record<string, unknown>[]).map((p) => {
+        const next = { ...p };
+        for (const key of ['titles', 'summaries', 'tags'] as const) {
+          if (Array.isArray(p[key])) {
+            next[key] = (p[key] as Record<string, unknown>[]).map((c) => ({
+              ...stripMarks(c),
+              ...keepUnmet(c['memory_unmet']),
+            }));
+          }
+        }
+        return next;
+      });
+    }
+    if (!isAgent) {
+      const sent = this.sentUses(ref);
+      const omitted = this.omitted(ref);
+      if (sent.length > 0) decorated = { ...decorated, memory_sent: sent };
+      if (omitted > 0) decorated = { ...decorated, memory_omitted: omitted };
+    }
+    return {
+      ...job,
+      result: job.result === null ? null : { ...job.result, json: decorated },
+    };
   }
   /** The revision of a memory the author still has, else null. */
   revision(id: string): number | null {
@@ -1259,13 +1579,23 @@ export class MemoryService {
     this.ledger.close();
   }
   list(): MemoryState {
-    const items = this.isolated
-      ? []
-      : this.db
-          .prepare<[], Item>('SELECT * FROM memory_items ORDER BY rowid DESC')
-          .all()
-          .map((i) => this.hydrate(i))
-          .filter((i) => i !== null);
+    const items = (
+      this.isolated
+        ? []
+        : this.db
+            .prepare<[], Item>('SELECT * FROM memory_items ORDER BY rowid DESC')
+            .all()
+            .map((i) => this.hydrate(i))
+            .filter((i) => i !== null)
+    ).map((i) => ({
+      ...i,
+      rules: parseRules(i.content, {
+        alias: i.id,
+        scope: i.scope,
+        valid_from: i.valid_from,
+        basis: i.basis,
+      }),
+    }));
     const views = this.isolated
       ? []
       : this.db
@@ -1294,6 +1624,10 @@ export class MemoryService {
       pending:
         this.db
           .prepare<[], { n: number }>("SELECT count(*) n FROM memory_outbox WHERE status='pending'")
+          .get()?.n ?? 0,
+      failed:
+        this.db
+          .prepare<[], { n: number }>("SELECT count(*) n FROM memory_outbox WHERE status='failed'")
           .get()?.n ?? 0,
       usage: this.db
         .prepare<[], MemoryState['usage']>(

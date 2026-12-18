@@ -1,8 +1,10 @@
 import { z } from 'zod';
-import { IdSchema as id } from './entities.js';
+import { IdSchema as id, PlatformSchema } from './entities.js';
 
 export const MemoryModeSchema = z.enum(['normal', 'read_only', 'off']);
 export type MemoryMode = z.infer<typeof MemoryModeSchema>;
+export const WritingMemoryModeSchema = z.enum(['normal', 'off']);
+export type WritingMemoryMode = z.infer<typeof WritingMemoryModeSchema>;
 export const MemoryScopeSchema = z.enum(['personal', 'project', 'work', 'session']);
 export type MemoryScope = z.infer<typeof MemoryScopeSchema>;
 export const MemoryUseSchema = z.object({
@@ -12,6 +14,58 @@ export const MemoryUseSchema = z.object({
   title: z.string(),
 });
 export type MemoryUse = z.infer<typeof MemoryUseSchema>;
+
+export const MemoryRuleFieldSchema = z.enum(['title', 'summary', 'tags', 'body']);
+export type MemoryRuleField = z.infer<typeof MemoryRuleFieldSchema>;
+export const MemoryForbidClassSchema = z.enum(['emoji', 'exclamation', 'dash', 'hashtag']);
+export type MemoryForbidClass = z.infer<typeof MemoryForbidClassSchema>;
+
+const ruleBase = {
+  alias: z.string(),
+  platform: PlatformSchema.nullable(),
+  field: MemoryRuleFieldSchema.nullable(),
+  scope: MemoryScopeSchema,
+  date: z.string(),
+};
+
+export const MemoryRuleSchema = z.discriminatedUnion('kind', [
+  z.object({
+    ...ruleBase,
+    kind: z.literal('max'),
+    value: z.number().int().positive(),
+  }),
+  z.object({
+    ...ruleBase,
+    kind: z.literal('forbid'),
+    terms: z.array(z.string()),
+    classes: z.array(MemoryForbidClassSchema),
+  }),
+  z.object({
+    ...ruleBase,
+    kind: z.literal('ending'),
+    text: z.string(),
+  }),
+]);
+export type MemoryRule = z.infer<typeof MemoryRuleSchema>;
+
+/**
+ * A hard memory rule that remained unmet after rewrites (QC-280).
+ * `content` holds only a short canonical rule summary, never raw memory text.
+ */
+export const MemoryUnmetSchema = z.object({
+  alias: z.string().optional(),
+  content: z.string(),
+  actual: z.number().int().nonnegative().optional(),
+  limit: z.number().int().nonnegative().optional(),
+});
+export type MemoryUnmet = z.infer<typeof MemoryUnmetSchema>;
+
+export const MemoryResultMarks = {
+  memory_sent: z.array(MemoryUseSchema).optional(),
+  memory_unmet: z.array(MemoryUnmetSchema).optional(),
+  memory_omitted: z.number().int().nonnegative().optional(),
+};
+
 export const MemoryOptions = {
   memory_mode: MemoryModeSchema.optional(),
   project_id: id.optional(),
@@ -49,6 +103,7 @@ export const MemoryItemSchema = z.object({
   sources: z.array(
     z.object({ id, type: z.string(), ref: z.string(), text: z.string(), event_at: z.string() }),
   ),
+  rules: z.array(MemoryRuleSchema).optional(),
 });
 export type MemoryItem = z.infer<typeof MemoryItemSchema>;
 export const MemoryStateSchema = z.object({
@@ -65,6 +120,7 @@ export const MemoryStateSchema = z.object({
   ),
   policies: z.array(z.object({ project_id: id, inherit: z.boolean() })),
   pending: z.number(),
+  failed: z.number().int().nonnegative().optional(),
   background: z.boolean(),
   backfill: z.boolean(),
   quarantined: z.boolean(),

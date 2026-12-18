@@ -26,6 +26,9 @@ import {
   type ExtractFieldResult,
   type ExtractPublishDataRequest,
   type ExtractPublishDataResult,
+  type MemoryRule,
+  type MemoryRuleField,
+  type MemoryUnmet,
   type NoMaterialDetails,
   type Platform,
   type PublishField,
@@ -34,12 +37,16 @@ import {
   type WorkDetail,
   type WorkTextField,
   type WorkTextFieldResult,
+  type WritingMemoryMode,
 } from '@qiu-creator/contracts';
 import { FrontMatterError, writeWorkSource } from '@qiu-creator/domain';
 import { detectLanguage } from '@qiu-creator/domain/search';
 import { z } from 'zod';
 import type { AssetService } from '../assets/asset-service.js';
+import { currentPrincipal } from '../auth/actor-context.js';
 import { ServiceError } from '../errors.js';
+import { activeRules } from '../memory/rules.js';
+import type { MemoryService, WorkMemorySelection } from '../memory/service.js';
 import type { VariantService } from '../variants/variant-service.js';
 import { convertPlain } from '../works/text-script.js';
 import { isTypedWork } from '../works/typed-media.js';
@@ -66,6 +73,7 @@ import {
 import { withLayout } from './content.js';
 import { prose, resolveLanguage, splitCredits, withCredits } from './language.js';
 import {
+  contextChanged,
   isAbort,
   outputLimit,
   ProviderError,
@@ -113,6 +121,7 @@ type Patch = Partial<
     | 'over_target'
     | 'shortened'
     | 'credits'
+    | 'memory_unmet'
   >
 >;
 
@@ -144,7 +153,18 @@ interface Plan {
   blocked: NoMaterialDetails | null;
   /** Pictures would go to a model that cannot see them. */
   noVision: boolean;
+  selection: WorkMemorySelection;
+  memoryMode: WritingMemoryMode;
 }
+
+const EMPTY_MEMORY_SELECTION: WorkMemorySelection = {
+  notes: [],
+  items: [],
+  omitted: 0,
+  block: '',
+  rules: [],
+  facts: [],
+};
 
 /**
  * AI filling of 發布資料 (QC-138「從正文提取」, rebuilt for QC-266): one job for
@@ -164,6 +184,7 @@ export class ExtractAiService {
     private readonly assets: AssetService,
     private readonly material: FillMaterialService,
     private readonly videos: VideoAiService,
+    private readonly memory?: MemoryService,
   ) {
     ai.registerExecutor('platform_extract', (ctx) => this.execute(ctx));
     ai.registerFinalizer('platform_extract', (output) => {
@@ -173,20 +194,35 @@ export class ExtractAiService {
     });
   }
 
+  private memoryMode(requested: WritingMemoryMode | undefined): WritingMemoryMode {
+    return currentPrincipal()?.kind === 'agent' || requested === 'off' ? 'off' : 'normal';
+  }
+
+  private selectMemory(workId: string, mode: WritingMemoryMode, text: string): WorkMemorySelection {
+    if (this.memory === undefined || mode === 'off') return EMPTY_MEMORY_SELECTION;
+    return this.memory.selectForWork(workId, 'fill', mode, text);
+  }
+
   create(
     workId: string,
     body: ExtractPublishDataRequest,
     /** All its calls together, the tries after a failure too. */
     ceiling?: Ceiling,
   ): { job: AiJobRecord; budget: AiBudgetStatus; in_progress: boolean } {
-    const { request, task, estimate } = this.checked(this.plan(workId, body));
+    const { request, task, estimate, selection, memoryMode } = this.checked(
+      this.plan(workId, body),
+    );
     if (task.analyze_video === undefined) {
-      return this.ai.submitOnce(request, {
+      const submitted = this.ai.submitOnce(request, {
         task,
         estimate,
         maxAttempts: 1,
         ...(ceiling === undefined ? {} : { remoteState: { ceiling } }),
       });
+      if (!submitted.in_progress) {
+        this.memory?.traceWork(submitted.job.id, workId, 'fill', memoryMode, selection);
+      }
+      return submitted;
     }
     // Nothing is uploaded for a fill that could not run afterwards.
     this.ai.assertReady(request.provider);
@@ -195,12 +231,16 @@ export class ExtractAiService {
       work_id: workId,
       ...(resolution === undefined ? {} : { resolution }),
     });
-    return this.ai.submitOnce(request, {
+    const submitted = this.ai.submitOnce(request, {
       task: { ...task, analyze_video: { ...task.analyze_video, job_id: analysis.job.id } },
       estimate,
       maxAttempts: 1,
       remoteState: { started: !analysis.cached && !analysis.in_progress, ceiling },
     });
+    if (!submitted.in_progress) {
+      this.memory?.traceWork(submitted.job.id, workId, 'fill', memoryMode, selection);
+    }
+    return submitted;
   }
 
   private checked(plan: Plan): Plan {
@@ -306,8 +346,17 @@ export class ExtractAiService {
     const slots = slotsOf(targets, workFields);
     const pictures = req.use_images !== false && usesPictures(mode) && slots.length > 0;
     const material = this.material.collect(workId, { pictures });
+    const memoryMode = this.memoryMode(req.memory_mode);
+    const selection = this.selectMemory(workId, memoryMode, material.words);
     const asks = slots.map((slot) =>
-      this.ask(work, slot, mode, req.target_chars, req.source_text ?? this.ownText(workId, slot)),
+      this.ask(
+        work,
+        slot,
+        mode,
+        req.target_chars,
+        req.source_text ?? this.ownText(workId, slot),
+        selection.rules,
+      ),
     );
     const analyse =
       req.analyze_video !== undefined && material.videoId !== null && material.video === null
@@ -371,9 +420,14 @@ export class ExtractAiService {
       ...(analyse === undefined ? {} : { analyze_video: analyse }),
       ...(explicit ? { explicit: true } : {}),
       ...(bases === undefined ? {} : { base_values: bases }),
+      ...(memoryMode === 'off' ? { memory_mode: 'off' as const } : {}),
     };
     const images = material.images.length;
-    const prompt = fillPrompt(asks, material.text, { thin: missing !== null, images });
+    const prompt = fillPrompt(asks, material.text, {
+      thin: missing !== null,
+      images,
+      memory: selection.block,
+    });
     if (prompt.length > MAX_PROMPT_CHARS) {
       throw new ServiceError(413, 'payload_too_large', 'the text is too long to send to AI', {
         max_chars: MAX_PROMPT_CHARS,
@@ -394,7 +448,17 @@ export class ExtractAiService {
     const calls = asks.length === 0 ? 0 : 1 + MAX_REWRITES;
     const estimate = this.worstCase(request, asks, calls, images);
     const noVision = images > 0 && !canSeeImages(req.provider, estimate.model);
-    return { request, task, calls, material, blocked, noVision, estimate };
+    return {
+      request,
+      task,
+      calls,
+      material,
+      blocked,
+      noVision,
+      estimate,
+      selection,
+      memoryMode,
+    };
   }
 
   /** Every call with the whole material, every answer as long as allowed. */
@@ -456,13 +520,38 @@ export class ExtractAiService {
     mode: FillMode,
     maxChars: number | undefined,
     current: string,
+    memoryRules: readonly MemoryRule[] = [],
+    wish = '',
   ): FillAsk {
+    const slotField: MemoryRuleField = slot.field === 'description' ? 'summary' : slot.field;
+    const slotPlatform: Platform | null = slot.platform === 'work' ? null : slot.platform;
+    const active =
+      memoryRules.length === 0
+        ? []
+        : activeRules(memoryRules, {
+            entry: 'fill',
+            platform: slotPlatform,
+            field: slotField,
+            requestText: wish,
+            ...(maxChars === undefined ? {} : { targetChars: maxChars }),
+          });
+    const memMax = active.find(
+      (r): r is Extract<MemoryRule, { kind: 'max' }> => r.kind === 'max',
+    )?.value;
     // 縮短 without a length still has to come out shorter than it was.
     const now = lengthOf(slot.field, current);
-    const max = maxChars ?? (mode === 'shorten' && now > 1 ? now - 1 : undefined);
+    const shortenMax =
+      mode === 'shorten' && now > 1
+        ? memMax === undefined
+          ? now - 1
+          : Math.min(now - 1, memMax)
+        : memMax;
+    const max = maxChars ?? shortenMax;
     const rule = slot.platform === 'work' ? (ruleOf(slot)?.max ?? null) : null;
     // Over the app's limit, and no shorter length asked for.
-    const fits = mode === 'shorten' && rule !== null && now > rule && (maxChars ?? rule) >= rule;
+    const fits = mode === 'shorten' && rule !== null && now > rule && (max ?? rule) >= rule;
+    const beforeText =
+      (mode === 'optimize' || mode === 'shorten') && current !== '' ? current : undefined;
     return {
       ...slot,
       mode,
@@ -470,6 +559,8 @@ export class ExtractAiService {
       ...(mode === 'fill' ? {} : { current }),
       ...(max === undefined ? {} : { maxChars: max }),
       ...(fits ? { fits } : {}),
+      ...(active.length === 0 ? {} : { memoryRules: active }),
+      ...(beforeText === undefined || active.length === 0 ? {} : { memoryBeforeText: beforeText }),
     };
   }
 
@@ -588,17 +679,48 @@ export class ExtractAiService {
     platform: Platform,
     field: TextField,
     written: string | string[],
+    memoryContext?: {
+      rules?: readonly MemoryRule[];
+      block?: string;
+      wish?: string;
+      beforeText?: string;
+    },
   ): Promise<{
     value: string | string[];
     violation: Problem | null;
     refused: boolean;
     usage: AiTextResult['usage'];
+    memoryUnmet: MemoryUnmet[];
   }> {
     const usage = { input_tokens: 0, output_tokens: 0 };
     const work = this.works.get(workId);
-    const base: FillAsk = { platform, field, mode: 'fill', workType: work.type };
+    const wish = memoryContext?.wish ?? '';
+    const selection =
+      memoryContext?.rules !== undefined
+        ? { rules: memoryContext.rules, block: memoryContext.block ?? '' }
+        : this.selectMemory(workId, 'normal', wish);
+    const active = activeRules(selection.rules, {
+      entry: 'fill',
+      platform,
+      field,
+      requestText: wish,
+    });
+    const memMax = active.find(
+      (r): r is Extract<MemoryRule, { kind: 'max' }> => r.kind === 'max',
+    )?.value;
+    const base: FillAsk = {
+      platform,
+      field,
+      mode: 'fill',
+      workType: work.type,
+      ...(memMax === undefined ? {} : { maxChars: memMax }),
+      ...(active.length === 0 ? {} : { memoryRules: active }),
+      ...(memoryContext?.beforeText === undefined || active.length === 0
+        ? {}
+        : { memoryBeforeText: memoryContext.beforeText }),
+    };
     const [words, found] = this.credited(work, base, shown(written));
-    const credits = found !== '' && this.reserve(base, found) ? found : '';
+    const credits = found !== '' && this.reserve(base, found, memMax) ? found : '';
     let value = cleanValue(base, credits === '' ? written : words, undefined);
     let violation = problemOf(base, value, undefined);
     for (let n = 0; n < MAX_REWRITES && violation !== null; n += 1) {
@@ -609,7 +731,13 @@ export class ExtractAiService {
           model: ctx.job.model,
           // The conversation's value keeps its own language and script.
           system: fillSystem(null),
-          prompt: rewritePrompt([ask], this.material.collect(workId).text),
+          prompt: rewritePrompt(
+            [ask],
+            this.material.collect(workId).text,
+            0,
+            wish,
+            selection.block,
+          ),
           jsonSchema: fillSchema([ask]),
           maxOutputTokens: fillLimit(ctx.job.provider, [ask]),
           signal: ctx.signal,
@@ -628,11 +756,13 @@ export class ExtractAiService {
       value = next;
       violation = left;
     }
+    const refused = violation !== null && refusal(base, violation);
     return {
       value: credits === '' ? value : withCredits(shown(value), credits),
       violation,
-      refused: violation !== null && refusal(base, violation),
+      refused,
       usage,
+      memoryUnmet: violation !== null && !refused ? (violation.memoryUnmet ?? []) : [],
     };
   }
 
@@ -645,6 +775,14 @@ export class ExtractAiService {
     const mode: FillMode = task.another === true ? 'another' : (task.instruction ?? 'fill');
     const pictures = picturesFor(task);
     const material = this.material.collect(workId, { pictures });
+    const memoryMode: WritingMemoryMode = task.memory_mode ?? 'normal';
+    if (this.memory && !this.memory.canSend(ctx.job.id)) throw contextChanged();
+    const selection = this.selectMemory(
+      workId,
+      memoryMode,
+      [material.words, words.wish].filter(Boolean).join('\n'),
+    );
+    this.memory?.traceWork(ctx.job.id, workId, 'fill', memoryMode, selection);
     let hash = task.material_hash ?? material.hash;
     // What was asked is written from what the work said then, or not at all.
     const sourceIsCurrent = () => {
@@ -837,9 +975,9 @@ export class ExtractAiService {
         continue;
       }
       const [own, credits] = this.credited(work, slot, current);
-      const ask = this.ask(work, slot, mode, task.target_chars, own);
+      const ask = this.ask(work, slot, mode, task.target_chars, own, selection.rules, words.wish);
       if (credits !== '') {
-        if (this.reserve(ask, credits, task.target_chars)) kept.set(t, credits);
+        if (this.reserve(ask, credits, task.target_chars ?? ask.maxChars)) kept.set(t, credits);
         else leftOut.add(t);
       }
       asked.push({
@@ -901,7 +1039,11 @@ export class ExtractAiService {
           ...over,
         });
       } else {
-        await save(a.target, value, { over_target: true, ...over });
+        const unmet = best.violation.memoryUnmet ?? [];
+        await save(a.target, value, {
+          ...(best.violation.kind === 'memory' ? {} : { over_target: true, ...over }),
+          ...(unmet.length === 0 ? {} : { memory_unmet: unmet }),
+        });
       }
     };
     let room = fillLimit(ctx.job.provider, asked);
@@ -933,8 +1075,9 @@ export class ExtractAiService {
                     thin: material.missing !== null,
                     images: sent.length,
                     wish: words.wish,
+                    memory: selection.block,
                   })
-                : rewritePrompt(rewrites, material.text, sent.length, words.wish),
+                : rewritePrompt(rewrites, material.text, sent.length, words.wish, selection.block),
             ...(sent.length === 0 ? {} : { images: sent }),
             jsonSchema: fillSchema(asked),
             maxOutputTokens: room,
@@ -1038,6 +1181,13 @@ export class ExtractAiService {
       }
     }
 
+    const allUnmet = dedupeUnmet([
+      ...workFields.flatMap((f) => f.memory_unmet ?? []),
+      ...fields.flatMap((f) => f.memory_unmet ?? []),
+    ]);
+    if (allUnmet.length > 0) {
+      this.memory?.noteUnmet(`job:${ctx.job.id}`, allUnmet);
+    }
     const result: ExtractPublishDataResult = {
       type: 'platform_extract',
       platform: task.platform,
@@ -1055,6 +1205,7 @@ export class ExtractAiService {
         ? {}
         : { work_fields: workFields, before_work_revision: beforeWork }),
       ...(analysis === undefined ? {} : { analysis_job_id: analysis }),
+      ...(allUnmet.length === 0 ? {} : { memory_unmet: allUnmet }),
     };
     return { result, usage, model };
   }
@@ -1298,6 +1449,7 @@ function workText(work: WorkDetail, field: WorkTextField): string {
  * 縮短 that is no shorter, it may not.
  */
 function refusal(ask: FillAsk, problem: Problem): boolean {
+  if (problem.kind === 'memory') return false;
   if (
     problem.kind === 'empty' ||
     problem.kind === 'language' ||
@@ -1325,8 +1477,23 @@ function closer(a: Problem, b: Problem): boolean {
       >
     )[kind] ?? 0;
   if (rank(a) !== rank(b)) return rank(a) < rank(b);
-  const off = (p: Problem): number => (p.limit === null ? 0 : Math.abs(p.actual - p.limit));
-  return off(a) < off(b);
+  const off = (p: Problem): number =>
+    p.kind === 'memory' || p.limit === null ? 0 : Math.abs(p.actual - p.limit);
+  if (off(a) !== off(b)) return off(a) < off(b);
+  return (a.memoryUnmet?.length ?? 0) < (b.memoryUnmet?.length ?? 0);
+}
+
+function dedupeUnmet(items: readonly MemoryUnmet[]): MemoryUnmet[] {
+  const seen = new Set<string>();
+  const out: MemoryUnmet[] = [];
+  for (const u of items) {
+    const key = `${u.alias ?? ''}:${u.content}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(u);
+    }
+  }
+  return out;
 }
 
 /** The model's value as it would be published: no wrapping quotes, no #, one script. */

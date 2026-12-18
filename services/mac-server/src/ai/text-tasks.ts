@@ -18,6 +18,8 @@ import {
   type AiConcreteLanguage,
   type AiModelSource,
   type AiTask,
+  type MemoryRule,
+  type MemoryUnmet,
   type Platform,
   type Prompt,
   type PlatformSuggestionsRequest,
@@ -27,14 +29,20 @@ import {
   type RewriteRequest,
   type RewriteResult,
   type SuggestionField,
+  type TagsCandidate,
+  type TextCandidate,
   type TitleDirection,
   type VariantWarning,
   type WorkDetail,
   type WorkType,
+  type WritingMemoryMode,
 } from '@qiu-creator/contracts';
-import { detectLanguage } from '@qiu-creator/domain/search';
+import { detectLanguage, foldForSearch } from '@qiu-creator/domain/search';
 import { z } from 'zod';
+import { currentPrincipal } from '../auth/actor-context.js';
 import { ServiceError } from '../errors.js';
+import { activeRules, checkRules, ruleViolationScore } from '../memory/rules.js';
+import type { MemoryService, WorkMemorySelection } from '../memory/service.js';
 import type { VariantService } from '../variants/variant-service.js';
 import { convertMarkdown } from '../works/text-script.js';
 import type { WorkService } from '../works/work-service.js';
@@ -277,7 +285,19 @@ interface Prepared {
   task: AiTask;
   choice: ReturnType<typeof chooseModel>;
   library: Prompt | null;
+  selection: WorkMemorySelection;
+  entry: 'draft' | 'continue' | 'rewrite';
+  memoryMode: WritingMemoryMode;
 }
+
+const EMPTY_MEMORY_SELECTION: WorkMemorySelection = {
+  notes: [],
+  items: [],
+  omitted: 0,
+  block: '',
+  rules: [],
+  facts: [],
+};
 
 /** 接著往下寫 without a length. */
 const CONTINUE_CHARS = 500;
@@ -396,10 +416,11 @@ export class TextAiService {
     private readonly works: WorkService,
     private readonly variants: VariantService,
     private readonly prompts: PromptService,
+    private readonly memory?: MemoryService,
   ) {
-    ai.registerFinalizer('platform_suggestions', (output, task) => {
+    ai.registerFinalizer('platform_suggestions', (output, task, job) => {
       if (task.type !== 'platform_suggestions') throw providerError('invalid_output');
-      return { text: output.text, json: this.shapeSuggestions(output.json, task) };
+      return { text: output.text, json: this.shapeSuggestions(output.json, task, job.id) };
     });
     ai.registerReviewer('rewrite', (output, task, job) => {
       if (task.type !== 'rewrite' || job.work_id === null || job.source_revision === null) {
@@ -429,7 +450,26 @@ export class TextAiService {
       const asks = (text: string): boolean =>
         task.mode === 'draft' && kind === 'general' && asksBack(text, task.instruction ?? '');
       const handsBack = asks(made.text);
-      if (changes === null && parts.length === 0 && !short && !handsBack) return null;
+      const activeMemRules = this.activeRewriteRules(task, job.id);
+      const beforeText =
+        task.mode === 'draft' || task.continues === true
+          ? undefined
+          : source.slice(task.range.start, task.range.end);
+      const ruleViolations = checkRules(activeMemRules, made.text, {
+        field: 'body',
+        ...(beforeText === undefined ? {} : { beforeText }),
+      });
+      const firstDropped =
+        ruleViolations.length > 0 ? this.droppedInRewrite(task, source, made.text) : [];
+      if (
+        changes === null &&
+        parts.length === 0 &&
+        !short &&
+        !handsBack &&
+        ruleViolations.length === 0
+      ) {
+        return null;
+      }
       return {
         say: [
           ...(changes === null ? [] : [redoLine(changes)]),
@@ -444,6 +484,11 @@ export class TextAiService {
                 `上一次只寫了約 ${String(written)} 字，離 ${String(wanted)} 字太遠。重新寫完整的一篇：${kind === 'place' ? '把讀者原本的處境說具體' : '每個小節都寫滿，把讀者的處境、原因和事前準備說具體'}；不要替產品、店家、作者或客戶加資料沒有的事，也不要重複。`,
               ]
             : []),
+          ...(ruleViolations.length === 0
+            ? []
+            : [
+                `上一次的輸出不符合記憶規則：${ruleViolations.map((v) => v.feedback).join('；')}。請重新輸出符合規則的版本，同時保留完整內容與原有的圖片、連結，不得整段刪除內容。`,
+              ]),
         ].join('\n\n'),
         better: (second) => {
           const next = this.composed(second, task, source);
@@ -457,11 +502,28 @@ export class TextAiService {
           const lost = this.changes(task, source, next.full);
           if (changes !== null) return lost === null;
           if (lost !== null) return false;
-          if (this.leftOut(task, job.work_id ?? '', source, next.text).length > parts.length) {
+          const nextLeftOut = this.leftOut(task, job.work_id ?? '', source, next.text);
+          if (nextLeftOut.length > parts.length) {
+            return false;
+          }
+          if (
+            ruleViolations.length > 0 &&
+            this.droppedInRewrite(task, source, next.text).length > firstDropped.length
+          ) {
             return false;
           }
           if (handsBack && asks(next.text)) return false;
-          return !short || proseLength(next.text) > written;
+          if (short) return proseLength(next.text) > written;
+          if (parts.length > 0 && nextLeftOut.length < parts.length) return true;
+          if (handsBack && !asks(next.text)) return true;
+          if (ruleViolations.length > 0) {
+            const nextViolations = checkRules(activeMemRules, next.text, {
+              field: 'body',
+              ...(beforeText === undefined ? {} : { beforeText }),
+            });
+            return ruleViolationScore(nextViolations) < ruleViolationScore(ruleViolations);
+          }
+          return true;
         },
       };
     });
@@ -472,7 +534,7 @@ export class TextAiService {
           return output;
         }
         const source = this.works.revisionMarkdown(job.work_id, job.source_revision);
-        const sources = this.sourcesOf(task, job.work_id, source);
+        const sources = this.sourcesOf(task, job.work_id, source, job.id);
         if (sources === null) return output;
         const text = await grounded(
           stripFence(output).trim(),
@@ -497,9 +559,58 @@ export class TextAiService {
       }
       return {
         text: output.text,
-        json: this.shapeRewrite(output, task, job.work_id, job.source_revision),
+        json: this.shapeRewrite(output, task, job.work_id, job.source_revision, job.id),
       };
     });
+  }
+
+  private memoryMode(requested: WritingMemoryMode | undefined): WritingMemoryMode {
+    return currentPrincipal()?.kind === 'agent' || requested === 'off' ? 'off' : 'normal';
+  }
+
+  private selectMemory(
+    workId: string,
+    entry: 'draft' | 'continue' | 'rewrite' | 'suggest',
+    mode: WritingMemoryMode,
+    text: string,
+  ): WorkMemorySelection {
+    if (this.memory === undefined || mode === 'off') return EMPTY_MEMORY_SELECTION;
+    return this.memory.selectForWork(workId, entry, mode, text);
+  }
+
+  private activeRewriteRules(
+    task: Extract<AiTask, { type: 'rewrite' }>,
+    jobId: string,
+  ): MemoryRule[] {
+    const jobRules = this.memory?.rulesForJob(jobId) ?? [];
+    if (jobRules.length === 0) return [];
+    const entry =
+      task.mode === 'draft' ? 'draft' : task.continues === true ? 'continue' : 'rewrite';
+    const requestText = [
+      task.instruction ?? '',
+      task.tone ?? '',
+      this.prompts.wordsOf(task.prompt_id ?? null),
+    ]
+      .filter(Boolean)
+      .join('\n');
+    return activeRules(jobRules, {
+      entry,
+      platform: null,
+      field: 'body',
+      requestText,
+      ...(task.target_chars === undefined ? {} : { targetChars: task.target_chars }),
+    });
+  }
+
+  private droppedInRewrite(
+    task: Extract<AiTask, { type: 'rewrite' }>,
+    source: string,
+    after: string,
+  ): string[] {
+    if (task.mode === 'draft' || task.continues === true) return [];
+    const words = `${task.instruction ?? ''}\n${this.prompts.wordsOf(task.prompt_id ?? null)}`;
+    if (asksToDelete(words) || task.mode === 'shorten' || asksToShorten(words)) return [];
+    return droppedParts(source.slice(task.range.start, task.range.end), after);
   }
 
   suggest(
@@ -531,6 +642,13 @@ export class TextAiService {
           });
     const choice = chooseModel(req.provider, req.model, library);
     const existing = this.variants.liveRevisions(workId);
+    const memoryMode = this.memoryMode(req.memory_mode);
+    const selection = this.selectMemory(
+      workId,
+      'suggest',
+      memoryMode,
+      [work.title, ...work.tags, extra ?? '', work.markdown].join('\n'),
+    );
     const prompt = [
       '請為下列平台各寫候選：',
       ...platforms.map((p) => limitLine(p, fields, work.type)),
@@ -542,6 +660,7 @@ export class TextAiService {
       '',
       `作品標題：${work.title}`,
       ...(work.tags.length === 0 ? [] : [`作品標籤：${work.tags.join('、')}`]),
+      ...(selection.block === '' ? [] : [selection.block]),
       '<原文>',
       work.markdown,
       '</原文>',
@@ -554,6 +673,7 @@ export class TextAiService {
       count: req.count,
       ...(req.direction === undefined ? {} : { direction: req.direction }),
       variant_revisions: Object.fromEntries(platforms.map((p) => [p, existing.get(p) ?? null])),
+      ...(memoryMode === 'off' ? { memory_mode: 'off' as const } : {}),
       language,
       language_source: languageSource,
       model_source: choice.source,
@@ -579,6 +699,9 @@ export class TextAiService {
       },
       { task },
     );
+    if (!result.in_progress) {
+      this.memory?.traceWork(result.job.id, workId, 'suggest', memoryMode, selection);
+    }
     this.used('suggestions', choice, result.job.model, library);
     return result;
   }
@@ -626,8 +749,16 @@ export class TextAiService {
       source: [title, req.instruction ?? ''].join('\n'),
       interfaceLanguage: req.interface_language,
     });
+    const memoryMode = this.memoryMode(req.memory_mode);
+    const selection = this.selectMemory(
+      workId,
+      'draft',
+      memoryMode,
+      [title, req.instruction ?? ''].join('\n'),
+    );
     const prompt = [
       '為這篇作品寫第一版草稿。',
+      ...(selection.block === '' ? [] : [selection.block]),
       ...(title === '' ? [] : [`作品標題：${title}`]),
       ...(req.instruction === undefined ? [] : [`補充指令：${req.instruction}`]),
       ...lengthLine(req.target_chars, draftKind(title, req.instruction ?? '')),
@@ -646,11 +777,15 @@ export class TextAiService {
       model_source: choice.source,
       prompt_id: null,
       ...(req.target_chars === undefined ? {} : { target_chars: req.target_chars }),
+      ...(memoryMode === 'off' ? { memory_mode: 'off' as const } : {}),
     };
     return {
       choice,
       library: null,
       task,
+      selection,
+      entry: 'draft',
+      memoryMode,
       request: {
         provider: choice.provider,
         ...(choice.model === undefined ? {} : { model: choice.model }),
@@ -687,12 +822,20 @@ export class TextAiService {
       source: prose(source),
       interfaceLanguage: req.interface_language,
     });
+    const memoryMode = this.memoryMode(req.memory_mode);
+    const selection = this.selectMemory(
+      workId,
+      'continue',
+      memoryMode,
+      [work.title, req.instruction ?? '', source].join('\n'),
+    );
     const prompt = [
       '接著 <原文> 的結尾往下寫。',
       ...(work.title.trim() === '' ? [] : [`作品標題：${work.title}`]),
       ...(req.instruction === undefined ? [] : [`補充指令：${req.instruction}`]),
       `長度：最多約 ${String(req.target_chars ?? CONTINUE_CHARS)} 字；原文能支撐的內容寫完就停，不必湊字數。`,
       '',
+      ...(selection.block === '' ? [] : [selection.block, '']),
       '<原文>',
       source,
       '</原文>',
@@ -710,11 +853,15 @@ export class TextAiService {
       model_source: choice.source,
       prompt_id: null,
       ...(req.target_chars === undefined ? {} : { target_chars: req.target_chars }),
+      ...(memoryMode === 'off' ? { memory_mode: 'off' as const } : {}),
     };
     return {
       choice,
       library: null,
       task,
+      selection,
+      entry: 'continue',
+      memoryMode,
       request: {
         provider: choice.provider,
         ...(choice.model === undefined ? {} : { model: choice.model }),
@@ -746,8 +893,19 @@ export class TextAiService {
     workId: string,
     request: RewriteRequest,
   ): { job: AiJobRecord; budget: AiBudgetStatus; in_progress: boolean } {
-    const { choice, library, task, request: job } = this.prepare(workId, request);
+    const {
+      choice,
+      library,
+      task,
+      request: job,
+      selection,
+      entry,
+      memoryMode,
+    } = this.prepare(workId, request);
     const result = this.ai.submitOnce(job, { task });
+    if (!result.in_progress) {
+      this.memory?.traceWork(result.job.id, workId, entry, memoryMode, selection);
+    }
     this.used('rewrite', choice, result.job.model, library);
     return result;
   }
@@ -821,6 +979,13 @@ export class TextAiService {
           : MODE_INSTRUCTIONS[mode];
     const whole = req.selection === undefined;
     const keep = keepLine(target);
+    const memoryMode = this.memoryMode(req.memory_mode);
+    const selection = this.selectMemory(
+      workId,
+      'rewrite',
+      memoryMode,
+      [work.title, libraryText ?? '', req.instruction ?? '', target].join('\n'),
+    );
     const prompt = [
       modeLine,
       ...(mode !== 'custom' && libraryText !== null ? [`指令：${libraryText}`] : []),
@@ -830,6 +995,7 @@ export class TextAiService {
         : '只改寫 <要改寫的段落> 內的文字，輸出只包含改寫後的這一段；<原文> 是全文，僅供理解上下文。',
       ...keep,
       '',
+      ...(selection.block === '' ? [] : [selection.block, '']),
       '<原文>',
       source,
       '</原文>',
@@ -846,11 +1012,15 @@ export class TextAiService {
       language_source: languageSource,
       model_source: choice.source,
       prompt_id: library?.id ?? null,
+      ...(memoryMode === 'off' ? { memory_mode: 'off' as const } : {}),
     };
     return {
       choice,
       library,
       task,
+      selection,
+      entry: 'rewrite',
+      memoryMode,
       request: {
         provider: choice.provider,
         ...(choice.model === undefined ? {} : { model: choice.model }),
@@ -926,45 +1096,142 @@ export class TextAiService {
   private shapeSuggestions(
     json: unknown,
     task: Extract<AiTask, { type: 'platform_suggestions' }>,
+    jobId: string,
   ): PlatformSuggestionsResult {
     const parsed = RawSuggestionsSchema.safeParse(json);
     if (!parsed.success) throw providerError('invalid_output', 'unexpected suggestions shape');
     const raw = parsed.data;
+    const jobRules = this.memory?.rulesForJob(jobId) ?? [];
+    const requestText = this.prompts.wordsOf(task.prompt_id ?? null);
+    const allUnmet: MemoryUnmet[] = [];
+
+    const sortCandidates = <T extends { memory_unmet?: MemoryUnmet[] }>(list: T[]): T[] =>
+      [...list].sort(
+        (a, b) =>
+          ((a.memory_unmet?.length ?? 0) > 0 ? 1 : 0) - ((b.memory_unmet?.length ?? 0) > 0 ? 1 : 0),
+      );
+
+    const shapeTextCandidates = (
+      platform: Platform,
+      field: 'title' | 'summary',
+      texts: readonly string[],
+      baseWarnings: (text: string) => VariantWarning[],
+    ): TextCandidate[] => {
+      const active =
+        jobRules.length === 0
+          ? []
+          : activeRules(jobRules, { entry: 'suggest', platform, field, requestText });
+      const candidates = uniqueTexts(texts, task.count).map((text): TextCandidate => {
+        const warnings = [...baseWarnings(text)];
+        const violations = active.length === 0 ? [] : checkRules(active, text, { platform, field });
+        for (const v of violations) {
+          if (
+            v.rule.kind === 'max' &&
+            v.unmet.limit !== undefined &&
+            v.unmet.actual !== undefined
+          ) {
+            const code = field === 'title' ? 'title_too_long' : 'summary_too_long';
+            const label = field === 'title' ? '標題' : '簡介';
+            if (!warnings.some((w) => w.limit <= (v.unmet.limit ?? Infinity))) {
+              warnings.push({
+                code,
+                field,
+                limit: v.unmet.limit,
+                actual: v.unmet.actual,
+                message: `${label}共 ${String(v.unmet.actual)} 字，超過記憶上限 ${String(v.unmet.limit)} 字`,
+              });
+            }
+          }
+        }
+        const unmet = violations.map((v) => v.unmet);
+        allUnmet.push(...unmet);
+        return {
+          text,
+          warnings,
+          ...(unmet.length === 0 ? {} : { memory_unmet: unmet }),
+        };
+      });
+      return sortCandidates(candidates);
+    };
+
+    const shapeTagsCandidates = (
+      platform: Platform,
+      sets: readonly (readonly string[])[],
+      baseWarnings: (tags: string[]) => VariantWarning[],
+    ): TagsCandidate[] => {
+      const active =
+        jobRules.length === 0
+          ? []
+          : activeRules(jobRules, { entry: 'suggest', platform, field: 'tags', requestText });
+      const candidates = sets
+        .map(cleanTags)
+        .filter((tags) => tags.length > 0)
+        .slice(0, task.count)
+        .map((tags): TagsCandidate => {
+          const warnings = [...baseWarnings(tags)];
+          const violations =
+            active.length === 0 ? [] : checkRules(active, tags, { platform, field: 'tags' });
+          for (const v of violations) {
+            if (
+              v.rule.kind === 'max' &&
+              v.unmet.limit !== undefined &&
+              v.unmet.actual !== undefined &&
+              !warnings.some((w) => w.limit <= (v.unmet.limit ?? Infinity))
+            ) {
+              warnings.push({
+                code: 'too_many_tags',
+                field: 'tags',
+                limit: v.unmet.limit,
+                actual: v.unmet.actual,
+                message: `標籤共 ${String(v.unmet.actual)} 個，超過記憶上限 ${String(v.unmet.limit)} 個`,
+              });
+            }
+          }
+          const unmet = violations.map((v) => v.unmet);
+          allUnmet.push(...unmet);
+          return {
+            tags,
+            warnings,
+            ...(unmet.length === 0 ? {} : { memory_unmet: unmet }),
+          };
+        });
+      return sortCandidates(candidates);
+    };
+
+    const platforms = task.platforms.map((platform) => {
+      const entry = raw[platform] ?? {};
+      const check = (title: string, body: string, tags: string[]): VariantWarning[] =>
+        checkVariantLimits(platform, { title, body, tags, image_asset_ids: [] });
+      return {
+        platform,
+        ...(task.fields.includes('title')
+          ? {
+              titles: shapeTextCandidates(platform, 'title', entry.titles ?? [], (text) =>
+                pick(check(text, '', []), 'title'),
+              ),
+            }
+          : {}),
+        ...(task.fields.includes('summary')
+          ? {
+              summaries: shapeTextCandidates(platform, 'summary', entry.summaries ?? [], (text) =>
+                pick(check('', text, []), 'body'),
+              ),
+            }
+          : {}),
+        ...(task.fields.includes('tags')
+          ? {
+              tags: shapeTagsCandidates(platform, entry.tags ?? [], (tags) =>
+                pick(check('', '', tags), 'tags'),
+              ),
+            }
+          : {}),
+      };
+    });
+    const dedupedUnmet = dedupeUnmet(allUnmet);
     return {
       type: 'platform_suggestions',
-      platforms: task.platforms.map((platform) => {
-        const entry = raw[platform] ?? {};
-        const check = (title: string, body: string, tags: string[]): VariantWarning[] =>
-          checkVariantLimits(platform, { title, body, tags, image_asset_ids: [] });
-        return {
-          platform,
-          ...(task.fields.includes('title')
-            ? {
-                titles: uniqueTexts(entry.titles ?? [], task.count).map((text) => ({
-                  text,
-                  warnings: pick(check(text, '', []), 'title'),
-                })),
-              }
-            : {}),
-          ...(task.fields.includes('summary')
-            ? {
-                summaries: uniqueTexts(entry.summaries ?? [], task.count).map((text) => ({
-                  text,
-                  warnings: pick(check('', text, []), 'body'),
-                })),
-              }
-            : {}),
-          ...(task.fields.includes('tags')
-            ? {
-                tags: (entry.tags ?? [])
-                  .map(cleanTags)
-                  .filter((tags) => tags.length > 0)
-                  .slice(0, task.count)
-                  .map((tags) => ({ tags, warnings: pick(check('', '', tags), 'tags') })),
-              }
-            : {}),
-        };
-      }),
+      platforms,
+      ...(dedupedUnmet.length === 0 ? {} : { memory_unmet: dedupedUnmet }),
       ...(task.language === undefined ? {} : { language: task.language }),
       ...(task.language_source === undefined ? {} : { language_source: task.language_source }),
       ...(task.model_source === undefined ? {} : { model_source: task.model_source }),
@@ -984,9 +1251,26 @@ export class TextAiService {
     sourceRevision: string,
     jobId: string,
   ): RewriteResult {
-    const drafted = inScript(stripFence(output).trim(), task.language);
+    let drafted = inScript(stripFence(output).trim(), task.language);
     if (drafted === '') throw providerError('invalid_output', 'empty draft');
+    const active = this.activeRewriteRules(task, jobId);
+    const ending = active.find(
+      (r): r is Extract<MemoryRule, { kind: 'ending' }> => r.kind === 'ending',
+    );
+    if (ending !== undefined) {
+      const stripEnd = (s: string): string =>
+        foldForSearch(s)
+          .trim()
+          .replace(/[。.！!？?~～]+$/u, '');
+      if (!stripEnd(drafted).endsWith(stripEnd(ending.text))) {
+        drafted = `${drafted}\n\n${inScript(ending.text, task.language)}`;
+      }
+    }
     const text = `${drafted}\n`;
+    const unmet = checkRules(active, text, {
+      field: 'body',
+      ...(ending === undefined ? {} : { beforeText: ending.text }),
+    }).map((v) => v.unmet);
     // QC-161 G9b: only text the user wrote stops a draft. A title, status or
     // tags changed meanwhile moved the revision on, but the text is still
     // blank: write on the latest revision, keeping that title.
@@ -1015,6 +1299,7 @@ export class TextAiService {
           : { status: 'written', reason: null, revision_id: written.current_revision_id },
       ...(short === undefined ? {} : { short }),
       ...(changes === null ? {} : { references: changes }),
+      ...(unmet.length === 0 ? {} : { memory_unmet: dedupeUnmet(unmet) }),
       ...(task.language === undefined ? {} : { language: task.language }),
       ...(task.language_source === undefined ? {} : { language_source: task.language_source }),
       ...(task.model_source === undefined ? {} : { model_source: task.model_source }),
@@ -1026,6 +1311,7 @@ export class TextAiService {
     task: Extract<AiTask, { type: 'rewrite' }>,
     workId: string,
     sourceRevision: string,
+    jobId: string,
   ): RewriteResult {
     const source = this.works.revisionMarkdown(workId, sourceRevision);
     const composed = this.composed(output.text, task, source);
@@ -1044,6 +1330,13 @@ export class TextAiService {
     if (composed === null) throw providerError('invalid_output', 'nothing was written');
     const { text, full } = composed;
     const changes = this.changes(task, source, full);
+    const active = this.activeRewriteRules(task, jobId);
+    const beforeText =
+      task.continues === true ? undefined : source.slice(task.range.start, task.range.end);
+    const unmet = checkRules(active, text, {
+      field: 'body',
+      ...(beforeText === undefined ? {} : { beforeText }),
+    }).map((v) => v.unmet);
     return {
       type: 'rewrite',
       source_revision: sourceRevision,
@@ -1051,6 +1344,7 @@ export class TextAiService {
       range: task.range,
       full_markdown: full,
       ...(changes === null ? {} : { references: changes }),
+      ...(unmet.length === 0 ? {} : { memory_unmet: dedupeUnmet(unmet) }),
       ...(task.language === undefined ? {} : { language: task.language }),
       ...(task.language_source === undefined ? {} : { language_source: task.language_source }),
       ...(task.model_source === undefined ? {} : { model_source: task.model_source }),
@@ -1075,9 +1369,11 @@ export class TextAiService {
     task: Extract<AiTask, { type: 'rewrite' }>,
     workId: string,
     source: string,
+    jobId?: string,
   ): string | null {
     if (!saysNew(task)) return null;
-    return [this.works.get(workId).title, task.instruction ?? '', source].join('\n');
+    const facts = jobId === undefined ? [] : (this.memory?.factsForJob(jobId) ?? []);
+    return [this.works.get(workId).title, task.instruction ?? '', ...facts, source].join('\n');
   }
 
   /** What shortening took out whole, unless the author asked for that. Asked again once, not refused. */
@@ -1119,4 +1415,17 @@ export class TextAiService {
     text = `${lead}${text}${trail}`;
     return { text, full: source.slice(0, task.range.start) + text + source.slice(task.range.end) };
   }
+}
+
+function dedupeUnmet(items: readonly MemoryUnmet[]): MemoryUnmet[] {
+  const seen = new Set<string>();
+  const out: MemoryUnmet[] = [];
+  for (const u of items) {
+    const key = `${u.alias ?? ''}:${u.content}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(u);
+    }
+  }
+  return out;
 }

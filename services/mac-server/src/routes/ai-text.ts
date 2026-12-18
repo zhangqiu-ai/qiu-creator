@@ -39,7 +39,7 @@ const submitResponses = {
 };
 
 const DEDUPE_NOTE =
-  ' An identical request (same work, parameters and `source_revision`) already queued or running returns that job with `in_progress: true`; nothing is sent or charged again. Supports `Idempotency-Key`: the same key and body return the original job as it is now (`Idempotent-Replayed: true`), the same key with a different body is 422.';
+  ' Applicable author memories are attached unless `memory_mode: "off"`. An identical request (same work, parameters and `source_revision`) already queued or running returns that job with `in_progress: true`; nothing is sent or charged again. Supports `Idempotency-Key`: the same key and body return the original job as it is now (`Idempotent-Replayed: true`), the same key with a different body is 422.';
 
 /**
  * Text AI on a work (QC-022), owner token only. Both endpoints queue an AI

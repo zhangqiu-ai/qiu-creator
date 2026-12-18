@@ -1,4 +1,5 @@
 import type { MemoryItem, MemoryScope } from '@qiu-creator/contracts';
+import { parseRules } from './rules.js';
 
 /** What one request may carry (memory architecture v3, 7.2). */
 export const MEMORY_MAX_ITEMS = 60;
@@ -6,7 +7,6 @@ export const MEMORY_MAX_CHARS = 6000;
 
 const NARROW_FIRST: readonly MemoryScope[] = ['session', 'work', 'project', 'personal'];
 const BASIS: readonly MemoryItem['basis'][] = ['explicit', 'verified_result', 'inferred'];
-const HARD = /\d+\s*(?:字|個|个|條|条|句)|不要|不得|禁止|必須|必须|一律|只能/u;
 
 export interface MemorySelection {
   /** In the order they are written: narrow to wide, newest first. */
@@ -35,7 +35,7 @@ export function selectMemories(
   );
   const place = new Map(options.ranked.map((id, i) => [id, i]));
   const rank = (i: MemoryItem): number[] => [
-    i.kind === 'constraint' || HARD.test(i.content) ? 0 : 1,
+    parseRules(i.content, i).length > 0 ? 0 : 1,
     NARROW_FIRST.indexOf(i.scope),
     BASIS.indexOf(i.basis),
     place.get(i.id) ?? place.size,

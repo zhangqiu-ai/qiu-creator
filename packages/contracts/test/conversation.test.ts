@@ -155,6 +155,15 @@ describe('conversation contracts (QC-208)', () => {
     };
     expect(ConversationMessageSchema.parse(message).result?.kind).toBe('body');
     expect(
+      ConversationMessageSchema.parse({
+        ...message,
+        memory_used: [],
+        memory_sent: [{ id: ID, revision: '1', kind: 'memory', title: '短句' }],
+        memory_unmet: [{ content: '正文最多 100 字', actual: 120, limit: 100 }],
+        memory_omitted: 3,
+      }).memory_omitted,
+    ).toBe(3);
+    expect(
       ConversationStreamEventSchema.parse({
         type: 'delta',
         work_id: ID,

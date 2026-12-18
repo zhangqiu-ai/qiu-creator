@@ -1,4 +1,4 @@
-import { MemoryUseSchema, MemoryOptions } from './memory.js';
+import { MemoryOptions, MemoryResultMarks, MemoryUseSchema } from './memory.js';
 import { z } from 'zod';
 import {
   AiBudgetStatusSchema,
@@ -261,6 +261,7 @@ export type ConversationConflict = z.infer<typeof ConversationConflictSchema>;
 
 export const ConversationMessageSchema = z.object({
   memory_used: z.array(MemoryUseSchema).optional(),
+  ...MemoryResultMarks,
   id: IdSchema,
   work_id: IdSchema,
   /** Order in the conversation (increasing; never reused after a clear). */

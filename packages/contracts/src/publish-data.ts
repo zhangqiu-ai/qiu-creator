@@ -5,6 +5,7 @@ import { AiLanguageRequestShape } from './ai-prompts.js';
 import { PLATFORM_COVER_RATIOS } from './ai-images.js';
 import { ReferenceChangesSchema } from './ai-text.js';
 import { IdSchema, PlatformSchema, type Platform } from './entities.js';
+import { MemoryResultMarks, WritingMemoryModeSchema } from './memory.js';
 import {
   CoverCropSchema,
   PLATFORM_LIMITS,
@@ -135,6 +136,8 @@ export const ExtractPublishDataRequestSchema = z
     source_text: z.string().trim().min(1).max(5000).optional(),
     /** QC-266: false: do not send the pictures of an image work (default: send them). */
     use_images: z.boolean().optional(),
+    /** QC-280: `off` skips author memories for this single run (default: `normal`). */
+    memory_mode: WritingMemoryModeSchema.optional(),
   })
   .refine(
     (r) =>
@@ -229,6 +232,7 @@ export const WorkTextFieldResultSchema = z.object({
   references: ReferenceChangesSchema.optional(),
   /** QC-268, conversation only: the author gave this text, and it had to be shortened to fit. */
   shortened: z.boolean().optional(),
+  ...MemoryResultMarks,
 });
 export type WorkTextFieldResult = z.infer<typeof WorkTextFieldResultSchema>;
 
@@ -274,6 +278,7 @@ export const ExtractFieldResultSchema = z.object({
   credits: z.enum(['added', 'left_out']).optional(),
   /** QC-268, conversation only: the author gave this text, and it had to be shortened to fit. */
   shortened: z.boolean().optional(),
+  ...MemoryResultMarks,
 });
 export type ExtractFieldResult = z.infer<typeof ExtractFieldResultSchema>;
 
@@ -365,6 +370,7 @@ export const ExtractPublishDataResultSchema = z.object({
   before_work_revision: IdSchema.optional(),
   /** `analyze_video`: the analysis job this run waited for; its result stays, also when filling fails. */
   analysis_job_id: IdSchema.optional(),
+  ...MemoryResultMarks,
 });
 export type ExtractPublishDataResult = z.infer<typeof ExtractPublishDataResultSchema>;
 

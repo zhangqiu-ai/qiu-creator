@@ -6,6 +6,8 @@ import {
   ruleViolation,
   WORK_TEXT_RULES,
   type AiConcreteLanguage,
+  type MemoryRule,
+  type MemoryUnmet,
   type Platform,
   type PlatformFieldRule,
   type ReferenceChanges,
@@ -16,6 +18,7 @@ import {
 import { droppedParts, opening, partsOf } from './content.js';
 import { languageRule, PLATFORM_NAMES } from './language.js';
 import { asksToDelete, keepLine, redoLine, referenceChanges } from './references.js';
+import { checkRules } from '../memory/rules.js';
 
 /**
  * The words AI filling uses (QC-266). One call writes every field of every
@@ -47,14 +50,21 @@ export type FillAsk = Slot & {
   wish?: string;
   /** The credits of its music follow it, added by the app. */
   credits?: boolean;
+  /** Active author memory rules for this slot (QC-280). */
+  memoryRules?: readonly MemoryRule[];
+  /** Pre-rewrite field text for exempting pre-existing forbidden terms on optimize/shorten. */
+  memoryBeforeText?: string;
 };
 
 /** Why a value has to be written again: a rule, the wrong language, or its lines run together. */
 export type Problem = Omit<RuleViolation, 'kind'> & {
-  kind: RuleViolation['kind'] | 'language' | 'layout' | 'references' | 'content';
+  kind: RuleViolation['kind'] | 'language' | 'layout' | 'references' | 'content' | 'memory';
   /** `content`: the paragraphs, headings and list items that are gone. */
   dropped?: string[];
   references?: ReferenceChanges;
+  /** `memory` (or length + forbid): prompt feedback and safe unmet summaries (QC-280). */
+  memoryFeedback?: string;
+  memoryUnmet?: MemoryUnmet[];
 };
 
 export type RewriteAsk = FillAsk & {
@@ -152,14 +162,46 @@ export function problemOf(
       return { kind: 'content', limit: null, actual, dropped };
     }
   }
-  if (ask.platform !== 'work') {
-    return ruleViolation(ask.platform, ask.field, value, {
-      ...(ask.workType === undefined ? {} : { workType: ask.workType }),
-      ...(ask.maxChars === undefined ? {} : { maxChars: ask.maxChars }),
-    });
+  const baseProblem: Problem | null =
+    ask.platform !== 'work'
+      ? ruleViolation(ask.platform, ask.field, value, {
+          ...(ask.workType === undefined ? {} : { workType: ask.workType }),
+          ...(ask.maxChars === undefined ? {} : { maxChars: ask.maxChars }),
+        })
+      : (() => {
+          const max = limitOf(ask);
+          return max !== null && actual > max ? { kind: 'too_long', limit: max, actual } : null;
+        })();
+  const memViolations =
+    ask.memoryRules === undefined || ask.memoryRules.length === 0
+      ? []
+      : checkRules(ask.memoryRules, value, {
+          platform: ask.platform === 'work' ? null : ask.platform,
+          field: ask.field === 'description' ? 'summary' : ask.field,
+          ...(ask.memoryBeforeText === undefined ? {} : { beforeText: ask.memoryBeforeText }),
+        });
+  if (baseProblem !== null) {
+    if (memViolations.length === 0) return baseProblem;
+    const forbidFeedback = memViolations
+      .filter((v) => v.rule.kind === 'forbid')
+      .map((v) => v.feedback)
+      .join('；');
+    return {
+      ...baseProblem,
+      ...(forbidFeedback === '' ? {} : { memoryFeedback: forbidFeedback }),
+      memoryUnmet: memViolations.map((v) => v.unmet),
+    };
   }
-  const max = limitOf(ask);
-  return max !== null && actual > max ? { kind: 'too_long', limit: max, actual } : null;
+  if (memViolations.length > 0) {
+    return {
+      kind: 'memory',
+      limit: memViolations[0]?.unmet.limit ?? null,
+      actual,
+      memoryFeedback: memViolations.map((v) => v.feedback).join('；'),
+      memoryUnmet: memViolations.map((v) => v.unmet),
+    };
+  }
+  return null;
 }
 
 export function fieldName({ platform, field }: Slot): string {
@@ -330,7 +372,12 @@ export function fillPrompt(
   asks: readonly FillAsk[],
   material: string,
   /** `thin`: the work has only a title and tags, and the user chose to go on. `images`: sent with it. */
-  { thin = false, images = 0, wish = '' }: { thin?: boolean; images?: number; wish?: string } = {},
+  {
+    thin = false,
+    images = 0,
+    wish = '',
+    memory = '',
+  }: { thin?: boolean; images?: number; wish?: string; memory?: string } = {},
 ): string {
   return [
     '依照素材，寫出下面每個平台要的欄位。',
@@ -343,6 +390,7 @@ export function fillPrompt(
     ]),
     '',
     ...(images === 0 ? [] : [pictureLine(images)]),
+    ...(memory === '' ? [] : [memory]),
     '<素材>',
     material,
     '</素材>',
@@ -384,12 +432,14 @@ function problem(field: Slot['field'], v: Problem): string {
       return '原文有分段和換行，你把它們接成了一行。從 <目前> 的原文重做一次，換行和分段照留';
     case 'too_long':
     case 'too_many':
-      return `實際 ${String(v.actual)} ${unit}，上限 ${limit} ${unit}，至少要減 ${String(v.actual - (v.limit ?? 0))} ${unit}`;
+      return `實際 ${String(v.actual)} ${unit}，上限 ${limit} ${unit}，至少要減 ${String(v.actual - (v.limit ?? 0))} ${unit}${v.memoryFeedback === undefined ? '' : `；${v.memoryFeedback}`}`;
     case 'characters':
       return `用了平台不接受的字元：${v.characters ?? ''}，請換掉`;
     case 'too_short':
     case 'too_few':
       return `實際 ${String(v.actual)} ${unit}，至少要 ${limit} ${unit}`;
+    case 'memory':
+      return v.memoryFeedback ?? '不符合記憶規則，請重寫';
   }
 }
 
@@ -399,6 +449,7 @@ export function rewritePrompt(
   material: string,
   images = 0,
   wish = '',
+  memory = '',
 ): string {
   return [
     asks.every((a) => a.violation.kind === 'content')
@@ -430,6 +481,7 @@ export function rewritePrompt(
     ]),
     '',
     ...(images === 0 ? [] : [pictureLine(images)]),
+    ...(memory === '' ? [] : [memory]),
     '<素材>',
     material,
     '</素材>',
