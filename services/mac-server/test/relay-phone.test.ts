@@ -15,7 +15,8 @@ import { AI_NOTICE_VERSION, type ChangeEvent } from '@qiu-creator/contracts';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { fixedPower } from '../src/power/power-source.js';
-import { FakeAiServer, ok } from './fake-ai.js';
+import { says, uses } from './bot-steps.js';
+import { FakeAiServer } from './fake-ai.js';
 import { mp4Bytes } from './fixtures.js';
 import { startTestServer, TEST_TOKEN, type TestServer } from './helpers.js';
 import { freePort, Frps, hasFrp, tunnelCertificates, tunnelImport } from './support/frp.js';
@@ -201,18 +202,11 @@ describe.skipIf(!hasFrp || process.platform !== 'darwin')('from the phone to the
       await s.client.ai.consent('openai', AI_NOTICE_VERSION);
       ai.script(
         'openai',
-        ok(
-          'openai',
-          JSON.stringify({
-            action: 'draft',
-            title: '河流',
-            markdown: '河水向東。',
-            reply: '',
-            prepare: false,
-            watch: false,
-            platforms: [],
-          }),
-        ),
+        uses([
+          'article_create',
+          { title: '河流', markdown: '河水向東。', author_words: '起草一篇關於河流的文章' },
+        ]),
+        says('寫好了。'),
       );
       const { app } = await enrolled(s, port);
       const sent = await app.bot.send({
