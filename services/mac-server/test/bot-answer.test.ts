@@ -130,17 +130,25 @@ describe('suggestions', () => {
   it('are only for what the tools can do', () => {
     expect(
       suggestions(
-        ['看看這篇的播放量', '發布到小紅書', '把狀態改成待發布', '看看還沒發的', '看看還沒發的'],
+        [
+          '看看這篇的播放量',
+          '發布到小紅書',
+          '永久刪掉這篇',
+          '把狀態改成待發布',
+          '看看還沒發的',
+          '看看還沒發的',
+        ],
         none,
         '這週發了什麼',
       ),
-    ).toEqual(['看看還沒發的']);
+    ).toEqual(['把狀態改成待發布', '看看還沒發的']);
     const fine = ['把第二段刪掉', '最後一段移到前面', '各個狀態有幾件'];
     expect(suggestions(fine, none, '')).toEqual(fine);
-    expect(suggestions(['刪掉這篇', '放進旅行項目', '移到回收站'], none, '')).toEqual([]);
-    // Only half of it can be done: the cover is the author's.
-    expect(suggestions(['把封面和發布資料補齊', '補齊發布資料'], none, '')).toEqual([
-      '補齊發布資料',
+    expect(suggestions(['清空回收站', '上網搜一下資料'], none, '')).toEqual([]);
+    expect(suggestions(['放進旅行項目', '移到回收站', '把封面和發布資料補齊'], none, '')).toEqual([
+      '放進旅行項目',
+      '移到回收站',
+      '把封面和發布資料補齊',
     ]);
   });
   it('do not repeat the author, the cards or their buttons', () => {

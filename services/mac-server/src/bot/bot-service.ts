@@ -19,6 +19,7 @@ import {
   type BotTask,
   type BotUndoRequestSchema,
 } from '@qiu-creator/contracts';
+import { parseWorkSource } from '@qiu-creator/domain';
 import type { z } from 'zod';
 import type { AiChatAnswer } from '../ai/ai-service.js';
 import { outputLimit } from '../ai/provider.js';
@@ -29,7 +30,7 @@ import { notFound, ServiceError } from '../errors.js';
 import type { ChangeFeed } from '../events/change-feed.js';
 import { reportedMemories } from '../memory/prompt.js';
 import type { Turn } from '../memory/service.js';
-import type { WorkTrash } from '../works/work-trash.js';
+import { isTypedWork } from '../works/typed-media.js';
 import { bare } from './agent/authorize.js';
 import { editCard, fitting, picked } from './agent/cards.js';
 import { platformName, rowOf, rowsOf } from './agent/find.js';
@@ -76,7 +77,6 @@ type RetryInput = z.output<typeof BotRetryRequestSchema>;
 type UndoInput = z.output<typeof BotUndoRequestSchema>;
 
 interface Dependencies extends Services {
-  trash: WorkTrash;
   tokens: TokenService;
   feed: ChangeFeed;
   home: string;
@@ -1556,7 +1556,10 @@ export class BotService {
     const provider = this.provider(r);
     const writing = writes([r.task.text, ...r.joins.map((j) => j.text)].join('\n'), {
       read: Object.keys(r.seen).length > 0,
-      written: r.tools.some((x) => x.status === 'succeeded' && WHAT[x.name] !== undefined),
+      written: r.tools.some(
+        (x) =>
+          x.status === 'succeeded' && (x.name === 'article_create' || x.name === 'article_edit'),
+      ),
     });
     const effort = writing ? thinking.write : thinking.look;
     const step = {
@@ -1977,12 +1980,18 @@ export class BotService {
     const base = plans.find((x) => x.base !== undefined)?.base;
     const costs = plans.flatMap((x) => (x.cost_max_usd === undefined ? [] : [x.cost_max_usd]));
     const subject = plans.map((x) => x.subject).join('\n');
+    const cardWorks = plan.works ?? (row === null ? [] : [row]);
+    const cardTotal = plan.works_total ?? cardWorks.length;
+    const cardAction = one ? (plan.action ?? 'other') : 'other';
     return {
       data: {
         waiting_for_author: true,
-        note: `作者沒有明說要這樣做，所以還沒有做，已經顯示確認卡${
-          before === undefined ? '' : '，和這一篇先前提出的改動在同一張'
-        }。簡短說明打算改什麼，請作者決定；不要說已經完成。`,
+        note:
+          tool.level === 'confirm' || cardAction !== 'other'
+            ? '已經顯示確認卡，要等作者按確認才會執行。簡短說明打算做什麼，請作者決定；不要說已經完成。'
+            : `作者沒有明說要這樣做，所以還沒有做，已經顯示確認卡${
+                before === undefined ? '' : '，和這一篇先前提出的改動在同一張'
+              }。簡短說明打算改什麼，請作者決定；不要說已經完成。`,
       },
       detail: row?.title ?? plan.subject.slice(0, 60),
       propose: {
@@ -1996,11 +2005,11 @@ export class BotService {
           },
         },
         card: {
-          action: 'other',
+          action: cardAction,
           question: one ? plan.question : t('要這樣做嗎？', '要这样做吗？', 'Do all of this?'),
           subject,
-          works: row === null ? [] : [row],
-          works_total: row === null ? 0 : 1,
+          works: cardWorks,
+          works_total: cardTotal,
           when: null,
           next_run_at: null,
           effects: plans.flatMap((x) => x.effects),
@@ -2074,7 +2083,12 @@ export class BotService {
       const last = r.task.steps.at(-1);
       if (last) last.status = 'waiting';
     }
-    if (tool && tool.level !== 'read' && outcome.done?.every((d) => d.change.state === 'done'))
+    if (
+      tool &&
+      tool.level !== 'read' &&
+      (outcome.done?.length ?? 0) > 0 &&
+      outcome.done?.every((d) => d.change.state === 'done')
+    )
       r.made.push({ key, content: JSON.stringify(outcome.data) });
     this.compose(r);
   }
@@ -2311,13 +2325,16 @@ export class BotService {
     const cards: BotCard[] = [...(r.shown ?? [])];
     if (changes.length === 1 && only?.change.what === 'body' && only.change.state !== 'failed') {
       const { from_revision: from, to_revision: to } = only.change;
-      if (only.work !== null && from !== null && to !== null)
+      if (only.work !== null && from !== null && to !== null) {
+        const plain = (md: string) =>
+          isTypedWork(only.work?.type ?? '') ? parseWorkSource(md).body : md;
         cards.push(
           editCard(only.work, only.change, {
-            before: this.deps.works.revisionMarkdown(only.work.id, from),
-            after: this.deps.works.revisionMarkdown(only.work.id, to),
+            before: plain(this.deps.works.revisionMarkdown(only.work.id, from)),
+            after: plain(this.deps.works.revisionMarkdown(only.work.id, to)),
           }),
         );
+      }
     }
     if (cards.length === (r.shown ?? []).length)
       for (const id of new Set(changes.map((c) => c.work?.id ?? null)))
@@ -2528,7 +2545,19 @@ export class BotService {
 const WHAT: Readonly<Partial<Record<string, BotChange['what']>>> = {
   article_create: 'create',
   article_edit: 'body',
+  work_restore_version: 'restore',
+  works_update_meta: 'status',
+  works_trash: 'trash',
+  works_restore: 'restore',
+  project_create: 'project',
+  project_manage: 'project',
+  works_assign_projects: 'project',
+  project_groups_manage: 'project',
+  work_assets_manage: 'asset',
   platform_fill: 'platform',
+  platform_set: 'platform',
+  last_change_undo: 'restore',
+  job_retry: 'other',
   reminder_create: 'reminder',
   reminder_change: 'reminder',
   memory_save: 'memory',

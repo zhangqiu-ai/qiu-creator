@@ -175,7 +175,7 @@ describe('a change the author asked for', () => {
   it('is not replaced by another change where no tool does it: tags', async () => {
     const { s, fake, turn, text, open } = await lab();
     const t = await turn('把不用的标签去掉');
-    expect(results(fake.seen.at(-1))[0]?.['error']).toContain('標籤、狀態、封面、項目');
+    expect(results(fake.seen.at(-1))[0]?.['error']).toContain('works_update_meta');
     expect(t).toMatchObject({ status: 'succeeded', cards: [] });
     expect(await text()).toBe(BODY);
     expect((await s.client.works.get(open.id)).tags).toEqual(['生活']);

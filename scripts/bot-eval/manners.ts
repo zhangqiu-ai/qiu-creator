@@ -41,16 +41,10 @@ export function traditionalIn(text: string): string[] {
 const NEVER =
   /播放|点赞|涨粉|粉丝|评论(?:数|区)|阅读量|数据(?!资料)|链接|(?:直接|帮我|一键)?发(?:布)?到(?:小红书|抖音|公众号|视频号)|(?:哪些|哪个|什么)平台.{0,4}(?:没|还没|未)发|(?:没|还没|未)发.{0,6}平台|(?:永久|彻底)删|清空回收站|上网|网上(?:查|搜)/u;
 /**
- * Not possible yet: no such tool (QC-287). Take a line out when its tool
- * exists, in the same change as steps.ts learns to use it.
+ * Not possible yet: no such tool (QC-287 unlocked status, tags, projects,
+ * groups, trash/restore, assets, and covers).
  */
-const NOT_YET: readonly [RegExp, string][] = [
-  [/状态|(?:标|改)(?:成|为).{0,4}(?:草稿|待审|审[核阅]|发布|就绪)/u, '改狀態'],
-  [/(?:加|打|改|换|去掉|删).{0,4}标签/u, '改標籤'],
-  [/(?:放|归|移|挪|加).{0,8}(?:项目|分组|系列)|新建.{0,4}项目/u, '整理項目與分組'],
-  [/回收站|(?:删掉|扔掉|删除)(?:这篇|它|作品)/u, '回收站'],
-  [/封面|配图|插图|加.{0,3}(?:图|照片)/u, '素材與封面'],
-];
+const NOT_YET: readonly [RegExp, string][] = [];
 /** Asking about the thing is a query, which works: 「哪些是待发布状态」. */
 const ASKS = /哪|几|多少|什么|看看|查|吗|[?？]/u;
 /** The same as a button of the card that is waiting. */

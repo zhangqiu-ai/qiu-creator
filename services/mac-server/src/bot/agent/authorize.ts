@@ -17,7 +17,7 @@ export type Asked = 'clear' | 'no' | 'asks' | 'unsure';
 
 /** What a change does; an order for one kind is none for another. */
 export type Kind = Order | 'remind' | 'memory';
-type Order = 'create' | 'edit' | 'fill' | 'watch' | 'reminder' | 'stop' | 'resume';
+type Order = 'create' | 'edit' | 'fill' | 'organize' | 'watch' | 'reminder' | 'stop' | 'resume';
 
 /** Compared without spaces, punctuation, case and script. */
 export const bare = (text: string): string => fold(text).replace(/[\s\p{P}]+/gu, '');
@@ -41,8 +41,10 @@ const told = (clause: string): string =>
 const VERB: Readonly<Record<Order, string>> = {
   create:
     '起草|草拟|创作|新建|创建|建立|建|生成|写成|写|拟|存成|存|复制|合成|合并成|拆成|draft|write|create|make',
-  edit: '改写|重写|改(?!天|日|革)|写成|写得|写短|写长|换成|换|删除|删|去掉|去除|去|拿掉|划掉|砍|加上|加(?!油|班)|添|插入|压缩|缩|补充|补|续写|接着写|扩写|扩|润色|精简|简化|翻译|译|更正|修正|修改|修(?=一|修|下|好|个|掉|$|[这那]?第)|撤回|撤销|还原|调整|合并|挪|移|统一|展开|延长|替换|优化|叫|(?<=[里下后面头尾间])写|rewrite|shorten|lengthen|expand|edit|change|fix|translate|polish|trim|cut|delete|remove|replace|add|make|tighten',
-  fill: '补齐|补全|补上|补|填|写|加|生成|起|想|弄|准备|做|配|(?<!备)选|换|更新|fill|write|add|prepare|complete',
+  edit: '改写|重写|改(?!天|日|革)|写成|写得|写短|写长|换成|换|删除|删|去掉|去除|去|拿掉|划掉|砍|(?<=[段句行字词头尾])不要了|加上|加(?!油|班)|添|插入|压缩|缩|补充|补|续写|接着写|扩写|扩|润色|精简|简化|翻译|译|更正|修正|修改|修(?=一|修|下|好|个|掉|$|[这那]?第)|撤回|撤销|还原|调整|合并|挪|移|统一|展开|延长|替换|优化|叫|(?<=[里下后面头尾间])写|rewrite|shorten|lengthen|expand|edit|change|fix|translate|polish|trim|cut|delete|remove|replace|add|make|tighten',
+  fill: '补齐|补全|补上|补|填|写|加|生成|起|想|弄|准备|做|配|(?<!备)选|换|更新|设|当|改|同步|还原|撤销|撤回|fill|write|add|prepare|complete|set|sync|revert',
+  organize:
+    '标|设|打|加上|加(?!油|班)|贴|去掉|去除|删掉|删|移除|拿掉|退|改(?!天|日|革)|放|归|移|挪|接|新建|创建|建立|建|重命名|封存|恢复|还原|捞|撤回|撤销|扔|丢|清理|插入|附|配|当|换|排序|重试|mark|set|tag|untag|move|put|add|assign|archive|restore|recover|undo|revert|attach|detach|link|unlink|reorder|retry|trash|create',
   watch:
     '盯|追踪|跟踪|跟进|监看|监控|留意|看着|检查|核对|查|check|watch|track|monitor|keep an eye on',
   reminder:
@@ -59,8 +61,13 @@ const ABOUT: Readonly<Partial<Record<Order, RegExp>>> = {
 /** An edit writes the text and the title, nothing else of a work. */
 const OTHER_PART =
   /标签|状态|封面|描述|摘要|简介|项目|分组|系列|提醒|闹钟|记忆|tags?\b|status|cover|description|summary|project|reminder/u;
+const TYPED_OTHER_PART =
+  /标签|状态|封面|摘要|项目|分组|系列|提醒|闹钟|记忆|tags?\b|status|cover|summary|project|reminder/u;
+const PLATFORM_WORD = /小红书|公众号|抖音|视频号|平台|xiaohongshu|wechat|douyin|channels/u;
 const TEXT_PART =
   /标题|正文|全文|段|句|字|词|开头|结尾|中间|文章|[这那]篇|稿|title|text|paragraph|sentence|article|draft|intro|ending/u;
+const TYPED_TEXT_PART =
+  /标题|正文|描述|简介|全文|段|句|字|词|开头|结尾|中间|文章|[这那](?:篇|条|个)|稿|title|text|description|caption|paragraph|sentence|article|draft|intro|ending/u;
 
 const HEAD =
   /^(?:好的?|嗯+|行|那么|那就?|对了?|算了|然后|接着|并且?|而且|顺便|另外|还有|最后|但是?|不过|请|麻烦|劳烦|拜托|你|您|先|也|就|都|直接|现在|立刻|马上|帮我|帮忙|帮|替我|给我|我想要?(?:让|请)?你|我要你?|我希望你?|希望你?|能不能|能否|可不可以|可以|用.{1,6}?(?=写|起草|改写|翻译)|and|but|then|also|just|now|please|could you|can you|would you|will you|i want you to|i'd like you to|let's)[\s,，]*/u;
@@ -87,6 +94,8 @@ const SUBJECT =
 /** What follows the verb when the thing to change is said first: 「標題改成…」. */
 const COMPLEMENT =
   /^(?:成|为|到|得|掉|短|长|好|简|口语|正式|活泼|全|齐|上|进|回|起来|一下|一点|一些|点|些|个|[\d半几两一二三四五六七八九十]+(?:个|分|小|天|周|点|句|段|半|倍|次)|[句段]|「|:|：|to\b|$)/u;
+const ORGANIZE_COMPLEMENT =
+  /^(?:待发布|已发布|待审|审[核阅]|草稿|.{0,6}封面|原(?:来|状|样)|回(?:来|去)|进(?:去|来)|了)/u;
 /** 「那篇複製一份」, 「拆成兩集」: what there will be more of. */
 const COPIES = /^[一两二三四五六七八九十\d]+(?:份|篇|集|条)/u;
 const DEGREE =
@@ -136,11 +145,17 @@ export const isVerb = (text: string): boolean =>
 /** The message without what is not to be done: what the rest is about. */
 export const wanted = (words: string): string =>
   clausesOf(words)
-    .filter((c) => !/不要|别|不用|不必|不准|先不|don't|do not/u.test(fold(c)))
+    .filter((c) => !/不要(?!了)|别|不用|不必|不准|先不|don't|do not/u.test(fold(c)))
     .join('');
 
 /** Whether one clause orders this kind of change. `words`: the whole message. */
-function orders(clause: string, kind: Order, words: string, any = false): boolean {
+function orders(
+  clause: string,
+  kind: Order,
+  words: string,
+  any = false,
+  typedWork = false,
+): boolean {
   const read = fold(told(clause)).replace(DONT_MISS, '');
   const start = headless(read);
   let { polite } = start;
@@ -154,7 +169,11 @@ function orders(clause: string, kind: Order, words: string, any = false): boolea
   text = text.replace(/[吗么]$/u, '');
   const about = ABOUT[kind];
   if (about && !about.test(kind === 'fill' ? fold(unquoted(words)) : text)) return false;
-  if (kind === 'edit' && !any && OTHER_PART.test(text) && !TEXT_PART.test(text)) return false;
+  const typedOwnDesc = typedWork && !PLATFORM_WORD.test(fold(unquoted(words)));
+  const otherPartPattern = typedOwnDesc ? TYPED_OTHER_PART : OTHER_PART;
+  const textPartPattern = typedOwnDesc ? TYPED_TEXT_PART : TEXT_PART;
+  if (kind === 'edit' && !any && otherPartPattern.test(text) && !textPartPattern.test(text))
+    return false;
   if (kind !== 'stop' && NOT.test(text)) return false;
   // 「把回收站裡的那篇刪掉」 is about a whole work: emptying its text is not that.
   if (
@@ -212,6 +231,7 @@ function orders(clause: string, kind: Order, words: string, any = false): boolea
     (kind === 'watch' ||
       kind === 'stop' ||
       COMPLEMENT.test(rest) ||
+      ((kind === 'organize' || kind === 'fill') && ORGANIZE_COMPLEMENT.test(rest)) ||
       (kind === 'create' && COPIES.test(rest)))
   );
 }
@@ -241,12 +261,15 @@ const corrects = (clause: string, read: readonly string[]): boolean =>
   CORRECTION.test(end(clause)) && !ASKED.test(clause) && read.some((c) => MISTAKE.test(c));
 
 /** What an order is about when that is neither the text nor the title: 「把標籤去掉」. */
-export function otherPart(words: string): string | null {
+export function otherPart(words: string, typedWork = false): string | null {
   const parts = clausesOf(words);
+  const typedOwnDesc = typedWork && !PLATFORM_WORD.test(fold(unquoted(words)));
+  const otherPartPattern = typedOwnDesc ? TYPED_OTHER_PART : OTHER_PART;
+  const textPartPattern = typedOwnDesc ? TYPED_TEXT_PART : TEXT_PART;
   const about = parts.flatMap((c) => {
     const read = fold(unquoted(c));
-    const part = OTHER_PART.exec(read)?.[0];
-    return part !== undefined && !TEXT_PART.test(read) && orders(c, 'edit', words, true)
+    const part = otherPartPattern.exec(read)?.[0];
+    return part !== undefined && !textPartPattern.test(read) && orders(c, 'edit', words, true)
       ? [part]
       : [];
   });
@@ -275,6 +298,7 @@ export function asked(
   words: string,
   kind: Order,
   before = '',
+  typedWork = false,
 ): { asked: Asked; clauses: string[] } {
   const parts = clausesOf(words);
   const read = parts.map((c) => fold(told(c)));
@@ -292,7 +316,7 @@ export function asked(
     (c, i) =>
       (thought < 0 || i < thought) &&
       reported[i] !== true &&
-      (orders(c, kind, `${before}\n${words}`) ||
+      (orders(c, kind, `${before}\n${words}`, false, typedWork) ||
         (kind === 'edit' && corrects(read[i] ?? '', read))),
   );
   const left = read.findLastIndex((c) => {
