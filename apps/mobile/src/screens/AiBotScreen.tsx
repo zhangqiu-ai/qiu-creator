@@ -1000,7 +1000,13 @@ function AssistantSession({
           }
           const next = [
             ...turns,
-            { query: cleanText, reply: job.reply.trim(), memory_used: job.memory_used },
+            {
+              query: cleanText,
+              reply: job.reply.trim(),
+              memory_used: job.memory_used,
+              memory_sent: job.memory_sent,
+              memory_omitted: job.memory_omitted,
+            },
           ];
           reading.turns = next;
           setTurns(next);
@@ -1571,7 +1577,13 @@ function AssistantSession({
               <ChatMarkdownText text={item.text} color={colors.ink} />
             ))}
 
-          {!isAuthor && <Sources uses={item.memory_used} />}
+          {!isAuthor && (
+            <Sources
+              uses={item.memory_used}
+              sent={item.memory_sent}
+              omitted={item.memory_omitted}
+            />
+          )}
 
           {unwritten && (
             <View style={{ gap: 8, alignItems: 'flex-start' }}>
@@ -2098,7 +2110,11 @@ function AssistantSession({
                     </View>
                     <View style={[styles.homeAiBubble, { backgroundColor: aiBubbleBg }]}>
                       <ChatMarkdownText text={turn.reply} color={colors.ink} />
-                      <Sources uses={turn.memory_used} />
+                      <Sources
+                        uses={turn.memory_used}
+                        sent={turn.memory_sent}
+                        omitted={turn.memory_omitted}
+                      />
                     </View>
                   </View>
                 ))}

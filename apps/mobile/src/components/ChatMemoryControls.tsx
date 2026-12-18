@@ -1,5 +1,6 @@
 import { mt } from '../i18n/memory.ts';
 import { sourceName, citationLabel, displayDetail } from '../lib/memoryLabels';
+import { formatSourcesSummary, itemCountLabel } from '../lib/memoryUi';
 import { uuid } from 'expo';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
@@ -11,6 +12,7 @@ import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 import { Choices, ProjectChoice, Sheet, Note } from './MemoryFields';
 import { InsetRow, InsetSection } from './InsetGroup';
+import { MemorySettings } from './MemorySettings';
 
 export function useChatMemory(channel: string) {
   const { client } = useSession();
@@ -83,29 +85,37 @@ export function ChatMemoryControls({
 
 const sourcesRowStyle = { alignSelf: 'stretch', minWidth: 240 } as const;
 
-export function Sources({ uses }: { uses?: MemoryUse[] }) {
+export function Sources({
+  uses,
+  sent,
+  omitted,
+}: {
+  uses?: readonly MemoryUse[] | undefined;
+  sent?: number | readonly MemoryUse[] | undefined;
+  omitted?: number | undefined;
+}) {
   useLocale();
   const [open, setOpen] = useState(false);
+  const [sentExpanded, setSentExpanded] = useState(false);
+  const [manageOpen, setManageOpen] = useState(false);
   const {
     theme: { colors },
   } = useTheme();
-  if (!uses?.length) return null;
-  const title = uses.every((u) => u.kind === 'memory')
-    ? uses.length === 1
-      ? mt('oneMemory')
-      : mt('manyMemories', { count: uses.length })
-    : uses.length === 1
-      ? mt('oneSource')
-      : mt('manySources', { count: uses.length });
+  const summary = formatSourcesSummary({ uses, sent });
+  if (summary === null) return null;
+  const collapseSent = summary.sentItems.length > 5;
+  const omittedFooter =
+    omitted !== undefined && omitted > 0 ? mt('sourcesOmitted', { count: omitted }) : undefined;
   return (
     <>
       {/* The reply column aligns children to the start; without this the row shrinks to nothing. */}
       <View style={sourcesRowStyle}>
         <InsetRow
-          title={title}
+          title={summary.label}
           isLast
           chevron
           onPress={() => {
+            setSentExpanded(false);
             setOpen(true);
           }}
         />
@@ -117,7 +127,66 @@ export function Sources({ uses }: { uses?: MemoryUse[] }) {
             setOpen(false);
           }}
         >
-          {uses.map((use) => (
+          {summary.usedMemories.length > 0 && (
+            <InsetSection title={mt('sourcesUsedHeading')}>
+              {summary.usedMemories.map((use, idx) => (
+                <React.Fragment key={use.kind + use.id + use.revision}>
+                  <Text
+                    selectable
+                    style={{
+                      color: colors.ink,
+                      fontSize: 15,
+                      paddingHorizontal: 16,
+                      paddingTop: 12,
+                      paddingBottom: 4,
+                    }}
+                  >
+                    {displayDetail(use.title)}
+                  </Text>
+                  <SourceEvidence use={use} isLast={idx === summary.usedMemories.length - 1} />
+                </React.Fragment>
+              ))}
+            </InsetSection>
+          )}
+          {summary.sentItems.length > 0 ? (
+            <InsetSection
+              title={collapseSent ? undefined : mt('sourcesAlsoHeading')}
+              footer={omittedFooter}
+            >
+              {collapseSent && (
+                <InsetRow
+                  title={mt('sourcesAlsoHeading')}
+                  value={itemCountLabel(summary.sentItems.length)}
+                  chevron
+                  isLast={!sentExpanded}
+                  onPress={() => {
+                    setSentExpanded((v) => !v);
+                  }}
+                />
+              )}
+              {(!collapseSent || sentExpanded) &&
+                summary.sentItems.map((use, idx) => (
+                  <React.Fragment key={'sent:' + use.id + ':' + use.revision}>
+                    <Text
+                      selectable
+                      style={{
+                        color: colors.ink,
+                        fontSize: 15,
+                        paddingHorizontal: 16,
+                        paddingVertical: 11,
+                        borderTopWidth: collapseSent || idx > 0 ? 0.5 : 0,
+                        borderTopColor: colors.line,
+                      }}
+                    >
+                      {displayDetail(use.title)}
+                    </Text>
+                  </React.Fragment>
+                ))}
+            </InsetSection>
+          ) : omittedFooter !== undefined ? (
+            <Note>{omittedFooter}</Note>
+          ) : null}
+          {summary.usedFiles.map((use) => (
             <InsetSection
               key={use.kind + use.id + use.revision}
               title={citationLabel(use.kind, use.revision)}
@@ -125,16 +194,34 @@ export function Sources({ uses }: { uses?: MemoryUse[] }) {
               <Text selectable style={{ color: colors.ink, fontSize: 16, padding: 16 }}>
                 {displayDetail(use.title)}
               </Text>
-              <SourceEvidence use={use} />
+              <SourceEvidence use={use} isLast />
             </InsetSection>
           ))}
+          <InsetSection>
+            <InsetRow
+              title={mt('manageMemory')}
+              chevron
+              isLast
+              onPress={() => {
+                setOpen(false);
+                setManageOpen(true);
+              }}
+            />
+          </InsetSection>
         </Sheet>
+      )}
+      {manageOpen && (
+        <MemorySettings
+          onClose={() => {
+            setManageOpen(false);
+          }}
+        />
       )}
     </>
   );
 }
 
-function SourceEvidence({ use }: { use: MemoryUse }) {
+function SourceEvidence({ use, isLast = true }: { use: MemoryUse; isLast?: boolean }) {
   const { client } = useSession();
   const [detail, setDetail] = useState<string | MemoryItem['sources'] | null>();
   const [failed, setFailed] = useState(false);
@@ -170,7 +257,7 @@ function SourceEvidence({ use }: { use: MemoryUse }) {
   return (
     <InsetRow
       title={mt('viewSource')}
-      isLast
+      isLast={isLast}
       onPress={() => {
         void load()
           .then(setDetail)

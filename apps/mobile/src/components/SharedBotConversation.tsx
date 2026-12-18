@@ -756,7 +756,7 @@ function TaskReply({
               onOpen={onOpen}
             />
           )}
-          <Sources uses={task.memory_used} />
+          <Sources uses={task.memory_used} sent={task.memory_sent} omitted={task.memory_omitted} />
           {task.status === 'succeeded' &&
             cardsReady &&
             onSend !== undefined &&

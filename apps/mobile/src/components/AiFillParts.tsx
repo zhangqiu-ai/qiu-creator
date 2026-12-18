@@ -1,5 +1,5 @@
-import type { AiProviderStatus } from '@qiu-creator/contracts';
-import React from 'react';
+import type { AiProviderStatus, MemoryItem, MemoryUnmet } from '@qiu-creator/contracts';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -11,10 +11,13 @@ import {
 } from 'react-native';
 import { t } from '../i18n';
 import { af } from '../i18n/aiFill.ts';
+import { mt } from '../i18n/memory';
 import type { FieldOutcome, OutcomeKey } from '../lib/aiFill.ts';
+import { itemCountLabel } from '../lib/memoryUi';
 import { useTheme } from '../theme/theme';
 import { PlatformMark } from './PlatformMark';
 import { SymbolIcon } from './SymbolIcon';
+import { MemoryUseRow, UnmetNotice } from './WritingMemoryParts';
 
 /** The notice in the app's language; the server's own text only if it names no template. */
 function noticeText(status: AiProviderStatus): string {
@@ -85,6 +88,17 @@ export interface AiFieldBarProps {
   link?: boolean | undefined;
   /** Said before the press: what the button touches (e.g. the draft every platform shares). */
   note?: string | undefined;
+  /** Number of applicable memories for this field (text fields only, > 0 shows split menu). */
+  memoryCount?: number | undefined;
+  /** Whether this field's next AI call uses memory (default true). */
+  useMemory?: boolean | undefined;
+  onUseMemoryChange?: ((next: boolean) => void) | undefined;
+  /** Unmet memory preference notice to render below this field. */
+  unmet?: MemoryUnmet | null | undefined;
+  unmetField?: 'title' | 'summary' | 'tags' | 'body' | undefined;
+  unmetTargetLimit?: number | undefined;
+  onUnmetFix?: (() => void) | undefined;
+  onUnmetDismiss?: (() => void) | undefined;
 }
 
 /**
@@ -93,42 +107,95 @@ export interface AiFieldBarProps {
  */
 export function AiFieldBar(props: AiFieldBarProps): React.JSX.Element {
   const { theme } = useTheme();
-  const { colors, v2 } = theme;
-  const { outcome } = props;
+  const { colors, v2, hairline } = theme;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const { outcome, unmet } = props;
+  const showSplit =
+    props.memoryCount !== undefined &&
+    props.memoryCount > 0 &&
+    props.onUseMemoryChange !== undefined;
+  const useMemory = props.useMemory !== false;
+  // Warning merge rule: hide soft "比建議長" when a memory length notice is shown.
+  const hideSoftOver =
+    unmet !== null &&
+    unmet !== undefined &&
+    unmet.limit !== undefined &&
+    outcome?.key === 'written_over_target';
+  const visibleOutcome = hideSoftOver ? null : outcome;
   const tone =
-    outcome === null || outcome === undefined
+    visibleOutcome === null || visibleOutcome === undefined
       ? colors.ink3
-      : outcome.tone === 'ok'
+      : visibleOutcome.tone === 'ok'
         ? colors.ok
-        : outcome.tone === 'bad'
+        : visibleOutcome.tone === 'bad'
           ? colors.bad
           : colors.ink3;
   return (
     <View style={styles.bar}>
       <View style={styles.barRow}>
-        <Pressable
-          onPress={props.onPress}
-          disabled={props.busy || props.disabled === true}
-          accessibilityRole="button"
-          accessibilityState={{ busy: props.busy, disabled: props.busy || props.disabled === true }}
-          style={({ pressed }) => [
-            styles.aiBtn,
-            props.link === true && styles.aiBtnLink,
-            {
-              backgroundColor: props.link === true ? 'transparent' : `${v2.accentAi}26`,
-              opacity: pressed || props.busy || props.disabled === true ? 0.6 : 1,
-            },
-          ]}
-        >
-          {props.busy ? (
-            <ActivityIndicator size="small" color={v2.accentAi} />
-          ) : (
-            <SymbolIcon name="sparkles" size={14} color={v2.accentAi} />
+        <View style={styles.splitWrap}>
+          <Pressable
+            onPress={() => {
+              setMenuOpen(false);
+              props.onPress();
+            }}
+            disabled={props.busy || props.disabled === true}
+            accessibilityRole="button"
+            accessibilityState={{
+              busy: props.busy,
+              disabled: props.busy || props.disabled === true,
+            }}
+            style={({ pressed }) => [
+              styles.aiBtn,
+              props.link === true && styles.aiBtnLink,
+              showSplit && props.link !== true && styles.aiBtnSplitLeft,
+              {
+                backgroundColor: props.link === true ? 'transparent' : `${v2.accentAi}26`,
+                opacity: pressed || props.busy || props.disabled === true ? 0.6 : 1,
+              },
+            ]}
+          >
+            {props.busy ? (
+              <ActivityIndicator size="small" color={v2.accentAi} />
+            ) : (
+              <SymbolIcon name="sparkles" size={14} color={v2.accentAi} />
+            )}
+            <Text style={[styles.aiBtnText, { color: v2.accentAi }]}>
+              {props.busy ? af('btnBusy') : props.label}
+            </Text>
+          </Pressable>
+          {showSplit && (
+            <Pressable
+              onPress={() => {
+                setMenuOpen((v) => !v);
+              }}
+              disabled={props.busy || props.disabled === true}
+              accessibilityRole="button"
+              accessibilityLabel={mt('moreOptions')}
+              accessibilityState={{
+                expanded: menuOpen,
+                disabled: props.busy || props.disabled === true,
+              }}
+              hitSlop={6}
+              style={({ pressed }) => [
+                styles.splitToggle,
+                props.link === true && styles.splitToggleLink,
+                {
+                  backgroundColor: props.link === true ? 'transparent' : `${v2.accentAi}26`,
+                  borderLeftColor: props.link === true ? 'transparent' : `${v2.accentAi}40`,
+                  borderLeftWidth: props.link === true ? 0 : hairline,
+                  opacity: pressed || props.busy || props.disabled === true ? 0.6 : 1,
+                },
+              ]}
+            >
+              <SymbolIcon
+                name={menuOpen ? 'chevron.up' : 'chevron.down'}
+                size={12}
+                color={v2.accentAi}
+              />
+            </Pressable>
           )}
-          <Text style={[styles.aiBtnText, { color: v2.accentAi }]}>
-            {props.busy ? af('btnBusy') : props.label}
-          </Text>
-        </Pressable>
+        </View>
         {props.onUndo !== undefined && !props.busy && (
           <Pressable
             onPress={props.onUndo}
@@ -143,17 +210,46 @@ export function AiFieldBar(props: AiFieldBarProps): React.JSX.Element {
           </Pressable>
         )}
       </View>
+      {showSplit && menuOpen && (
+        <View
+          style={[
+            styles.splitMenu,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.line,
+              borderWidth: hairline,
+            },
+          ]}
+        >
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: useMemory }}
+            onPress={() => {
+              props.onUseMemoryChange?.(!useMemory);
+            }}
+            style={({ pressed }) => [styles.splitMenuRow, { opacity: pressed ? 0.65 : 1 }]}
+          >
+            <Text style={[styles.splitMenuLabel, { color: colors.ink }]}>{mt('useMyMemory')}</Text>
+            <View style={styles.splitMenuRight}>
+              <Text style={[styles.splitMenuMeta, { color: colors.ink3 }]}>
+                {useMemory ? itemCountLabel(props.memoryCount ?? 0) : mt('notThisTime')}
+              </Text>
+              {useMemory && <SymbolIcon name="checkmark" size={14} color={colors.accent} />}
+            </View>
+          </Pressable>
+        </View>
+      )}
       {props.note !== undefined && (
         <Text style={[styles.line, { color: colors.ink3 }]}>{props.note}</Text>
       )}
       <View style={styles.lineRow}>
-        {outcome !== null && outcome !== undefined && !props.busy && (
+        {visibleOutcome !== null && visibleOutcome !== undefined && !props.busy && (
           <>
             <Text style={[styles.line, { color: tone }]} numberOfLines={2}>
-              {outcomeLine(outcome)}
+              {outcomeLine(visibleOutcome)}
             </Text>
-            {outcome.key === 'over_limit' &&
-              outcome.candidate !== undefined &&
+            {visibleOutcome.key === 'over_limit' &&
+              visibleOutcome.candidate !== undefined &&
               props.onUseCandidate !== undefined && (
                 <Pressable
                   onPress={props.onUseCandidate}
@@ -165,7 +261,7 @@ export function AiFieldBar(props: AiFieldBarProps): React.JSX.Element {
                   </Text>
                 </Pressable>
               )}
-            {RETRYABLE.has(outcome.key) && outcome.candidate === undefined && (
+            {RETRYABLE.has(visibleOutcome.key) && visibleOutcome.candidate === undefined && (
               <Pressable
                 onPress={props.onRetry}
                 accessibilityRole="button"
@@ -177,6 +273,21 @@ export function AiFieldBar(props: AiFieldBarProps): React.JSX.Element {
           </>
         )}
       </View>
+      {unmet !== null &&
+        unmet !== undefined &&
+        props.unmetField !== undefined &&
+        props.onUnmetFix !== undefined &&
+        props.onUnmetDismiss !== undefined &&
+        !props.busy && (
+          <UnmetNotice
+            unmet={unmet}
+            field={props.unmetField}
+            targetLimit={props.unmetTargetLimit}
+            disabled={props.disabled}
+            onFix={props.onUnmetFix}
+            onDismiss={props.onUnmetDismiss}
+          />
+        )}
     </View>
   );
 }
@@ -211,6 +322,16 @@ export interface AiFillSheetProps {
   onAgree: () => void;
   onStart: () => void;
   onClose: () => void;
+  memory?:
+    | {
+        items: readonly MemoryItem[];
+        failed: boolean;
+        offline: boolean;
+        checked: boolean;
+        onCheckedChange: (next: boolean) => void;
+        scopeLabel: (item: Pick<MemoryItem, 'scope' | 'scope_id'>) => string;
+      }
+    | undefined;
 }
 
 /** The plan sheet behind 「AI 補齊」: what will be filled, from what, at what cost, sent where. */
@@ -347,6 +468,18 @@ export function AiFillSheet(props: AiFillSheetProps): React.JSX.Element {
                     ))}
                   </View>
                 )}
+                {props.memory !== undefined &&
+                  !props.memory.offline &&
+                  (props.memory.failed || props.memory.items.length > 0) && (
+                    <View
+                      style={[
+                        styles.memoryGroup,
+                        { backgroundColor: colors.surface, borderColor: colors.line },
+                      ]}
+                    >
+                      <MemoryUseRow {...props.memory} />
+                    </View>
+                  )}
                 <Text style={[styles.hint, { color: colors.ink3 }]}>
                   {af('planFrom', { material: props.material })}
                   {props.status !== null
@@ -379,6 +512,7 @@ export function AiFillSheet(props: AiFillSheetProps): React.JSX.Element {
 const styles = StyleSheet.create({
   bar: { marginTop: 2 },
   barRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  splitWrap: { flexDirection: 'row', alignItems: 'center' },
   aiBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -387,8 +521,46 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 18,
   },
+  aiBtnSplitLeft: {
+    borderTopRightRadius: 0,
+    borderBottomRightRadius: 0,
+    paddingRight: 10,
+  },
   aiBtnLink: { paddingHorizontal: 0, minHeight: 30 },
   aiBtnText: { fontSize: 14, fontWeight: '600' },
+  splitToggle: {
+    minHeight: 36,
+    minWidth: 30,
+    paddingHorizontal: 8,
+    borderTopRightRadius: 18,
+    borderBottomRightRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  splitToggleLink: {
+    minHeight: 30,
+    minWidth: 26,
+    paddingHorizontal: 4,
+    borderRadius: 12,
+  },
+  splitMenu: {
+    marginTop: 6,
+    borderRadius: 12,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+  },
+  splitMenuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    minHeight: 42,
+    gap: 8,
+  },
+  splitMenuLabel: { fontSize: 14, fontWeight: '500' },
+  splitMenuRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  splitMenuMeta: { fontSize: 12.5, fontVariant: ['tabular-nums'] },
+  memoryGroup: { borderRadius: 14, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 6 },
   undoBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36 },
   undoText: { fontSize: 13, fontWeight: '500' },
   lineRow: { marginTop: 4, flexDirection: 'row', alignItems: 'center', gap: 10 },

@@ -2,17 +2,21 @@ import { ApiError, rewriteOf, type CreatorHubClient } from '@qiu-creator/api-cli
 import type {
   AiJobRecord,
   ExtractPublishDataRequest,
+  MemoryUnmet,
   Platform,
   ReferenceChanges,
   RewriteRequest,
   WorkDetail,
+  WritingMemoryMode,
 } from '@qiu-creator/contracts';
 import { AI_NOTHING_SUPPORTED } from '@qiu-creator/contracts';
 import { AppState } from 'react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n';
 import { af, runErrorTextOf } from '../i18n/aiFill';
+import { mt } from '../i18n/memory';
 import { joinFrontMatter } from './markdown';
+import { useWorkMemories } from './useWorkMemories';
 import { generatedNote, noteText, placeholderTotal } from './createNote';
 import { applyRoute, heldForReferences, referencesFromError } from './referenceChanges';
 import {
@@ -96,7 +100,7 @@ export interface DocNote {
 
 export type DocPhase =
   | { kind: 'idle' }
-  | { kind: 'running'; action: DocAction | 'draft' }
+  | { kind: 'running'; action: DocAction | 'draft' | 'custom' }
   | { kind: 'failed'; error: string; retry: (() => void) | null; neutral?: boolean };
 
 /** The yes still needed before a video is uploaded for analysis: what, how big, what it costs. */
@@ -148,6 +152,7 @@ export function useCreateAi(input: CreateAiInput) {
     setError,
   } = input;
   const aiSetup = useAiFillSetup(client, active, workId, online);
+  const workMemories = useWorkMemories(client, workId, work?.project_ids, online, active);
   const aiFill = useAiFill({
     client,
     workId,
@@ -157,14 +162,19 @@ export function useCreateAi(input: CreateAiInput) {
   });
   const [phase, setPhase] = useState<DocPhase>({ kind: 'idle' });
   const [note, setNote] = useState<DocNote | null>(null);
+  const [bodyUnmet, setBodyUnmet] = useState<MemoryUnmet | null>(null);
   const [pendingApply, setPendingApply] = useState<PendingApply | null>(null);
   /** The rewrite job being waited for, so 「停止」 knows what to cancel. */
   const [runJob, setRunJob] = useState<string | null>(null);
   const [consentOpen, setConsentOpen] = useState(false);
   const [consentFailed, setConsentFailed] = useState(false);
   const pending = useRef<(() => void) | null>(null);
-  const draftRef = useRef<(brief: string, length: DocLength) => void>(() => undefined);
-  const rewriteRef = useRef<(action: DocAction, tone?: string) => void>(() => undefined);
+  const draftRef = useRef<
+    (brief: string, length: DocLength, memoryMode?: WritingMemoryMode) => void
+  >(() => undefined);
+  const rewriteRef = useRef<
+    (action: DocAction, tone?: string, memoryMode?: WritingMemoryMode) => void
+  >(() => undefined);
   const alive = useRef(true);
   const guard = useMemo(() => new FillGuard(createIdempotencyKey), []);
   const selectionRef = useRef(input.selection);
@@ -266,7 +276,7 @@ export function useCreateAi(input: CreateAiInput) {
   const complete = useCallback(
     async (
       done: AiJobRecord,
-      action: DocAction | 'draft',
+      action: DocAction | 'draft' | 'custom',
       source: string,
       sent: DocText,
       retry: (() => void) | null,
@@ -294,6 +304,11 @@ export function useCreateAi(input: CreateAiInput) {
         fail(runErrorTextOf('truncated'), retry);
         return;
       }
+      const memoryOff = done.task?.type === 'rewrite' && done.task.memory_mode === 'off';
+      const firstUnmet =
+        !memoryOff && Array.isArray(result.memory_unmet) && result.memory_unmet.length > 0
+          ? (result.memory_unmet[0] ?? null)
+          : null;
       if (
         action !== 'draft' &&
         action !== 'continue' &&
@@ -341,6 +356,7 @@ export function useCreateAi(input: CreateAiInput) {
             written: draft.revision_id,
             ...(typed ? { historyOnly: true } : {}),
           });
+          setBodyUnmet(firstUnmet);
           setPhase({ kind: 'idle' });
           reloadWork();
         } else {
@@ -392,6 +408,7 @@ export function useCreateAi(input: CreateAiInput) {
         before: source,
         written: saved.current_revision_id,
       });
+      setBodyUnmet(firstUnmet);
       setPhase({ kind: 'idle' });
       reloadWork();
     },
@@ -401,13 +418,14 @@ export function useCreateAi(input: CreateAiInput) {
   const runRewrite = useCallback(
     async (
       request: RewriteRequest,
-      action: DocAction | 'draft',
+      action: DocAction | 'draft' | 'custom',
       flushed: FlushedText,
       redo: () => void,
     ): Promise<void> => {
       if (!guard.begin(DOC_SLOT)) return;
       setPhase({ kind: 'running', action });
       setNote(null);
+      setBodyUnmet(null);
       setPendingApply(null);
       // A retry starts over from what is on the screen now: it is saved again and the request
       // is built from the current text (so its key changes with it). A passage picked by
@@ -446,7 +464,7 @@ export function useCreateAi(input: CreateAiInput) {
 
   /** 「用 AI 起草」 on an empty article. */
   const draft = useCallback(
-    (brief: string, length: DocLength) => {
+    (brief: string, length: DocLength, memoryMode?: WritingMemoryMode) => {
       if (model === null) return;
       hapticSelection();
       withConsent(() => {
@@ -481,11 +499,12 @@ export function useCreateAi(input: CreateAiInput) {
               baseRevision: flushed.revision,
               brief,
               length,
+              memoryMode,
             }),
             'draft',
             flushed,
             () => {
-              draftRef.current(brief, length);
+              draftRef.current(brief, length, memoryMode);
             },
           );
         })();
@@ -496,7 +515,7 @@ export function useCreateAi(input: CreateAiInput) {
 
   /** Continue, polish, shorten, expand or re-tone the text (or the selected passage). */
   const rewrite = useCallback(
-    (action: DocAction, tone?: string) => {
+    (action: DocAction, tone?: string, memoryMode?: WritingMemoryMode) => {
       if (model === null) return;
       hapticSelection();
       withConsent(() => {
@@ -513,11 +532,48 @@ export function useCreateAi(input: CreateAiInput) {
               action,
               tone,
               selection: selectionRef.current(),
+              memoryMode,
             }),
             action,
             flushed,
             () => {
-              rewriteRef.current(action, tone);
+              rewriteRef.current(action, tone, memoryMode);
+            },
+          );
+        })();
+      });
+    },
+    [model, withConsent, flushWork, setError, runRewrite],
+  );
+
+  /** 1-click fix for an unmet memory preference on the article body. */
+  const fixBodyUnmet = useCallback(
+    (unmet: MemoryUnmet) => {
+      if (model === null) return;
+      hapticSelection();
+      const instruction =
+        unmet.limit !== undefined
+          ? mt('fixBodyLength', { limit: unmet.limit })
+          : mt('fixBodyRule', { rule: unmet.content });
+      withConsent(() => {
+        void (async () => {
+          const flushed = await flushWork();
+          if (flushed === null) {
+            setError(af('saveFirstFailed'));
+            return;
+          }
+          await runRewrite(
+            buildDocRequest({
+              provider: model.provider,
+              model: model.model,
+              action: 'custom',
+              instruction,
+              memoryMode: 'normal',
+            }),
+            'custom',
+            flushed,
+            () => {
+              fixBodyUnmet(unmet);
             },
           );
         })();
@@ -752,7 +808,12 @@ export function useCreateAi(input: CreateAiInput) {
     [client, workId, aiFill, setError],
   );
   const runWorkField = useCallback(
-    (field: 'title' | 'description', platform: Platform, hasText: boolean) => {
+    (
+      field: 'title' | 'description',
+      platform: Platform,
+      hasText: boolean,
+      options?: { memoryMode?: WritingMemoryMode; shorten?: number | null },
+    ) => {
       if (model === null) return;
       hapticSelection();
       setUndone((prev) => {
@@ -774,17 +835,21 @@ export function useCreateAi(input: CreateAiInput) {
                   platform,
                   workRevision: revision,
                   hasText,
+                  shorten: options?.shorten,
                   provider: model.provider,
                   model: model.model,
                   language: aiSetup.language,
+                  memoryMode: options?.memoryMode,
                 })
               : buildDescriptionRequest({
                   platform,
                   workRevision: revision,
                   hasText,
+                  shorten: options?.shorten,
                   provider: model.provider,
                   model: model.model,
                   language: aiSetup.language,
+                  memoryMode: options?.memoryMode,
                 });
           await submitWork(request, [slotOf('work', field)], { fields: [field], platform });
         })();
@@ -795,7 +860,12 @@ export function useCreateAi(input: CreateAiInput) {
 
   /** 「AI 補齊 N 項」: the work's empty title and description in one run. */
   const fillWork = useCallback(
-    (fields: readonly ('title' | 'description')[], platform: Platform, analyze = false) => {
+    (
+      fields: readonly ('title' | 'description')[],
+      platform: Platform,
+      analyze = false,
+      memoryMode?: WritingMemoryMode,
+    ) => {
       if (model === null || fields.length === 0) return;
       hapticSelection();
       setUndone((prev) => {
@@ -818,6 +888,7 @@ export function useCreateAi(input: CreateAiInput) {
             model: model.model,
             language: aiSetup.language,
             analyze,
+            memoryMode,
           });
           await submitWork(
             request,
@@ -870,10 +941,16 @@ export function useCreateAi(input: CreateAiInput) {
 
   return {
     aiSetup,
+    workMemories,
     aiFill,
     ready,
     phase,
     note: note === null ? null : { ...note, text: noteText(note, canUndo) },
+    bodyUnmet,
+    dismissBodyUnmet: () => {
+      setBodyUnmet(null);
+    },
+    fixBodyUnmet,
     pendingApply,
     applyPending,
     retryPending,
