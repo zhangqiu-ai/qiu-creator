@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { asksToShorten, lengthAsked, redoLine, referenceChanges } from '../../ai/references.js';
 import { ServiceError } from '../../errors.js';
 import { fold } from '../../memory/retrieval.js';
+import { isTypedWork } from '../../works/typed-media.js';
 import {
   confirmReminder,
   describeReminder,
@@ -24,9 +25,10 @@ import {
   type ReminderInput,
   type ReminderPending,
 } from '../reminder-tools.js';
-import { PLATFORM_NAMES, platformName, projectOf } from './find.js';
+import { PLATFORM_NAMES, platformName } from './find.js';
+import { ORGANIZE_TOOLS, resolveProjectAndGroup } from './organize-tools.js';
 import { sentences } from './passages.js';
-import { countChars, workOf } from './read-tools.js';
+import { bodyTextOf, countChars, workOf } from './read-tools.js';
 import { timeWords } from './authorize.js';
 import { missingOn, platformsFor } from './platform-text.js';
 import { momentOf, rangeOf, wallAt } from './time.js';
@@ -180,11 +182,19 @@ const create = tool({
   level: 'undo',
   covers: ['work_create'],
   description:
-    '把寫好的新文章存成作品。只在作者要你寫一篇或建立新文章時用；討論、示範、給建議時直接回覆。不要虛構作者的經歷、數字或引述，缺的寫「【待補充：…】」。',
+    '把寫好的新文章存成作品（可同時指定項目、系列／分組與標籤）。只在作者要你寫一篇或建立新文章時用；討論、示範、給建議時直接回覆。不要虛構作者的經歷、數字或引述，缺的寫「【待補充：…】」。',
   schema: z.strictObject({
     title,
     markdown: z.string().min(1).max(200_000).describe('完整正文，不重複標題，不加說明'),
     project: z.string().trim().min(1).max(200).optional().describe('作者指定的項目名稱'),
+    group: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .optional()
+      .describe('作者指定的項目分組或系列名稱（有序系列會依序接在最後）'),
+    tags: z.array(z.string().trim().min(1).max(64)).max(64).optional().describe('作者指定的標籤'),
     author_wants,
     author_words,
   }),
@@ -194,7 +204,7 @@ const create = tool({
     checkReferences('', input.markdown, ctx, ctx.words);
     checkProseStyle('', input.markdown, ctx.words);
     checkMultiWorkRoundup(input.markdown, ctx);
-    if (input.project !== undefined) projectOf(input.project, ctx);
+    resolveProjectAndGroup(input.project, input.group, ctx);
     const chars = String(countChars(input.markdown));
     return {
       work: null,
@@ -215,8 +225,9 @@ const create = tool({
     checkReferences('', input.markdown, ctx, ctx.words);
     checkProseStyle('', input.markdown, ctx.words);
     checkMultiWorkRoundup(input.markdown, ctx);
-    const project =
-      input.project === undefined ? ctx.input.project_id : projectOf(input.project, ctx).id;
+    const resolved = resolveProjectAndGroup(input.project, input.group, ctx);
+    const project = resolved.project?.id ?? ctx.input.project_id;
+    const groupId = resolved.group?.id;
     const chars = countChars(input.markdown);
     const { save, result } = saving(call);
     ctx.works.create(
@@ -224,6 +235,7 @@ const create = tool({
         title: input.title,
         type: 'article',
         ...(project === undefined ? {} : { project_ids: [project] }),
+        ...(input.tags === undefined ? {} : { tags: input.tags }),
       },
       {
         onCreated: (id, base) => {
@@ -231,6 +243,9 @@ const create = tool({
             markdown: input.markdown,
             aiJobId: call.job,
             onAccepted: (revision) => {
+              if (project !== undefined && groupId !== undefined) {
+                ctx.projectGroups.assign(project, { group_id: groupId, work_ids: [id] });
+              }
               ctx.ai.markAccepted(call.job, revision);
               save({
                 data: { done: true, work_id: id, title: input.title, chars },
@@ -291,24 +306,17 @@ function rewritten(
     title?: string | undefined;
     edits?: { find: string; replace: string }[] | undefined;
     markdown?: string | undefined;
+    description?: string | undefined;
   },
   ctx: ToolContext,
 ): { work: Work; before: string; after: string } {
   const { t } = ctx;
   const work = workOf(input.work_id, ctx);
-  if (work.type !== 'article')
-    throw new ToolError(
-      '圖片和影片作品不能在這裡改，以免動到媒體。請作者打開作品，用作品裡的助手改描述。',
-      t(
-        '圖片和影片作品要在作品裡改',
-        '图片和视频作品要在作品里改',
-        'Image and video works are edited in the work itself',
-      ),
-    );
-  const before = work.markdown;
+  const before = bodyTextOf(work);
   const seen = ctx.seen[work.id];
+  const fullReplacement = input.description ?? input.markdown;
   const after =
-    input.markdown ?? (input.edits === undefined ? before : replaced(before, input.edits));
+    fullReplacement ?? (input.edits === undefined ? before : replaced(before, input.edits));
   const same = after === before && (input.title ?? work.title) === work.title;
   if (seen !== work.current_revision_id)
     throw new ToolError(
@@ -437,12 +445,12 @@ function differences(before: string, after: string, { t }: ToolContext): string[
 
 const edit = tool({
   name: 'article_edit',
-  label: (t) => t('改文章', '改文章', 'Edit an article'),
+  label: (t) => t('改作品內容', '改作品内容', 'Edit work text'),
   level: 'undo',
   covers: ['work_update_body'],
   description: [
-    '改一篇文章的正文或標題，直接寫進作品，作者可以撤銷。先用 work_read 讀過全文才能改。',
-    '只改一部分用 edits，其他文字就一字不動；整篇重寫或整篇改短才用 markdown（完整正文）。沒要求改的段落、事實、圖片和連結都保留。',
+    '改一件作品的正文、標題，或貼圖／影片作品的描述（不動媒體檔案），直接寫進作品，作者可以撤銷。先用 work_read 讀過全文才能改。',
+    '只改一部分用 edits，其他文字就一字不動；整篇重寫或整篇改短才用 markdown（貼圖／影片可用 description 或 markdown）。沒要求改的段落、事實、圖片和連結都保留。',
     '作者要改短又沒指定字數或某一段時，用 markdown 刪掉三到四成（保留原文六到七成字數）：整句刪掉鋪陳、重複和泛泛的形容，保留數字、價錢、人名和對白。作者給了字數就照做，改完看 chars；不合就再改一次。',
   ].join('\n'),
   schema: z
@@ -456,21 +464,39 @@ const edit = tool({
         .optional()
         .describe('find 照抄原文裡的一段，replace 是換成的文字；刪除就給空字串'),
       markdown: z.string().min(1).max(200_000).optional(),
+      description: z
+        .string()
+        .max(50_000)
+        .optional()
+        .describe('貼圖或影片作品的新描述全文（只改局部也可用 edits）'),
       author_wants,
       author_words,
     })
     .refine(
-      (v) => v.edits === undefined || v.markdown === undefined,
-      'edits 和 markdown 只能給一個',
+      (v) => v.edits === undefined || (v.markdown === undefined && v.description === undefined),
+      'edits 不能和 markdown 或 description 同時給',
     )
     .refine(
-      (v) => v.title !== undefined || v.edits !== undefined || v.markdown !== undefined,
+      (v) => v.markdown === undefined || v.description === undefined,
+      'markdown 和 description 只能給一個',
+    )
+    .refine(
+      (v) =>
+        v.title !== undefined ||
+        v.edits !== undefined ||
+        v.markdown !== undefined ||
+        v.description !== undefined,
       '沒有說要改什麼',
     ),
   kind: () => 'edit',
   target: (input) => ({ work: input.work_id }),
   merge: (earlier, later, ctx) => {
-    const { markdown } = earlier;
+    const earlierFull = earlier.description ?? earlier.markdown;
+    const laterFull = later.description ?? later.markdown;
+    const useDesc =
+      later.description !== undefined ||
+      (laterFull === undefined && earlier.description !== undefined);
+    const asFull = (val: string) => (useDesc ? { description: val } : { markdown: val });
     const edits = [...(earlier.edits ?? []), ...(later.edits ?? [])];
     const fits = (text: string, changes: typeof edits): string | null => {
       try {
@@ -481,17 +507,25 @@ const edit = tool({
       }
     };
     const whole =
-      markdown !== undefined && later.edits !== undefined ? fits(markdown, later.edits) : null;
-    const text = workOf(earlier.work_id, ctx).markdown;
+      earlierFull !== undefined && later.edits !== undefined
+        ? fits(earlierFull, later.edits)
+        : null;
+    const text = bodyTextOf(workOf(earlier.work_id, ctx));
     const body =
-      later.markdown !== undefined
-        ? { markdown: later.markdown }
+      laterFull !== undefined
+        ? asFull(laterFull)
         : later.edits === undefined
-          ? { markdown, edits: earlier.edits }
+          ? {
+              ...(earlierFull === undefined ? {} : asFull(earlierFull)),
+              edits: earlier.edits,
+            }
           : whole !== null
-            ? { markdown: whole }
+            ? asFull(whole)
             : // Two tries at the same place: the later one counts.
-              { edits: markdown === undefined && fits(text, edits) !== null ? edits : later.edits };
+              {
+                edits:
+                  earlierFull === undefined && fits(text, edits) !== null ? edits : later.edits,
+              };
     return {
       work_id: earlier.work_id,
       title: later.title ?? earlier.title,
@@ -501,23 +535,32 @@ const edit = tool({
     };
   },
   parts: ({ title, ...input }) =>
-    input.edits === undefined && input.markdown === undefined
+    input.edits === undefined && input.markdown === undefined && input.description === undefined
       ? [{ ...input, title }]
       : [
           ...(title === undefined
             ? []
-            : [{ ...input, edits: undefined, markdown: undefined, title }]),
+            : [
+                {
+                  ...input,
+                  edits: undefined,
+                  markdown: undefined,
+                  description: undefined,
+                  title,
+                },
+              ]),
           input,
         ],
   within: (input, order, rest) => {
-    const body = input.edits !== undefined || input.markdown !== undefined;
+    const body =
+      input.edits !== undefined || input.markdown !== undefined || input.description !== undefined;
     const about = (text: string) => {
       const said = fold(text);
       const whole = /翻译|译|重写|改写|整篇|全文|translate|rewrite/u.test(said);
       const named = /标题|题目|名字|叫|title/u.test(said);
       const other =
-        /正文|内容|段|句|字|词|开头|结尾|文章|[这那]篇|text|paragraph|sentence|article|draft|intro|ending/u.test(
-          said.replace(/(?:文章|[这那]一?篇)的?(?=标题|题目|名字)/gu, ''),
+        /正文|内容|描述|简介|文案|段|句|字|词|开头|结尾|文章|[这那](?:篇|条|个)|text|description|caption|paragraph|sentence|article|draft|intro|ending/u.test(
+          said.replace(/(?:文章|[这那]一?(?:篇|条|个))的?(?=标题|题目|名字)/gu, ''),
         );
       return whole || named || other ? { whole, named, other } : undefined;
     };
@@ -558,11 +601,66 @@ const edit = tool({
       confirm_label: t('就這樣改', '就这样改', 'Change it'),
     };
   },
-  run: (input, ctx, call) => {
+  run: async (input, ctx, call) => {
     const { t } = ctx;
     const { work, before, after } = rewritten(input, ctx);
     const [was, now] = [countChars(before), countChars(after)];
     const body = after !== before;
+    const buildOutcome = (revision: string): ToolOutcome => {
+      const name = input.title ?? work.title;
+      const typed = isTypedWork(work.type);
+      return {
+        data: { done: true, work_id: work.id, title: name, chars_before: was, chars: now },
+        seen: { id: work.id, revision },
+        work: { id: work.id, title: name, revision },
+        detail: name,
+        done: [
+          {
+            work_id: work.id,
+            undo: {
+              kind: 'text',
+              work_id: work.id,
+              before: work.current_revision_id,
+              after: revision,
+            },
+            ...(body ? { text: { before, after } } : {}),
+            change: {
+              what: body ? 'body' : 'title',
+              label: !body
+                ? t('標題改好了', '标题改好了', 'Title changed')
+                : typed
+                  ? t('描述改好了', '描述改好了', 'Description edited')
+                  : now < was * 0.9
+                    ? t('正文改短了', '正文改短了', 'Text shortened')
+                    : now > was * 1.1
+                      ? t('正文加長了', '正文加长了', 'Text extended')
+                      : t('正文改好了', '正文改好了', 'Text edited'),
+              note: !body
+                ? `《${work.title}》→《${name}》`
+                : t(
+                    `${String(was)} 字改成 ${String(now)} 字`,
+                    `${String(was)} 字改成 ${String(now)} 字`,
+                    `${String(was)} to ${String(now)} characters`,
+                  ) + (name === work.title ? '' : `，《${name}》`),
+              platform: null,
+              state: 'done',
+              from_revision: work.current_revision_id,
+              to_revision: revision,
+            },
+          },
+        ],
+      };
+    };
+
+    if (isTypedWork(work.type)) {
+      const updated = await ctx.composer.patch(work.id, {
+        base_revision: work.current_revision_id,
+        ...(body ? { description: after } : {}),
+        ...(input.title === undefined ? {} : { title: input.title }),
+      });
+      return buildOutcome(updated.current_revision_id);
+    }
+
     const { save, result } = saving(call);
     ctx.works.acceptAi(work.id, work.current_revision_id, {
       markdown: after,
@@ -570,46 +668,7 @@ const edit = tool({
       ...(input.title === undefined ? {} : { title: input.title }),
       onAccepted: (revision) => {
         ctx.ai.markAccepted(call.job, revision);
-        const name = input.title ?? work.title;
-        save({
-          data: { done: true, work_id: work.id, title: name, chars_before: was, chars: now },
-          seen: { id: work.id, revision },
-          work: { id: work.id, title: name, revision },
-          detail: name,
-          done: [
-            {
-              work_id: work.id,
-              undo: {
-                kind: 'text',
-                work_id: work.id,
-                before: work.current_revision_id,
-                after: revision,
-              },
-              ...(body ? { text: { before, after } } : {}),
-              change: {
-                what: body ? 'body' : 'title',
-                label: !body
-                  ? t('標題改好了', '标题改好了', 'Title changed')
-                  : now < was * 0.9
-                    ? t('正文改短了', '正文改短了', 'Text shortened')
-                    : now > was * 1.1
-                      ? t('正文加長了', '正文加长了', 'Text extended')
-                      : t('正文改好了', '正文改好了', 'Text edited'),
-                note: !body
-                  ? `《${work.title}》→《${name}》`
-                  : t(
-                      `${String(was)} 字改成 ${String(now)} 字`,
-                      `${String(was)} 字改成 ${String(now)} 字`,
-                      `${String(was)} to ${String(now)} characters`,
-                    ) + (name === work.title ? '' : `，《${name}》`),
-                platform: null,
-                state: 'done',
-                from_revision: work.current_revision_id,
-                to_revision: revision,
-              },
-            },
-          ],
-        });
+        save(buildOutcome(revision));
       },
     });
     return result();
@@ -1371,6 +1430,7 @@ export const WRITE_TOOLS = [
   changeReminder,
   remember,
   changeMemory,
+  ...ORGANIZE_TOOLS,
 ];
 /** Tools after which the author's message is an instruction, not something to learn from. */
 export const ORDER_TOOLS: ReadonlySet<string> = new Set([
@@ -1378,4 +1438,5 @@ export const ORDER_TOOLS: ReadonlySet<string> = new Set([
   changeReminder.name,
   remember.name,
   changeMemory.name,
+  ...ORGANIZE_TOOLS.map((t) => t.name),
 ]);

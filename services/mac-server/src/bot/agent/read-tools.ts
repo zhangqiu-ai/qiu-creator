@@ -1,6 +1,7 @@
 import {
   AssetKindSchema,
   PlatformSchema,
+  ProjectRulesSchema,
   PublishFieldSchema,
   WorkStatusSchema,
   WorkTypeSchema,
@@ -11,6 +12,7 @@ import { lineChanges, splitLines } from '@qiu-creator/domain';
 import { z } from 'zod';
 import { fold } from '../../memory/retrieval.js';
 import { groupsOf, workGroupsOf } from '../../projects/project-groups.js';
+import { isTypedWork } from '../../works/typed-media.js';
 import type { DatedWork } from '../../works/work-service.js';
 import { describeReminder } from '../reminder-tools.js';
 import { calculate } from './calculate.js';
@@ -121,6 +123,15 @@ export function workOf(id: string, ctx: ToolContext) {
         : '沒有這件作品。先用 works_find 找，不要自己寫 id。',
     );
   return ctx.works.get(id);
+}
+
+/** Plain text of a work: description for image/video works, markdown for articles. */
+export function bodyTextOf(work: {
+  type: string;
+  markdown: string;
+  description?: string | null;
+}): string {
+  return isTypedWork(work.type) ? (work.description ?? '') : work.markdown;
 }
 
 /** A day or a week ago a publish time was always recorded. */
@@ -241,8 +252,9 @@ const find = tool({
         ? null
         : (() => {
             const full = workOf(single.id, ctx);
-            const slice = full.markdown.slice(0, TEXT);
-            const whole = slice.length === full.markdown.length;
+            const bodyText = bodyTextOf(full);
+            const slice = bodyText.slice(0, TEXT);
+            const whole = slice.length === bodyText.length;
             const used: MemoryUse = {
               kind: 'work',
               id: full.id,
@@ -254,10 +266,10 @@ const find = tool({
               body: {
                 tags: full.tags,
                 groups: workGroupsOf(ctx.db, full.id).map((g) => g.group_name),
-                chars: countChars(full.markdown),
+                chars: countChars(bodyText),
                 versions: ctx.works.revisions(full.id).length,
                 text: slice,
-                ...(whole ? {} : { from: 0, next_from: slice.length, total: full.markdown.length }),
+                ...(whole ? {} : { from: 0, next_from: slice.length, total: bodyText.length }),
               },
               outcome: {
                 used: [used],
@@ -336,9 +348,9 @@ const read = tool({
   name: 'work_read',
   label: (t) => t('讀作品', '读作品', 'Read a work'),
   level: 'read',
-  covers: ['work_get'],
+  covers: ['work_get', 'work_revisions'],
   description:
-    '讀一件作品：正文、字數、狀態、標籤、項目、分組、時間。要引用、摘要、改寫或回答內容問題前先讀，不要憑標題猜。很長時分段，用 from 繼續。',
+    '讀一件作品：正文（貼圖與影片為描述）、字數、狀態、標籤、項目、分組、已連結素材、最近版本與時間。要引用、摘要、改寫或回答內容問題前先讀，不要憑標題猜。很長時分段，用 from 繼續。',
   schema: z.strictObject({
     work_id: workId,
     from: z.int().min(0).default(0).describe('從第幾個字開始'),
@@ -346,9 +358,12 @@ const read = tool({
   run: ({ work_id, from }, ctx) => {
     const work = workOf(work_id, ctx);
     const [dates] = ctx.works.dated({ ids: [work_id] });
-    const text = work.markdown.slice(from, from + TEXT);
+    const bodyText = bodyTextOf(work);
+    const text = bodyText.slice(from, from + TEXT);
     const row = rowOf(work_id, ctx);
-    const whole = from === 0 && text.length === work.markdown.length;
+    const whole = from === 0 && text.length === bodyText.length;
+    const allRevisions = ctx.works.revisions(work.id);
+    const linkedAssets = ctx.assets.workAssets(work.id);
     const used: MemoryUse = {
       kind: 'work',
       id: work.id,
@@ -376,10 +391,29 @@ const read = tool({
                 ctx.t('沒有記錄', '没有记录', 'not recorded'),
             }
           : {}),
-        chars: countChars(work.markdown),
-        versions: ctx.works.revisions(work.id).length,
+        chars: countChars(bodyText),
+        versions: allRevisions.length,
+        ...(allRevisions.length > 0
+          ? {
+              recent_revisions: allRevisions.slice(0, 5).map((r) => ({
+                revision_id: r.revision_id,
+                at: when(r.created_at, ctx),
+                by: r.agent?.name ?? (r.source === 'ai_accepted' ? 'AI' : r.source),
+              })),
+            }
+          : {}),
+        ...(linkedAssets.length > 0
+          ? {
+              assets: linkedAssets.map((a) => ({
+                id: a.asset.id,
+                role: a.role,
+                name: a.asset.display_name || a.asset.original_name || a.asset.kind,
+                kind: a.asset.kind,
+              })),
+            }
+          : {}),
         text,
-        ...(whole ? {} : { from, next_from: from + text.length, total: work.markdown.length }),
+        ...(whole ? {} : { from, next_from: from + text.length, total: bodyText.length }),
       },
       used: [used],
       ...(whole ? { seen: { id: work.id, revision: work.current_revision_id } } : {}),
@@ -656,6 +690,119 @@ const assets = tool({
   },
 });
 
+const similarAssets = tool({
+  name: 'assets_similar',
+  label: (t) => t('找相似素材與規則', '找相似素材与规则', 'Find similar assets and rules'),
+  level: 'read',
+  covers: [
+    'asset_find_similar',
+    'work_generated_images',
+    'projects_suggest',
+    'project_rules_preview',
+  ],
+  description:
+    '找與指定素材視覺或語意相似的素材、查看作品產生過的 AI 配圖，或依項目規則建議作品歸類、預覽項目規則命中的作品。',
+  schema: z
+    .strictObject({
+      asset_id: z.uuid().optional().describe('找與這張素材相似的素材'),
+      generated_for_work_id: workId.optional().describe('查這件作品產生過的 AI 配圖'),
+      suggest_projects_for_work_id: workId
+        .optional()
+        .describe('依項目規則建議這件作品適合放進哪些項目'),
+      preview_rules_project: name.optional().describe('預覽這個項目的規則會命中哪些作品'),
+      rules: ProjectRulesSchema.optional().describe(
+        '配合 preview_rules_project 預覽新規則；不給就用項目目前的規則',
+      ),
+      limit: z.int().min(1).max(SHOWN).default(10),
+    })
+    .refine(
+      (v) =>
+        v.asset_id !== undefined ||
+        v.generated_for_work_id !== undefined ||
+        v.suggest_projects_for_work_id !== undefined ||
+        v.preview_rules_project !== undefined,
+      '至少要給 asset_id、generated_for_work_id、suggest_projects_for_work_id 或 preview_rules_project 之一',
+    ),
+  run: async (input, ctx): Promise<ToolOutcome> => {
+    const cards: BotCard[] = [];
+    const data: Record<string, unknown> = {};
+    if (input.asset_id !== undefined) {
+      const sim = await ctx.assets.similar(input.asset_id, { limit: input.limit });
+      data['similar'] = sim.items.map((x) => ({
+        id: x.asset.id,
+        name: x.asset.display_name || x.asset.original_name || x.asset.kind,
+        kind: x.asset.kind,
+        score: round(x.score),
+      }));
+      if (sim.items.length > 0) {
+        cards.push({
+          kind: 'assets',
+          total: sim.items.length,
+          items: sim.items.map((x) => ({
+            id: x.asset.id,
+            name: x.asset.display_name || x.asset.original_name || x.asset.kind,
+            kind: x.asset.kind,
+            has_thumbnail: x.asset.thumbnail_status === 'ready',
+          })),
+        });
+      }
+    }
+    if (input.generated_for_work_id !== undefined) {
+      workOf(input.generated_for_work_id, ctx);
+      const gen = ctx.assets.generatedFor(input.generated_for_work_id, {
+        limit: input.limit,
+      });
+      data['generated_images'] = gen.map((a) => ({
+        id: a.id,
+        name: a.display_name || a.original_name || a.kind,
+        created: when(a.created_at, ctx),
+      }));
+      if (gen.length > 0) {
+        cards.push({
+          kind: 'assets',
+          total: gen.length,
+          items: gen.map((a) => ({
+            id: a.id,
+            name: a.display_name || a.original_name || a.kind,
+            kind: a.kind,
+            has_thumbnail: a.thumbnail_status === 'ready',
+          })),
+        });
+      }
+    }
+    if (input.suggest_projects_for_work_id !== undefined) {
+      workOf(input.suggest_projects_for_work_id, ctx);
+      data['suggested_projects'] = ctx.projectRules
+        .forWork(input.suggest_projects_for_work_id)
+        .map((m) => ({
+          project: m.project_name,
+          score: round(m.score),
+          outcome: m.outcome,
+        }));
+    }
+    if (input.preview_rules_project !== undefined) {
+      const named = projectOf(input.preview_rules_project, ctx);
+      const p = ctx.projects.get(named.id);
+      const rules = input.rules ?? p.rules ?? ProjectRulesSchema.parse({});
+      const preview = ctx.projectRules.preview(p.id, { rules, limit: input.limit });
+      data['rules_preview'] = {
+        project: p.name,
+        items: preview.items.map((i) => ({
+          work_id: i.work_id,
+          title: i.title,
+          score: round(i.score),
+          outcome: i.outcome,
+          member: i.member,
+        })),
+      };
+    }
+    return {
+      data,
+      ...(cards.length > 0 ? { cards } : {}),
+    };
+  },
+});
+
 const jobs = tool({
   name: 'jobs_list',
   label: (t) => t('查任務', '查任务', 'Look up jobs'),
@@ -677,9 +824,9 @@ const jobs = tool({
     const imports = ctx.db
       .prepare<
         [string | null, string | null, number],
-        { method: string; status: string; error: string | null; updated_at: string }
+        { id: string; method: string; status: string; error: string | null; updated_at: string }
       >(
-        `SELECT method,status,error,updated_at FROM import_jobs
+        `SELECT id,method,status,error,updated_at FROM import_jobs
          WHERE (? IS NULL OR status=?) ORDER BY updated_at DESC LIMIT ?`,
       )
       .all(status ?? null, status ?? null, limit);
@@ -694,6 +841,7 @@ const jobs = tool({
           ...(j.error === null || j.status !== 'failed' ? {} : { error: j.error }),
         })),
         imports: imports.map((j) => ({
+          id: j.id,
           method: j.method,
           status: j.status,
           at: when(j.updated_at, ctx),
@@ -915,6 +1063,7 @@ export const READ_TOOLS = [
   platforms,
   projects,
   assets,
+  similarAssets,
   jobs,
   costs,
   reminders,

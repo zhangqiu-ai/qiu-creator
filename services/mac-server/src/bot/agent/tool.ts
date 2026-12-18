@@ -3,8 +3,12 @@ import type {
   BotChange,
   BotSendRequest,
   BotTask,
+  BotWork,
   MemoryUse,
   Platform,
+  ProjectRules,
+  WorkAssetRole,
+  WorkStatus,
 } from '@qiu-creator/contracts';
 import { z } from 'zod';
 import type { AiService } from '../../ai/ai-service.js';
@@ -13,11 +17,17 @@ import type { ExtractAiService } from '../../ai/extract-tasks.js';
 import type { AssetService } from '../../assets/asset-service.js';
 import type { Principal } from '../../auth/token-service.js';
 import type { Db } from '../../db/database.js';
+import type { ImportService } from '../../imports/import-service.js';
 import type { MemoryService, Turn } from '../../memory/service.js';
+import type { ProjectGroupService } from '../../projects/project-groups.js';
+import type { ProjectRuleService } from '../../projects/project-rules.js';
 import type { ProjectService } from '../../projects/project-service.js';
 import type { ReminderService } from '../../reminders/service.js';
 import type { VariantService } from '../../variants/variant-service.js';
+import type { WorkAssetLinks } from '../../works/work-asset-links.js';
+import type { WorkComposer } from '../../works/work-composer.js';
 import type { WorkService } from '../../works/work-service.js';
+import type { WorkTrash } from '../../works/work-trash.js';
 import type { Lang } from '../reminder-tools.js';
 import type { Pending } from '../tools.js';
 import type { Kind } from './authorize.js';
@@ -29,7 +39,13 @@ export interface Services {
   ai: AiService;
   extract: ExtractAiService;
   works: WorkService;
+  trash: WorkTrash;
+  composer: WorkComposer;
+  assetLinks: WorkAssetLinks;
   projects: ProjectService;
+  projectGroups: ProjectGroupService;
+  projectRules: ProjectRuleService;
+  imports: ImportService;
   variants: VariantService;
   assets: AssetService;
   memory: MemoryService;
@@ -67,13 +83,113 @@ export interface ToolContext extends Services {
   provider: { provider: NonNullable<BotSendRequest['provider']>; model: string | undefined };
 }
 
+export interface ProjectSnapshot {
+  name: string;
+  color: number;
+  description: string;
+  archived: boolean;
+  rules: ProjectRules;
+}
+
+export interface GroupSnapshot {
+  name: string;
+  ordered: boolean;
+  sort_order: number;
+}
+
+export interface GroupAssignmentSnapshot {
+  /** Per affected non-null group: ordered active work ids. */
+  groups: { group_id: string; work_ids: string[] }[];
+  /** Per touched work: which group (or null) it is in. */
+  members: { work_id: string; group_id: string | null }[];
+}
+
+export interface WorkLinkEntry {
+  asset_id: string;
+  role: WorkAssetRole;
+}
+
 /** How to take a change back. Kept by the Mac, never sent. */
 export type Undo =
   | { kind: 'text'; work_id: string; before: string; after: string }
   | { kind: 'create'; work_id: string; revision: string }
   | { kind: 'platform'; work_id: string; platform: Platform; job_id: string; after: number }
   | { kind: 'reminder'; goal_id: string; before: string | null; after: string | null }
-  | { kind: 'memory'; id: string; revision: number };
+  | { kind: 'memory'; id: string; revision: number }
+  | {
+      kind: 'meta';
+      items: {
+        work_id: string;
+        before: { status?: WorkStatus; tags?: string[] };
+        after: { status?: WorkStatus; tags?: string[] };
+      }[];
+    }
+  | { kind: 'trash'; items: { work_id: string; revision: string }[] }
+  | { kind: 'restore_trash'; items: { work_id: string; revision: string }[] }
+  | { kind: 'project_create'; project_id: string; revision: number }
+  | {
+      kind: 'project_update';
+      project_id: string;
+      revision: number;
+      before: ProjectSnapshot;
+      after: ProjectSnapshot;
+    }
+  | { kind: 'project_trash'; project_id: string; revision: number; deleted: boolean }
+  | {
+      kind: 'work_projects';
+      items: {
+        work_id: string;
+        before_added: string[];
+        before_removed: string[];
+        removed_groups: { project_id: string; group_id: string; position: number | null }[];
+      }[];
+    }
+  | {
+      kind: 'group_create';
+      project_id: string;
+      group_id: string;
+      name: string;
+      ordered: boolean;
+      revision: number;
+    }
+  | {
+      kind: 'group_update';
+      project_id: string;
+      group_id: string;
+      revision: number;
+      before: GroupSnapshot;
+      after: GroupSnapshot;
+    }
+  | {
+      kind: 'group_delete';
+      project_id: string;
+      group_id: string;
+      name: string;
+      ordered: boolean;
+      sort_order: number;
+      work_ids: string[];
+    }
+  | {
+      kind: 'group_assign';
+      project_id: string;
+      added_to_project: string[];
+      before: GroupAssignmentSnapshot;
+      after: GroupAssignmentSnapshot;
+    }
+  | {
+      kind: 'work_assets';
+      work_id: string;
+      before_revision: string;
+      after_revision: string;
+      before_links: WorkLinkEntry[];
+      after_links: WorkLinkEntry[];
+    }
+  | {
+      kind: 'variant_write';
+      work_id: string;
+      items: { platform: Platform; revision: number }[];
+    }
+  | { kind: 'inverted'; inner: Undo };
 
 /** Something a tool did. */
 export interface Done {
@@ -98,6 +214,11 @@ export interface Proposal {
 /** What a call would do, for the author to decide when they did not clearly ask for it. */
 export interface Preview {
   work: string | null;
+  /** Card action category (`batch`, `trash`, or `other`). */
+  action?: 'batch' | 'trash' | 'other';
+  /** Multiple works touched by a batch or trash proposal. */
+  works?: BotWork[];
+  works_total?: number;
   /** The revision it was written for: a newer one is never overwritten. */
   base?: string;
   question: string;
@@ -187,6 +308,8 @@ export interface Tool<S extends z.ZodType = z.ZodType> {
    * itself is silent.
    */
   within?: (input: z.output<S>, order: string, around: readonly string[]) => boolean;
+  /** Always ask via confirmation card when true (e.g. batch >= 5 works, deleting a group/project). */
+  needsConfirm?: (input: z.output<S>, ctx: ToolContext) => boolean;
   /** Checks the input as `run` does, and says what it would do. */
   preview?: (input: z.output<S>, ctx: ToolContext) => Preview;
   /** Both on one card, when neither was done yet. Without it the later one counts. */
@@ -220,7 +343,19 @@ export interface Call {
 
 /** Keeps the input's type between `schema` and `run`; from outside, any input is checked first. */
 export function tool<S extends z.ZodType>(definition: Tool<S>): Tool {
-  const { finish, run, stopped, kind, target, within, parts, preview, merge, ...rest } = definition;
+  const {
+    finish,
+    run,
+    stopped,
+    kind,
+    target,
+    within,
+    parts,
+    needsConfirm,
+    preview,
+    merge,
+    ...rest
+  } = definition;
   const { schema } = definition;
   return {
     ...rest,
@@ -229,6 +364,7 @@ export function tool<S extends z.ZodType>(definition: Tool<S>): Tool {
     ...(target && { target: (input) => target(schema.parse(input)) }),
     ...(within && { within: (input, order, around) => within(schema.parse(input), order, around) }),
     ...(parts && { parts: (input) => parts(schema.parse(input)) }),
+    ...(needsConfirm && { needsConfirm: (input, ctx) => needsConfirm(schema.parse(input), ctx) }),
     ...(preview && { preview: (input, ctx) => preview(schema.parse(input), ctx) }),
     ...(merge && {
       merge: (a, b, ctx) => merge(schema.parse(a), schema.parse(b), ctx),

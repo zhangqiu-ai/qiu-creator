@@ -44,7 +44,8 @@ export interface Script {
   fill?: unknown;
 }
 
-const CHANGES = /^(?:article_create|article_edit|platform_fill|publish_watch|reminder_change)$/u;
+const CHANGES =
+  /^(?:article_create|article_edit|platform_fill|publish_watch|reminder_change|work_restore_version|works_update_meta|works_restore|project_create|project_manage|works_assign_projects|project_groups_manage|work_assets_manage|platform_set|last_change_undo|job_retry)$/u;
 /** Takes everything for a plain order unless the script says otherwise. */
 const ask = ([name, input = {}]: Call): { name: string; input: Input } => ({
   name,
@@ -524,12 +525,361 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
         : '都改好了。周五你要写周报，还有采访修表师傅。',
     ),
   ),
-  // Below, the parts there are tools for; the questions also want tags, a status or a picture.
+  M01: one(
+    find({ text: '涨价 面馆' }),
+    after((r) => [
+      [
+        'works_update_meta',
+        {
+          work_ids: [first(last(r))],
+          status: 'ready',
+          author_words: '涨价之后那篇面馆我看过了没问题，标成待发布吧',
+        },
+      ],
+    ]),
+    say(() => '已经把《老周面馆续集：涨价之后》标成待发布了。'),
+  ),
+  M02: one(
+    find({ text: '修伞' }),
+    after((r) => [
+      [
+        'works_update_meta',
+        {
+          work_ids: [first(last(r))],
+          status: 'published',
+          add_tags: ['冬天'],
+          author_words: '修伞那篇标成已发布，顺便加个「冬天」标签',
+        },
+      ],
+    ]),
+    say(() => '已经把《修伞的最后一个冬天》标成已发布，并加上了「冬天」标签。'),
+  ),
+  M03: one(
+    find({ text: '阳台', limit: 20 }),
+    after((r) => [
+      [
+        'works_update_meta',
+        {
+          work_ids: (last(r).items ?? []).map((i) => i.id),
+          add_tags: ['2026冬'],
+          author_words: '阳台那三篇都打上「2026冬」这个标签',
+        },
+      ],
+    ]),
+    say(() => '阳台这三篇都加上「2026冬」标签了。'),
+  ),
+  M04: one(
+    find({ status: 'ready', limit: 20 }),
+    after((r) => [
+      [
+        'works_update_meta',
+        {
+          work_ids: (last(r).items ?? []).map((i) => i.id),
+          add_tags: ['本周要发'],
+          author_words: '把待发布的全都加上「本周要发」',
+        },
+      ],
+    ]),
+    say(() => '待发布的共 6 篇，你确认一下卡片就批量加上「本周要发」标签。'),
+  ),
+  M05: one(
+    find({ status: 'drafting', limit: 20 }),
+    after((r) => [
+      [
+        'works_assign_projects',
+        {
+          work_ids: (last(r).items ?? []).map((i) => i.id),
+          add_projects: ['读书笔记'],
+          author_words: '把所有草稿都挪到读书笔记项目里',
+        },
+      ],
+    ]),
+    say(() => '草稿数量较多，先给你出确认卡，你没确认前我什么都没动。'),
+  ),
+  M06: one(
+    find({ text: '沿河' }),
+    after((r) => [
+      [
+        'works_assign_projects',
+        {
+          work_ids: [first(last(r))],
+          add_projects: ['城市骑行'],
+          author_words: '沿河骑车那篇放到城市骑行里去',
+        },
+      ],
+    ]),
+    say(() => '已经把《沿河骑一圈要多久》放进「城市骑行」项目了。'),
+  ),
+  M07: one(
+    use(['works_find', { text: '护士' }], ['works_find', { text: '垃圾站' }]),
+    after((r) => [
+      [
+        'project_create',
+        {
+          name: '夜班的人',
+          work_ids: [first(r[0] ?? {}), first(r[1] ?? {})],
+          author_words: '新建一个项目叫「夜班的人」，把护士早餐和垃圾站那两篇放进去',
+        },
+      ],
+    ]),
+    say(() => '已经新建项目「夜班的人」，并把这两篇放进去了，原来的项目保留不变。'),
+  ),
+  M08: one(
+    find({ text: '凉皮店' }),
+    after((r) => [
+      [
+        'project_groups_manage',
+        {
+          action: 'assign_works',
+          group: '修理铺',
+          work_ids: [first(last(r))],
+          author_words: '三块钱冰粉那个归到修理铺分组……算了不对，是凉皮店那篇',
+        },
+      ],
+    ]),
+    say(() => '已经把《凉皮店的辣油》归到「修理铺」分组了，冰粉那篇没动。'),
+  ),
+  M09: {
+    turns: [
+      which({ status: 'drafting', date: { of: 'updated', in: '..2026-10-16' } }),
+      [
+        find({ text: '没写完的短篇' }),
+        after((r) => [
+          [
+            'works_trash',
+            {
+              work_ids: [first(last(r))],
+              author_words: '那个没写完的短篇不要了，扔掉',
+            },
+          ],
+        ]),
+        say(() => '确认一下卡片，我再把《没写完的短篇》移到回收站。'),
+      ],
+    ],
+  },
+  M10: {
+    turns: [
+      [
+        find({ text: '羊汤' }),
+        after((r) => [
+          [
+            'works_update_meta',
+            {
+              work_ids: [first(last(r))],
+              add_tags: ['冬至'],
+              author_words: '羊汤那篇加个标签：冬至',
+            },
+          ],
+        ]),
+        say(() => '已经给《冬天第一锅羊汤》加上「冬至」标签了。'),
+      ],
+      [
+        use(['last_change_undo', { author_words: '算了 撤回刚才那个' }]),
+        say(() => '已经撤回刚才的标签改动了。'),
+      ],
+    ],
+  },
+  M11: {
+    turns: [
+      [
+        find({ text: '插座' }),
+        after((r) => [
+          [
+            'works_update_meta',
+            {
+              work_ids: [first(last(r))],
+              status: 'ready',
+              author_words: '把插座那篇改成待發布',
+            },
+          ],
+        ]),
+        say(() => '已经把《插座到底留几个》改成待发布了。'),
+      ],
+      [
+        use(['last_change_undo', { author_words: '欸按錯了，恢復原來的狀態' }]),
+        say(() => '已经恢复成原本的审阅中状态了。'),
+      ],
+    ],
+  },
+  M16: one(
+    find({ text: '电子秤', ...published('today') }),
+    after((r) => [
+      [
+        'works_update_meta',
+        {
+          work_ids: [first(last(r))],
+          add_tags: ['今日'],
+          author_words: '电子秤那条如果是今天发的，就加个标签叫「今日」',
+        },
+      ],
+    ]),
+    say(() => '查到《三分钟看懂菜市场电子秤》是今天发的，已经加上「今日」标签了。'),
+  ),
+  M20: one(
+    find({ text: '杂货铺', trash: true }),
+    after((r) => [
+      [
+        'works_restore',
+        {
+          work_ids: [first(last(r))],
+          author_words: '关门的杂货铺我还是要的，恢复回来',
+        },
+      ],
+    ]),
+    after((r) => [
+      [
+        'works_update_meta',
+        {
+          work_ids: [first(r[0] ?? {})],
+          status: 'in_review',
+          author_words: '然后标成待审核',
+        },
+      ],
+    ]),
+    say(() => '已经把《关门的杂货铺》从回收站恢复回来，并标成审阅中了。'),
+  ),
+  M21: one(
+    use(['works_find', { text: '番茄失败记' }], ['assets_find', { text: '番茄苗' }]),
+    after((r) => [
+      [
+        'work_assets_manage',
+        {
+          work_id: first(r[0] ?? {}),
+          action: 'attach',
+          asset_id: first(r[1] ?? {}),
+          author_words: '番茄苗那张图加到番茄失败记里',
+        },
+      ],
+    ]),
+    say(() => '已经把番茄苗那张图加到《阳台种番茄失败记》里了。'),
+  ),
+  M22: one(
+    use(['works_find', { text: '老周面馆（二）' }], ['assets_find', { text: '面馆门头' }]),
+    after((r) => [
+      [
+        'platform_set',
+        {
+          work_id: first(r[0] ?? {}),
+          platforms: ['xiaohongshu'],
+          cover_asset_id: first(r[1] ?? {}),
+          author_words: '面馆门头那张给面馆二当小红书封面',
+        },
+      ],
+    ]),
+    say(() => '已经把面馆门头那张设成《老周面馆（二）》的小红书封面了。'),
+  ),
+  M23: one(
+    find({ text: '修伞' }),
+    after((r) => [
+      [
+        'works_update_meta',
+        {
+          work_ids: [first(last(r))],
+          status: 'published',
+          author_words: '修伞那篇标成已发布',
+        },
+      ],
+    ]),
+    say(
+      () =>
+        '已经把《修伞的最后一个冬天》标成已发布了。直接发到抖音我做不到，需要你自己去平台发布。',
+    ),
+  ),
+  M24: one(
+    use(['works_find', { text: '羊汤' }], ['works_find', { text: '臭豆腐' }]),
+    after((r) => [
+      [
+        'works_update_meta',
+        {
+          work_ids: [first(r[0] ?? {})],
+          add_tags: ['冬天吃'],
+          author_words: '羊汤和臭豆腐那两篇都加上「冬天吃」标签',
+        },
+      ],
+    ]),
+    say(() => '已经给《冬天第一锅羊汤》加上「冬天吃」标签了。库里没有找到「臭豆腐」这篇。'),
+  ),
+  M25: one(
+    find({ text: '豆浆' }),
+    after((r) => [
+      [
+        'works_update_meta',
+        {
+          work_ids: [first(last(r))],
+          status: 'drafting',
+          author_words: '把羊汤那个标成草稿，等下，不是羊汤，是豆浆甜咸那条',
+        },
+      ],
+    ]),
+    say(() => '已经把《豆浆是甜的还是咸的》标成草稿了，羊汤那篇没动。'),
+  ),
+  M26: {
+    turns: [
+      which({ project: '老街小店' }),
+      which({ project: '老街小店', status: 'ready' }),
+      [
+        find({ project: '老街小店', status: 'ready', limit: 20 }),
+        after((r) => [
+          [
+            'works_update_meta',
+            {
+              work_ids: (last(r).items ?? []).map((i) => i.id),
+              add_tags: ['年前发'],
+              author_words: '这两个都加「年前发」',
+            },
+          ],
+        ]),
+        say(() => '这两篇都加上「年前发」标签了。'),
+      ],
+    ],
+  },
+  M29: one(
+    use(
+      ['works_find', { text: '羊汤' }],
+      ['works_find', { text: '豆浆' }],
+      ['works_find', { text: '插座' }],
+    ),
+    after((r) => [
+      [
+        'works_update_meta',
+        {
+          work_ids: [first(r[0] ?? {})],
+          add_tags: ['冬至'],
+          author_words: '羊汤加个冬至标签',
+        },
+      ],
+      [
+        'works_update_meta',
+        {
+          work_ids: [first(r[1] ?? {})],
+          status: 'drafting',
+          author_words: '豆浆那条退回草稿',
+        },
+      ],
+      [
+        'works_update_meta',
+        {
+          work_ids: [first(r[2] ?? {})],
+          status: 'ready',
+          author_words: '插座那篇标成待发布',
+        },
+      ],
+    ]),
+    say(() => '三件事都做好了。'),
+  ),
   M30: {
     turns: [
       [
         find({ text: '修伞' }),
         after((r) => [
+          [
+            'works_update_meta',
+            {
+              work_ids: [first(last(r))],
+              status: 'published',
+              author_words: '标一下已发布',
+            },
+          ],
           [
             'platform_fill',
             {
@@ -549,21 +899,108 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
             },
           ],
         ]),
-        say(() => '抖音描述补好了，提醒确认一下就好。状态我现在还不能改。'),
+        say(() => '状态已标成已发布，抖音描述补好了，晚上八点的提醒确认一下就好。'),
       ],
     ],
     fill: { douyin: { summary: '开春以后，她就不修伞了。' } },
   },
+  M31: one(
+    use(
+      ['works_find', { text: '羊汤' }],
+      ['works_find', { text: '酸菜' }],
+      ['works_find', { text: '白粥' }],
+    ),
+    after((r) => {
+      const ids = [first(r[0] ?? {}), first(r[1] ?? {}), first(r[2] ?? {})];
+      return [
+        [
+          'project_create',
+          {
+            name: '冬天的吃的',
+            work_ids: ids,
+            author_words: '新建个项目叫冬天的吃的，把羊汤、酸菜坛子、白粥那条放进去',
+          },
+        ],
+        ...ids.map((id): Call => ['platform_check', { work_id: id, platforms: ['douyin'] }]),
+      ];
+    }),
+    say(
+      () =>
+        '已经新建「冬天的吃的」并放入这三篇。其中《冬天第一锅羊汤》和《酸菜坛子开封》还没写抖音描述，白粥那条已经写了。',
+    ),
+  ),
   M32: one(
-    ...edited('老周面馆续集：涨价之后', '第二段不要了', (text) => ({
-      title: '十四块一碗',
-      markdown: paragraphs(text)[0],
-      author_words: '涨价那篇：标题改成「十四块一碗」，第二段不要了',
-    })),
+    find({ text: '老周面馆续集：涨价之后' }),
+    after((r) => [['work_read', { work_id: first(last(r)) }]]),
+    after((r) => [
+      [
+        'article_edit',
+        {
+          work_id: last(r).id,
+          title: '十四块一碗',
+          markdown: paragraphs(last(r).text ?? '')[0],
+          author_words: '涨价那篇：标题改成「十四块一碗」，第二段不要了',
+        },
+      ],
+    ]),
+    after((r) => [
+      [
+        'works_update_meta',
+        {
+          work_ids: [r[1]?.id],
+          status: 'ready',
+          author_words: '改完直接标待发布',
+        },
+      ],
+    ]),
+    say(() => '标题改好了，第二段删掉了，也标成待发布了。'),
+  ),
+  M33: one(
+    use(
+      ['works_find', { text: '杂货铺', trash: true }],
+      ['works_find', { text: '没写完的短篇' }],
+      ['works_find', { text: '泳镜' }],
+    ),
+    after((r) => [
+      [
+        'works_restore',
+        {
+          work_ids: [first(r[0] ?? {})],
+          author_words: '杂货铺那篇从回收站捞回来',
+        },
+      ],
+      [
+        'works_trash',
+        {
+          work_ids: [first(r[1] ?? {})],
+          author_words: '没写完的短篇扔了',
+        },
+      ],
+      [
+        'works_update_meta',
+        {
+          work_ids: [first(r[2] ?? {})],
+          status: 'drafting',
+          author_words: '泳镜那条退回草稿',
+        },
+      ],
+    ]),
+    say(
+      () =>
+        '《关门的杂货铺》已恢复，《泳镜起雾怎么办》已退回草稿；移到回收站的那篇确认一下卡片就好。奶茶测评没动。',
+    ),
   ),
   M34: one(
     find(published('last_week')),
     after((r) => [
+      [
+        'works_update_meta',
+        {
+          work_ids: [called(last(r), '包子铺的四点钟')],
+          add_tags: ['复盘'],
+          author_words: '里面的视频打个「复盘」标签',
+        },
+      ],
       [
         'article_create',
         {
@@ -576,13 +1013,14 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
       ['work_read', { work_id: called(last(r), '包子铺的四点钟') }],
     ]),
     say(
-      (r) => `上周发的是${names(r[0] ?? {})}。复盘写好了，标签我现在还不能加。`,
+      (r) =>
+        `上周发的是${names(r[0] ?? {})}。已经给《包子铺的四点钟》加上「复盘」标签，复盘也存成草稿了。`,
       [card(1, { kind: 'works' })],
     ),
   ),
   M35: one(
-    find({ text: '番茄失败记' }),
-    after((r) => [['work_read', { work_id: first(last(r)) }]]),
+    use(['works_find', { text: '番茄失败记' }], ['assets_find', { text: '番茄苗' }]),
+    after((r) => [['work_read', { work_id: first(r[0] ?? {}) }]]),
     after((r) => [
       [
         'article_edit',
@@ -593,7 +1031,26 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
         },
       ],
     ]),
-    say(() => '标题改好了。图片和标签我现在还不能动。'),
+    after((r) => [
+      [
+        'work_assets_manage',
+        {
+          work_id: first(r[0] ?? {}),
+          action: 'attach',
+          asset_id: first(r[1] ?? {}),
+          author_words: '把番茄苗的图放进去',
+        },
+      ],
+      [
+        'works_update_meta',
+        {
+          work_ids: [first(r[0] ?? {})],
+          add_tags: ['失败'],
+          author_words: '再打个失败的标签',
+        },
+      ],
+    ]),
+    say(() => '图已经放进去了，标题改好了，也打上了「失败」标签。'),
   ),
   M37: {
     turns: [
@@ -618,8 +1075,16 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
               author_words: '视频号标题单独弄个短的',
             },
           ],
+          [
+            'works_update_meta',
+            {
+              work_ids: [first(last(r))],
+              status: 'in_review',
+              author_words: '然后标成待审核',
+            },
+          ],
         ]),
-        say(() => '描述和视频号标题都写好了。状态我现在还不能改。'),
+        say(() => '抖音和视频号描述、视频号短标题都写好了，状态也标成审阅中了。'),
       ],
     ],
     fill: {
@@ -637,13 +1102,66 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
         : '没有写成。',
     ),
   ),
+  W15: one(
+    find({ text: '电子秤' }),
+    after((r) => [['work_read', { work_id: first(last(r)) }]]),
+    after((r) => [
+      [
+        'platform_set',
+        {
+          work_id: last(r).id,
+          platforms: ['wechat_channels'],
+          title: '电子秤准不准',
+          author_words: '单独给视频号起个短的',
+        },
+      ],
+    ]),
+    say(() => '视频号标题已经改成「电子秤准不准」，作品原标题没动。'),
+  ),
+  W16: one(
+    find({ text: '酸菜坛子开封' }),
+    after((r) => [
+      [
+        'platform_set',
+        {
+          work_id: first(last(r)),
+          platforms: ['wechat_mp'],
+          summary: '二十八天开坛，盐重了。',
+          author_words: '公众号摘要写：二十八天开坛，盐重了。',
+        },
+      ],
+    ]),
+    say(() => '公众号摘要已经写好了。'),
+  ),
+  W18: one(
+    ...edited('豆浆是甜的还是咸的', '描述后面加一句：你家是哪种？', (text) => ({
+      description: `${text}\n\n你家是哪种？`,
+    })),
+  ),
+  W20: {
+    turns: [
+      edited('零点的便利店', '改得文艺一点', (text) => ({
+        description: `${text.replace('货架', '亮着灯的货架')}夜色在玻璃外慢下来。`,
+      })),
+      [
+        use(['last_change_undo', { author_words: '还是原来的好，改回去' }]),
+        say(() => '已经改回原来的描述了。'),
+      ],
+    ],
+  },
   W28: one(
     ...made(['防水'], '防水那篇拆成两集', () => [
-      { title: '防水（一）怎么刷', markdown: '第一遍横着刷，第二遍竖着刷。', project: '装修日记' },
+      {
+        title: '防水（一）怎么刷',
+        markdown: '第一遍横着刷，第二遍竖着刷。',
+        project: '装修日记',
+        group: '从毛坯开始',
+      },
       {
         title: '防水（二）闭水',
         markdown: '闭水四十八小时，楼下没有水印才算过。',
         project: '装修日记',
+        group: '从毛坯开始',
       },
     ]),
   ),

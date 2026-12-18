@@ -304,8 +304,6 @@ describe('every sentence of the questions', () => {
     });
     expect(read.length).toBeGreaterThan(35);
     expect(read.filter((x) => x.said !== 'clear').map((x) => x.id)).toEqual([
-      // No tool puts a picture on a cover yet (QC-287).
-      'M22.1',
       // A title picked from the last reply goes by what was listed there (permission.ts).
       'W08.2',
     ]);
