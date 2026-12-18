@@ -18,6 +18,7 @@ import { formatDateTime, t } from '../i18n.js';
 import { Choice, Confirm, Details, useProjects } from './Controls.js';
 import { displayText, m, term } from './messages.js';
 import { Reminders } from './Reminders.js';
+import { findRuleConflicts, formatMemoryRules } from './useWorkMemories.js';
 import { useRemote, type Apply } from './useRemote.js';
 
 export function MemorySettings({ client }: { client: CreatorHubClient }) {
@@ -44,26 +45,30 @@ export function MemorySettings({ client }: { client: CreatorHubClient }) {
 
 type ItemProps = { busy: boolean; apply: Apply<MemoryAction> };
 
-function RecordRow({ item, name, busy, apply }: ItemProps & { item: MemoryItem; name: string }) {
+function RecordRow({
+  item,
+  name,
+  conflictNote,
+  busy,
+  apply,
+}: ItemProps & { item: MemoryItem; name: string; conflictNote?: string }) {
   const [edit, setEdit] = useState<{ content: string; revision: number } | null>(null);
+  const [showSource, setShowSource] = useState(false);
   const { id, revision, valid_until: until } = item;
-  const expired = until && Date.parse(until) <= Date.now();
+  const expired = Boolean(until && Date.parse(until) <= Date.now());
+  const disabled = item.status === 'disabled';
   const stale = edit !== null && edit.revision !== revision;
-  return (
-    <article className="set-row mem-row" aria-label={item.content}>
-      <div className="mem-line mem-meta">
-        <b>{name}</b> · {term(item.kind)} · {m(item.basis)} · {m(expired ? 'expired' : item.status)}{' '}
-        · {m('revision', { version: revision })}
-        {until && <span>{m('expires', { date: formatDateTime(new Date(until)) })}</span>}
-      </div>
-      <div className="mem-copy">{item.content}</div>
-      {edit ? (
-        <>
+  const ruleLine = formatMemoryRules(item.rules) ?? m('ruleByAi');
+
+  if (edit) {
+    return (
+      <article className="set-row mx-row" aria-label={item.content}>
+        <div className="mx-rowedit">
           {stale && <span role="alert">{m('conflict')}</span>}
           <Textarea
             className="input"
             aria-label={m('correction')}
-            rows={3}
+            rows={2}
             maxLength={2000}
             value={edit.content}
             onValueChange={(content) => {
@@ -71,6 +76,7 @@ function RecordRow({ item, name, busy, apply }: ItemProps & { item: MemoryItem; 
             }}
           />
           <div className="mem-line">
+            <p className="mx-quiet">{m('correctHint')}</p>
             <Button
               className="btn btn--small"
               disabled={busy}
@@ -100,51 +106,100 @@ function RecordRow({ item, name, busy, apply }: ItemProps & { item: MemoryItem; 
               {t('common.save')}
             </Button>
           </div>
-        </>
-      ) : (
-        <div className="mem-line">
-          <Button
-            className="btn btn--small"
-            disabled={busy}
-            onClick={() => {
-              setEdit({ content: item.content, revision });
-            }}
-          >
-            {m('correct')}
-          </Button>
-          <Button
-            className="btn btn--small"
-            disabled={busy}
-            onClick={() =>
-              apply({ op: item.status === 'disabled' ? 'enable' : 'disable', id, revision })
-            }
-          >
-            {m(item.status === 'disabled' ? 'enable' : 'disable')}
-          </Button>
-          <Confirm
-            label={m('forget')}
-            text={m('forgetHint')}
-            disabled={busy}
-            run={() => apply({ op: 'forget', id, revision })}
-          />
+        </div>
+      </article>
+    );
+  }
+
+  return (
+    <article
+      className={disabled ? 'set-row mx-row is-off' : 'set-row mx-row'}
+      aria-label={item.content}
+    >
+      <div className="mx-row__t">{item.content}</div>
+      <div className="mx-row__m">
+        <span>{name}</span>
+        <span>·</span>
+        <span className="num">
+          {disabled ? m('offNow') : expired ? m('expired') : ruleLine}
+          {until && !disabled && !expired
+            ? ` · ${m('expires', { date: formatDateTime(new Date(until)) })}`
+            : ''}
+        </span>
+        <span>·</span>
+        <button
+          type="button"
+          className="mx-link"
+          aria-expanded={showSource}
+          onClick={() => {
+            setShowSource((v) => !v);
+          }}
+        >
+          {m('sourceToggle')}
+        </button>
+      </div>
+      {!disabled && conflictNote !== undefined && (
+        <div className="mx-row__n num">{conflictNote}</div>
+      )}
+      <div className="mx-row__a">
+        <Button
+          className="btn btn--small"
+          disabled={busy}
+          onClick={() => {
+            setEdit({ content: item.content, revision });
+          }}
+        >
+          {m('correct')}
+        </Button>
+        <Button
+          className="btn btn--small"
+          disabled={busy}
+          onClick={() => apply({ op: disabled ? 'enable' : 'disable', id, revision })}
+        >
+          {m(disabled ? 'enable' : 'disable')}
+        </Button>
+        <Confirm
+          label={m('forget')}
+          title={m('forgetTitle')}
+          confirmLabel={m('forget')}
+          text={
+            <div className="mx-forget">
+              <p>{item.content}</p>
+              <ul>
+                <li>{m('forgetConsequence1')}</li>
+                <li>{m('forgetConsequence2')}</li>
+                <li>{m('forgetConsequence3')}</li>
+              </ul>
+            </div>
+          }
+          disabled={busy}
+          run={() => apply({ op: 'forget', id, revision })}
+        />
+      </div>
+      {showSource && (
+        <div className="mx-src">
+          <b>
+            {term(item.kind)} · {m(item.basis)} · {m('revision', { version: revision })}
+          </b>
+          {item.sources.map((source) => (
+            <div key={source.id}>
+              <small>
+                {term(source.type)} · {formatDateTime(new Date(source.event_at))}
+              </small>
+              <p>{displayText(source.text)}</p>
+              <div className="mx-foot">
+                <Confirm
+                  label={m('deleteSource')}
+                  text={m('sourceHint')}
+                  triggerClass="mx-link"
+                  disabled={busy}
+                  run={() => apply({ op: 'delete_source', id: source.id })}
+                />
+              </div>
+            </div>
+          ))}
         </div>
       )}
-      <Details label={m('sources', { count: item.sources.length })}>
-        {item.sources.map((source) => (
-          <div className="mem-source" key={source.id}>
-            <small>
-              {term(source.type)} · {formatDateTime(new Date(source.event_at))}
-            </small>
-            <div className="mem-copy">{displayText(source.text)}</div>
-            <Confirm
-              label={m('deleteSource')}
-              text={m('sourceHint')}
-              disabled={busy}
-              run={() => apply({ op: 'delete_source', id: source.id })}
-            />
-          </div>
-        ))}
-      </Details>
     </article>
   );
 }
@@ -449,6 +504,7 @@ function Memories({ client }: { client: CreatorHubClient }) {
       (i) =>
         scope === 'all' || (i.scope === scope && (selected === 'all' || i.scope_id === selected)),
     ) ?? [];
+  const conflicts = findRuleConflicts(data?.items ?? [], name);
   return (
     <>
       <div className="mem-line">
@@ -489,7 +545,14 @@ function Memories({ client }: { client: CreatorHubClient }) {
           {m('add')}
         </Button>
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <div className="mx-empty" role="status">
+          <span>{m('loadFail')}</span>
+          <Button className="btn btn--small" disabled={busy} onClick={refresh}>
+            {m('retryLoad')}
+          </Button>
+        </div>
+      )}
       {!data && !error && <span role="status">{t('common.loading')}</span>}
       {data && 'degraded' in data && data.degraded === true && <p role="status">{m('degraded')}</p>}
       {data?.quarantined && <p role="alert">{m('quarantine')}</p>}
@@ -506,12 +569,18 @@ function Memories({ client }: { client: CreatorHubClient }) {
             />
           )}
           <div className="set-list">
-            {!items.length && <div className="set-row mem-meta">{m('empty')}</div>}
+            {!items.length && (
+              <div className="mx-empty">
+                <b>{m('emptyTitle')}</b>
+                <span>{m('emptyHint')}</span>
+              </div>
+            )}
             {items.map((item) => (
               <RecordRow
                 key={item.id}
                 item={item}
                 name={name(item.scope, item.scope_id)}
+                {...(conflicts.has(item.id) ? { conflictNote: conflicts.get(item.id) } : {})}
                 busy={busy}
                 apply={apply}
               />

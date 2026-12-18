@@ -30,6 +30,7 @@ import { currentMotionMode, moves } from './motion-mode.js';
 import { duration, easing } from '@qiu-creator/design-tokens';
 import type { Segment } from './rewrite-diff.js';
 import { TechnicalDetails } from './TechnicalDetails.js';
+import { unmetMessage } from './memory/WritingMemory.js';
 
 /** How tall an image placeholder may be; wider ratios use the full width. */
 const IMAGE_MAX_HEIGHT = 420;
@@ -624,6 +625,12 @@ function TextCandidate({
               <kbd>esc</kbd>
             </button>
           </div>
+          {done.memoryMode !== 'off' &&
+            done.result.memory_unmet?.map((u) => (
+              <p key={u.content} className="ai__warn" role="status">
+                {unmetMessage(u, 'body')}
+              </p>
+            ))}
         </>
       ) : c !== null ? (
         <>

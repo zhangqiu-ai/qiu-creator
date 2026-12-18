@@ -11,11 +11,13 @@ import {
   type ExtractEstimateResponse,
   type ExtractInstruction,
   type ExtractPublishDataRequest,
+  type MemoryUnmet,
   type Platform,
   type PublishField,
   type UndoVariantChange,
   type WorkTextField,
   type WorkTextFieldResult,
+  type WritingMemoryMode,
 } from '@qiu-creator/contracts';
 import { interfaceLanguage } from '../ai-library.js';
 import {
@@ -59,6 +61,7 @@ export interface FillAsk {
   /** The person agreed to this upload just now. */
   analyzeVideo?: boolean;
   useImages?: boolean;
+  memoryMode?: WritingMemoryMode;
 }
 
 /** The service and the model a fill goes to; `agreed`: its notice was confirmed. */
@@ -89,6 +92,7 @@ export function fillRequest(ask: FillAsk, service: FillService): ExtractPublishD
     ...(ask.titleOnly === true ? { title_only: true } : {}),
     ...(ask.analyzeVideo === true ? { analyze_video: { upload_confirmed: true as const } } : {}),
     ...(ask.useImages === false ? { use_images: false } : {}),
+    ...(ask.memoryMode === undefined ? {} : { memory_mode: ask.memoryMode }),
     interface_language: interfaceLanguage(),
   };
 }
@@ -135,6 +139,8 @@ export interface ExtractState {
   failure: ExtractFailure | null;
   /** Fields undone per platform, with the AI revision 重做 brings back. */
   undone: Partial<Record<Platform, Partial<Record<PublishField, number>>>>;
+  memoryUnmet: readonly MemoryUnmet[];
+  memoryMode?: WritingMemoryMode;
 }
 
 export type OwnResults = Partial<Record<WorkTextField, WorkTextFieldResult>>;
@@ -212,6 +218,7 @@ const INITIAL: ExtractState = {
   noImage: false,
   failure: null,
   undone: {},
+  memoryUnmet: [],
 };
 
 /**
@@ -227,6 +234,7 @@ export interface ExtractAsk {
   explicit?: boolean;
   /** `shorten`: at most this many characters (the platform's limit when absent). */
   targetChars?: number;
+  memoryMode?: WritingMemoryMode;
 }
 
 export class ExtractSession {
@@ -460,6 +468,8 @@ export class ExtractSession {
       fields: targets.flatMap((x) => x.fields.map((f) => pendingField(x.platform, f))),
       own: pendingOwn(texts),
       offers: [...offers, ...fields.filter(isOffer)].filter((f) => !again(f)),
+      memoryUnmet: [],
+      ...(asks[0]?.memoryMode === undefined ? {} : { memoryMode: asks[0].memoryMode }),
       ownOffers: ownWhere(
         { ...ownOffers, ...ownWhere(own, isOffer) },
         (r) => !texts.includes(r.field),
@@ -621,6 +631,12 @@ export class ExtractSession {
         this.state.noImage ||
         (r.cover_choice === null && r.fields.some((f) => f.reason === 'no_image')),
       analysing: false,
+      ...(r.memory_unmet?.length
+        ? { memoryUnmet: [...this.state.memoryUnmet, ...r.memory_unmet] }
+        : {}),
+      ...(this.asks[this.at]?.memoryMode === undefined
+        ? {}
+        : { memoryMode: this.asks[this.at]?.memoryMode }),
     });
     this.at += 1;
     if (this.at < this.asks.length) void this.submit();
@@ -664,6 +680,7 @@ export class ExtractSession {
       beforeRevision: null,
       failure: null,
       noImage: false,
+      memoryUnmet: [],
     });
   }
 

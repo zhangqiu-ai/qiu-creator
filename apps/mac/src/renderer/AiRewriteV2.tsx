@@ -4,6 +4,7 @@ import { Failed, Generating, useStore } from './ai-parts.js';
 import { Icon } from './Icon.js';
 import { t } from './i18n.js';
 import { revealFor, useReveal } from './RevealLayer.js';
+import { unmetMessage } from './memory/WritingMemory.js';
 
 /*
  * v2 (QC-209): a rewrite asked for from the selection toolbar (source mode)
@@ -110,6 +111,12 @@ export function RewriteCards({
               })}
             </span>
           </p>
+          {s.done.memoryMode !== 'off' &&
+            s.done.result.memory_unmet?.map((u) => (
+              <p key={u.content} className="ai__warn" role="status">
+                {unmetMessage(u, 'body')}
+              </p>
+            ))}
         </div>
       )}
 

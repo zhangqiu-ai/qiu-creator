@@ -1,6 +1,25 @@
 import { z } from 'zod';
 import { IdSchema as id, PlatformSchema } from './entities.js';
 
+export const MEMORY_PROMPT_VERSION = 1;
+
+export interface VerifiedMemoryModel {
+  readonly provider: string;
+  readonly model: string;
+  readonly prompt_version: number;
+}
+
+export const VERIFIED_MEMORY_MODELS: readonly VerifiedMemoryModel[] = [];
+
+export function isVerifiedMemoryModel(provider: string, model: string): boolean {
+  return VERIFIED_MEMORY_MODELS.some(
+    (entry) =>
+      entry.provider === provider &&
+      entry.model === model &&
+      entry.prompt_version === MEMORY_PROMPT_VERSION,
+  );
+}
+
 export const MemoryModeSchema = z.enum(['normal', 'read_only', 'off']);
 export type MemoryMode = z.infer<typeof MemoryModeSchema>;
 export const WritingMemoryModeSchema = z.enum(['normal', 'off']);

@@ -4,9 +4,11 @@ import {
   PLATFORM_LIMITS,
   type AiJobRecord,
   type AiModelChoice,
+  type MemoryUnmet,
   type Platform,
   type SuggestionField,
   type TitleDirection,
+  type WritingMemoryMode,
 } from '@qiu-creator/contracts';
 import { interfaceLanguage } from '../ai-library.js';
 import { blockOf, JobWatch, messageOf, type AiBlock, type AiProviders } from '../ai-session.js';
@@ -25,6 +27,7 @@ export interface TitleCandidate {
   chars: number;
   /** Over this platform's title limit: shown, never blocked. */
   over: boolean;
+  memoryUnmet?: readonly MemoryUnmet[];
 }
 
 export interface SuggestState {
@@ -62,12 +65,13 @@ export function suggestionsFor(
   const mine = result.platforms.find((p) => p.platform === platform);
   const limit = PLATFORM_LIMITS[platform].titleMaxChars;
   const titles = (mine?.titles ?? [])
-    .map((c) => c.text.trim())
-    .filter((text) => text !== '')
-    .map((text) => ({
-      text,
-      chars: charCount(text),
-      over: limit !== null && charCount(text) > limit,
+    .map((c) => ({ text: c.text.trim(), memoryUnmet: c.memory_unmet }))
+    .filter((c) => c.text !== '')
+    .map((c) => ({
+      text: c.text,
+      chars: charCount(c.text),
+      over: limit !== null && charCount(c.text) > limit,
+      ...(c.memoryUnmet?.length ? { memoryUnmet: c.memoryUnmet } : {}),
     }));
   const summaries = (mine?.summaries ?? []).map((c) => c.text.trim()).filter((s) => s !== '');
   const tags = [...new Set((mine?.tags ?? []).flatMap((c) => c.tags))];
@@ -118,6 +122,7 @@ export class SuggestSession {
     fields: SuggestionField[],
     model: AiModelChoice | null,
     direction?: TitleDirection,
+    memoryMode?: WritingMemoryMode,
   ): Promise<void> {
     this.show(platform);
     const asking = fields.filter((f) => !this.state.loading.includes(f));
@@ -155,6 +160,7 @@ export class SuggestSession {
         fields: asking,
         count: SUGGEST_COUNT,
         ...(direction === undefined ? {} : { direction }),
+        ...(memoryMode === undefined ? {} : { memory_mode: memoryMode }),
       });
       if (this.state.platform !== platform) return;
       const watch = JobWatch.begin(

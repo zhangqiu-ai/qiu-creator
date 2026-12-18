@@ -1,5 +1,10 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
-import { placeholderCount, type AiModelChoice, type RewriteMode } from '@qiu-creator/contracts';
+import {
+  placeholderCount,
+  type AiModelChoice,
+  type RewriteMode,
+  type WritingMemoryMode,
+} from '@qiu-creator/contracts';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu';
 import {
   SegmentedControl,
@@ -30,6 +35,8 @@ import type { DraftSession } from '../draft-session.js';
 import { countWords } from '../format.js';
 import { Icon, type IconName } from '../Icon.js';
 import { t } from '../i18n.js';
+import { isUnmetResolved, useWorkMemories } from '../memory/useWorkMemories.js';
+import { MemoryMenuCheckbox, MemoryUseRow, UnmetNotice } from '../memory/WritingMemory.js';
 import { codeWords, CostText, ServiceNotice } from '../publish/Fill.js';
 import type { FillService } from '../publish/extract-session.js';
 import { useTabActive } from '../tab-active.js';
@@ -47,6 +54,7 @@ import './create-v2.css';
 export interface ArticleAiHost {
   client: CreatorHubClient;
   workId: string;
+  projectIds?: readonly string[];
   session: WorkSession;
   ai: {
     providers: AiProviders;
@@ -69,7 +77,12 @@ export interface ArticleAiHost {
   insertOffset: () => number;
   /** 潤色, 縮短…: shown in the text, as from the selection bar. */
   rewrite: (
-    input: { mode: RewriteMode; tone?: string },
+    input: {
+      mode: RewriteMode;
+      tone?: string;
+      instruction?: string;
+      memoryMode?: WritingMemoryMode;
+    },
     range: { start: number; end: number },
   ) => void;
   fillPlatforms: () => void;
@@ -163,9 +176,19 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
   const [stopped, setStopped] = useState(false);
   const [notes, setNotes] = useState('');
   const [length, setLength] = useState<DraftLength>('medium');
+  const [useMemory, setUseMemory] = useState(true);
+  const [menuUseMemory, setMenuUseMemory] = useState(true);
+  const [dismissedUnmet, setDismissedUnmet] = useState<ReadonlySet<string>>(new Set());
   const [pop, setPop] = useState<Pop | null>(null);
+  const mem = useWorkMemories(client, workId, host.projectIds, offline);
   const button = useRef<HTMLButtonElement>(null);
   const pressing = useRef(false);
+
+  useEffect(() => {
+    setUseMemory(true);
+    setMenuUseMemory(true);
+    setDismissedUnmet(new Set());
+  }, [workId]);
 
   const pictureAt = useRef({ offset: 0, before: '' });
   const [pictureFailed, setPictureFailed] = useState<string | null>(null);
@@ -233,23 +256,27 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
     setKind(next);
     setStopped(false);
     setPictureFailed(null);
+    setDismissedUnmet(new Set());
     if (next !== 'picture') picture.clear();
     if (next !== 'draft') ai?.draft.dismiss();
     if (next !== 'goOn' && next !== 'rewrite') ai?.rewrite.dismiss();
   };
+  const draftMemoryMode: WritingMemoryMode = useMemory ? 'normal' : 'off';
   const draftInput = () => {
     const instruction = notes.trim();
     return {
       ...(instruction === '' ? {} : { instruction }),
       targetChars: DRAFT_LENGTHS[length],
+      memoryMode: draftMemoryMode,
     };
   };
   const draftAsk = (): WritingAsk => {
-    const { targetChars, ...rest } = draftInput();
+    const { targetChars, memoryMode, ...rest } = draftInput();
     return {
       mode: 'draft',
       base_revision: session.snapshot.baseRevision,
       target_chars: targetChars,
+      memory_mode: memoryMode,
       ...rest,
     };
   };
@@ -257,26 +284,63 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
     begin('draft');
     void ai?.draft.start(session.snapshot.baseRevision, model, draftInput());
   };
-  const runGoOn = () => {
+  const runGoOn = (memoryMode: WritingMemoryMode = 'normal') => {
     begin('goOn');
-    void ai?.rewrite.generate({ mode: 'continue', targetChars: GO_ON_CHARS, model, range: null });
+    void ai?.rewrite.generate({
+      mode: 'continue',
+      targetChars: GO_ON_CHARS,
+      model,
+      range: null,
+      memoryMode,
+    });
   };
-  const goOn = (anchor: HTMLElement) => {
+  const goOn = (anchor: HTMLElement, memoryMode: WritingMemoryMode = 'normal') => {
     void request(
       anchor,
       t('create.goOn'),
       t('create.sends', { count: countWords(markdown) }),
-      { mode: 'continue', target_chars: GO_ON_CHARS },
-      runGoOn,
+      { mode: 'continue', target_chars: GO_ON_CHARS, memory_mode: memoryMode },
+      () => {
+        runGoOn(memoryMode);
+      },
     );
   };
   const range = host.selection ?? { start: 0, end: markdown.length };
-  const change = (mode: 'polish' | 'shorten' | 'expand' | 'tone', tone?: string) => {
-    const input = { mode, ...(tone === undefined ? {} : { tone }) };
-    gate(t(`create.${mode}`), { ...input, selection: range }, () => {
-      begin('rewrite');
-      host.rewrite(input, range);
-    });
+  const change = (
+    mode: 'polish' | 'shorten' | 'expand' | 'tone' | 'custom',
+    options: { tone?: string; instruction?: string; memoryMode?: WritingMemoryMode } = {},
+  ) => {
+    const memoryMode = options.memoryMode ?? 'normal';
+    const input = {
+      mode,
+      ...(options.tone === undefined ? {} : { tone: options.tone }),
+      ...(options.instruction === undefined ? {} : { instruction: options.instruction }),
+      memoryMode,
+    };
+    const labelKey =
+      mode === 'custom'
+        ? ('ai.actMore' as const)
+        : mode === 'polish'
+          ? ('create.polish' as const)
+          : mode === 'shorten'
+            ? ('create.shorten' as const)
+            : mode === 'expand'
+              ? ('create.expand' as const)
+              : ('create.tone' as const);
+    gate(
+      t(labelKey),
+      {
+        mode,
+        ...(options.tone === undefined ? {} : { tone: options.tone }),
+        ...(options.instruction === undefined ? {} : { instruction: options.instruction }),
+        memory_mode: memoryMode,
+        selection: range,
+      },
+      () => {
+        begin('rewrite');
+        host.rewrite(input, range);
+      },
+    );
   };
   const stop = () => {
     setStopped(true);
@@ -394,76 +458,119 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
         }
       : { text: t('create.rewrote'), tone: 'ok', undo: true };
   })();
+  const bodyUnmet = useMemo(() => {
+    if (kind === 'draft' && draft?.phase === 'written' && draft.memoryMode !== 'off')
+      return draft.memoryUnmet ?? [];
+    if (
+      (kind === 'goOn' || kind === 'rewrite') &&
+      rewrite?.done != null &&
+      rewrite.done.memoryMode !== 'off'
+    )
+      return rewrite.done.result.memory_unmet ?? [];
+    return [];
+  }, [kind, draft, rewrite]);
+  const visibleBodyUnmet = bodyUnmet.filter(
+    (u) => !dismissedUnmet.has(u.content) && !isUnmetResolved(u, 'body', markdown),
+  );
   const gaps = kind === 'draft' && said?.undo === true ? placeholderCount(markdown) : 0;
-  const note = said !== null && (
-    <div className="cr-note" data-tone={said.tone} role={said.tone === 'bad' ? 'alert' : 'status'}>
-      {said.tone === 'run' ? (
-        <span className="spin fill-spin" aria-hidden="true" />
-      ) : (
-        <Icon name={NOTE_ICON[said.tone]} size={13} />
-      )}
-      <span>
-        {said.text}
-        {said.undo === true &&
-          (kind === 'draft' || kind === 'goOn') &&
-          ` · ${t('create.checkFacts')}`}
-        {gaps > 0 && <b className="cr-note__gaps">{` · ${t('create.gaps', { count: gaps })}`}</b>}
-      </span>
-      {said.undo === true && (
-        <button
-          type="button"
-          className="link-btn"
-          disabled={offline}
-          onClick={() => {
-            during(
-              undo().then((done) => {
-                if (done) setKind(null);
-              }),
-            );
-          }}
+  const note = (said !== null || visibleBodyUnmet.length > 0) && (
+    <>
+      {said !== null && (
+        <div
+          className="cr-note"
+          data-tone={said.tone}
+          role={said.tone === 'bad' ? 'alert' : 'status'}
         >
-          {t('create.undo')}
-        </button>
+          {said.tone === 'run' ? (
+            <span className="spin fill-spin" aria-hidden="true" />
+          ) : (
+            <Icon name={NOTE_ICON[said.tone]} size={13} />
+          )}
+          <span>
+            {said.text}
+            {said.undo === true &&
+              (kind === 'draft' || kind === 'goOn') &&
+              ` · ${t('create.checkFacts')}`}
+            {gaps > 0 && (
+              <b className="cr-note__gaps">{` · ${t('create.gaps', { count: gaps })}`}</b>
+            )}
+          </span>
+          {said.undo === true && (
+            <button
+              type="button"
+              className="link-btn"
+              disabled={offline}
+              onClick={() => {
+                during(
+                  undo().then((done) => {
+                    if (done) setKind(null);
+                  }),
+                );
+              }}
+            >
+              {t('create.undo')}
+            </button>
+          )}
+          {said.apply !== undefined && (
+            <button type="button" className="link-btn" disabled={offline} onClick={said.apply}>
+              {t('ai.apply')}
+            </button>
+          )}
+          {said.again !== undefined && (
+            <button
+              type="button"
+              className="link-btn"
+              disabled={off}
+              onClick={() => {
+                const { again } = said;
+                if (said.undo !== true) again?.();
+                else
+                  during(
+                    undo().then((done) => {
+                      if (done) again?.();
+                    }),
+                  );
+              }}
+            >
+              {t(said.undo === true ? 'create.again' : 'common.retry')}
+            </button>
+          )}
+          {said.tone !== 'run' && (
+            <button
+              type="button"
+              className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon cr-note__x"
+              aria-label={t('common.close')}
+              onClick={() => {
+                begin('draft');
+                setKind(null);
+                ai?.draft.dismiss();
+              }}
+            >
+              <Icon name="close" size={13} />
+            </button>
+          )}
+        </div>
       )}
-      {said.apply !== undefined && (
-        <button type="button" className="link-btn" disabled={offline} onClick={said.apply}>
-          {t('ai.apply')}
-        </button>
-      )}
-      {said.again !== undefined && (
-        <button
-          type="button"
-          className="link-btn"
+      {visibleBodyUnmet.map((u) => (
+        <UnmetNotice
+          key={u.content}
+          unmet={u}
+          field="body"
           disabled={off}
-          onClick={() => {
-            const { again } = said;
-            if (said.undo !== true) again?.();
-            else
-              during(
-                undo().then((done) => {
-                  if (done) again?.();
-                }),
-              );
+          onFix={() => {
+            change('custom', {
+              instruction:
+                u.limit !== undefined
+                  ? t('memory.fixBodyLength', { limit: u.limit })
+                  : t('memory.fixBodyRule', { rule: u.content }),
+            });
           }}
-        >
-          {t(said.undo === true ? 'create.again' : 'common.retry')}
-        </button>
-      )}
-      {said.tone !== 'run' && (
-        <button
-          type="button"
-          className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon cr-note__x"
-          aria-label={t('common.close')}
-          onClick={() => {
-            begin('draft');
-            setKind(null);
-            ai?.draft.dismiss();
+          onDismiss={() => {
+            setDismissedUnmet((prev) => new Set(prev).add(u.content));
           }}
-        >
-          <Icon name="close" size={13} />
-        </button>
-      )}
-    </div>
+        />
+      ))}
+    </>
   );
 
   // ---- The toolbar's menu -------------------------------------------------------------------
@@ -498,7 +605,11 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
         {t('publish.stop')}
       </ToolbarButton>
     ) : (
-      <Menu>
+      <Menu
+        onOpenChange={(open) => {
+          if (open) setMenuUseMemory(true);
+        }}
+      >
         <ToolbarButton
           ref={button}
           render={<MenuTrigger />}
@@ -525,15 +636,17 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
                   count: countWords(markdown.slice(range.start, range.end)),
                 })}
           </p>
-          {item('goOn', 'lines', t('create.goOn'), goOn)}
+          {item('goOn', 'lines', t('create.goOn'), (anchor) => {
+            goOn(anchor, menuUseMemory ? 'normal' : 'off');
+          })}
           {item('polish', 'spark', t('create.polish'), () => {
-            change('polish');
+            change('polish', { memoryMode: menuUseMemory ? 'normal' : 'off' });
           })}
           {item('shorten', 'shortenText', t('create.shorten'), () => {
-            change('shorten');
+            change('shorten', { memoryMode: menuUseMemory ? 'normal' : 'off' });
           })}
           {item('expand', 'expandText', t('create.expand'), () => {
-            change('expand');
+            change('expand', { memoryMode: menuUseMemory ? 'normal' : 'off' });
           })}
           {item('tone', 'tone', t('create.tone'), (anchor) => {
             setPop({ kind: 'tone', anchor });
@@ -543,6 +656,12 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
             setPop({ kind: 'picture', anchor, at: host.insertOffset() });
           })}
           {item('platforms', 'grid', t('create.fillPlatforms'), host.fillPlatforms)}
+          <MemoryMenuCheckbox
+            count={mem.items.length}
+            offline={offline}
+            checked={menuUseMemory}
+            onCheckedChange={setMenuUseMemory}
+          />
         </MenuContent>
       </Menu>
     );
@@ -554,6 +673,7 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
     host.title,
     notes.trim(),
     length,
+    draftMemoryMode,
     service?.provider.provider,
     service?.model,
   ]);
@@ -639,6 +759,14 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
           {t(drafting ? 'create.drafting' : 'create.startGo')}
         </button>
       </div>
+      <MemoryUseRow
+        items={mem.items}
+        failed={mem.failed}
+        offline={offline}
+        checked={useMemory}
+        onCheckedChange={setUseMemory}
+        scopeLabel={mem.scopeLabel}
+      />
       <p className="cr-start__line">
         {offline ? (
           t('create.startOffline')
@@ -748,7 +876,7 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
         onClose={close}
         onGo={(tone) => {
           close();
-          change('tone', tone);
+          change('tone', { tone, memoryMode: menuUseMemory ? 'normal' : 'off' });
         }}
       />
     );

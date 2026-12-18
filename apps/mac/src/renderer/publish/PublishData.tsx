@@ -45,7 +45,15 @@ import { addTags } from '../TagEditor.js';
 import { ApplyDialog } from './ApplyDialog.js';
 import { CopyButton } from './CopyButton.js';
 import { CoverCard } from './CoverCard.js';
-import { FieldAi, FieldOffer, FillBanners, fillLine, isWriting, type Fill } from './Fill.js';
+import {
+  FieldAi,
+  FieldOffer,
+  FieldUnmet,
+  FillBanners,
+  fillLine,
+  isWriting,
+  type Fill,
+} from './Fill.js';
 import type { ExtractSession, ExtractState, RevertResult } from './extract-session.js';
 import {
   copyOf,
@@ -66,6 +74,7 @@ import './adapt-v2.css';
 import { hasOpenLayer } from '../motion.js';
 import { isV2 } from '../shell.js';
 import { isShown, useTabActive } from '../tab-active.js';
+import { unmetMessage } from '../memory/WritingMemory.js';
 
 /**
  * 發布資料 (QC-138, PT-20261129-003): the first screen of a platform in the
@@ -1131,6 +1140,21 @@ export function FieldFoot({
         {menu}
       </div>
       {fill != null && <FieldOffer fill={fill} field={field} />}
+      {fill != null && (
+        <FieldUnmet
+          fill={fill}
+          field={field}
+          value={
+            field === 'title'
+              ? (props.valuesOf(props.platform)?.title ?? '')
+              : field === 'summary'
+                ? (props.valuesOf(props.platform)?.summary ?? '')
+                : field === 'tags'
+                  ? (props.valuesOf(props.platform)?.tags ?? [])
+                  : ''
+          }
+        />
+      )}
     </>
   );
 }
@@ -1179,7 +1203,12 @@ function TitleCard(
     over: boolean;
     retry: boolean;
     aiOff: boolean;
-    titles: readonly { text: string; chars: number; over: boolean }[];
+    titles: readonly {
+      text: string;
+      chars: number;
+      over: boolean;
+      memoryUnmet?: readonly { content: string; actual?: number; limit?: number }[];
+    }[];
     loading: boolean;
     onApply: () => void;
   },
@@ -1210,8 +1239,16 @@ function TitleCard(
     (x) => !titles.some((c) => c.text === x),
   );
   const list = [
-    ...titles.map((c) => ({ text: c.text, chars: c.chars })),
-    ...extras.map((text) => ({ text, chars: charCount(text) })),
+    ...titles.map((c) => ({
+      text: c.text,
+      chars: c.chars,
+      memoryUnmet: c.memoryUnmet,
+    })),
+    ...extras.map((text) => ({
+      text,
+      chars: charCount(text),
+      memoryUnmet: undefined,
+    })),
   ];
   const use = (text: string) => {
     session.edit({ title: text });
@@ -1316,7 +1353,14 @@ function TitleCard(
               {list.map((c, i) => (
                 <ListboxItem key={c.text} value={c.text} className="pd-cand">
                   <span className="pd-cand__n num">{i + 1}</span>
-                  <span className="pd-cand__text">{c.text}</span>
+                  <span className="pd-cand__text">
+                    {c.text}
+                    {c.memoryUnmet?.map((u) => (
+                      <small key={u.content} className="mx-cand-warn">
+                        {unmetMessage(u, 'title')}
+                      </small>
+                    ))}
+                  </span>
                   <span
                     className={
                       limit !== null && c.chars > limit

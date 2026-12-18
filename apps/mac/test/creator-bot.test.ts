@@ -113,9 +113,9 @@ describe('Creator Bot', () => {
         { id: crypto.randomUUID(), revision: '2', kind: 'work', title: '花園' },
       ],
     });
-    expect(sourced).toContain('參考了 1 條記憶');
+    expect(sourced).toContain('用了 1 條記憶');
     expect(sourced).toContain('文件來源 1 筆');
-    expect(waiting).not.toContain('參考了');
+    expect(waiting).not.toContain('用了 1 條記憶');
     const failed = row(task(2, 'failed'));
     expect(failed).toContain('重試');
     expect(failed).not.toContain('停止');

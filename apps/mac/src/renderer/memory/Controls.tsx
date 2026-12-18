@@ -79,14 +79,20 @@ export function Details({ label, children }: { label: string; children: ReactNod
 
 export function Confirm({
   label,
+  title,
+  confirmLabel,
   text,
   run,
   disabled,
+  triggerClass = 'btn btn--small btn--danger',
 }: {
   label: string;
-  text: string;
+  title?: string;
+  confirmLabel?: string;
+  text: ReactNode;
   run: () => Promise<boolean>;
   disabled: boolean;
+  triggerClass?: string;
 }) {
   const [open, setOpen] = useState(false);
   const close = () => {
@@ -95,7 +101,7 @@ export function Confirm({
   return (
     <>
       <Button
-        className="btn btn--small btn--danger"
+        className={triggerClass}
         disabled={disabled}
         onClick={() => {
           setOpen(true);
@@ -105,7 +111,7 @@ export function Confirm({
       </Button>
       {open && (
         <Dialog
-          title={label}
+          title={title ?? label}
           onClose={close}
           closable={!disabled}
           footer={
@@ -121,7 +127,7 @@ export function Confirm({
                   await run();
                 }}
               >
-                {t('common.confirm')}
+                {confirmLabel ?? t('common.confirm')}
               </Button>
             </>
           }

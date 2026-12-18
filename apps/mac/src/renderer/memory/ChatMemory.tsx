@@ -1,7 +1,8 @@
 import { Button } from '@ui-sdk/react/button';
-import { openCitation } from '../navigation.js';
+import { openCitation, requestSettings } from '../navigation.js';
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import { useEffect, useState } from 'react';
+import { Icon } from '../Icon.js';
 import { t } from '../i18n.js';
 import { useChangeEvents } from '../events.js';
 import type { ChatOptions } from './chat-options.js';
@@ -86,26 +87,92 @@ export function ChatMemory({
   );
 }
 
-export function Sources({ used }: { used?: MemoryUse[] }) {
-  if (!used?.length) return null;
-  const memories = used.filter((item) => item.kind === 'memory').length;
-  const files = used.length - memories;
+export function Sources({
+  used,
+  sent,
+  omitted = 0,
+  failed = false,
+}: {
+  used?: readonly MemoryUse[];
+  sent?: number | readonly MemoryUse[];
+  omitted?: number;
+  failed?: boolean;
+}) {
+  const [showAllSent, setShowAllSent] = useState(false);
+  if (failed) return <p className="mx-quiet">{m('sourcesNoRead')}</p>;
+  const usedList = used ?? [];
+  const usedMemories = usedList.filter((item) => item.kind === 'memory');
+  const usedFiles = usedList.filter((item) => item.kind !== 'memory');
+  const sentList = Array.isArray(sent) ? sent : [];
+  const sentCount = typeof sent === 'number' ? sent : sentList.length;
+  if (usedMemories.length === 0 && usedFiles.length === 0 && sentCount === 0 && omitted === 0)
+    return null;
+
   const label = [
-    memories ? m('used', { count: memories }) : '',
-    files ? m('files', { count: files }) : '',
+    usedMemories.length > 0 ? m('sourcesUsed', { count: usedMemories.length }) : '',
+    sentCount > 0
+      ? m(usedMemories.length > 0 ? 'sourcesAlso' : 'sourcesOnly', { count: sentCount })
+      : '',
+    usedFiles.length > 0 ? m('files', { count: usedFiles.length }) : '',
   ]
     .filter(Boolean)
     .join(' · ');
+
+  const renderMemRows = (list: readonly MemoryUse[]) =>
+    list.map((item) => (
+      <p key={`${item.kind}-${item.id}-${item.revision}`}>
+        {displayText(item.title) || m('fallback')}
+      </p>
+    ));
+
   return (
     <Details label={label}>
-      {used.map((item) => (
-        <div className="mem-source" key={item.kind + item.id + item.revision}>
-          <small>
-            {m(item.kind)}{' '}
-            {/^\d+$/u.test(item.revision) && m('revision', { version: item.revision })}
-          </small>
-          <div>{displayText(item.title) || m('fallback')}</div>
-          {item.kind !== 'memory' && (
+      <div className="mx-src">
+        {usedMemories.length > 0 && (
+          <>
+            <b>{m('sourcesUsedHeading')}</b>
+            {renderMemRows(usedMemories)}
+          </>
+        )}
+        {sentList.length > 5 ? (
+          <>
+            <button
+              type="button"
+              className="mx-link mx-all num"
+              aria-expanded={showAllSent}
+              onClick={() => {
+                setShowAllSent((v) => !v);
+              }}
+            >
+              {m('sourcesAlsoHeading')} · {m('itemCount', { count: sentList.length })}
+              <Icon name={showAllSent ? 'chevronUp' : 'chevronDown'} size={12} />
+            </button>
+            {showAllSent && (
+              <div
+                className="mx-long"
+                role="region"
+                tabIndex={0}
+                aria-label={m('sourcesAlsoHeading')}
+              >
+                {renderMemRows(sentList)}
+              </div>
+            )}
+          </>
+        ) : (
+          sentList.length > 0 && (
+            <>
+              <b>{m('sourcesAlsoHeading')}</b>
+              {renderMemRows(sentList)}
+            </>
+          )
+        )}
+        {usedFiles.map((item) => (
+          <div className="mem-source" key={item.kind + item.id + item.revision}>
+            <small>
+              {m(item.kind)}{' '}
+              {/^\d+$/u.test(item.revision) && m('revision', { version: item.revision })}
+            </small>
+            <div>{displayText(item.title) || m('fallback')}</div>
             <Button
               className="btn btn--small"
               aria-label={m('openCitation', { title: displayText(item.title) || m(item.kind) })}
@@ -115,9 +182,21 @@ export function Sources({ used }: { used?: MemoryUse[] }) {
             >
               {t('common.open')}
             </Button>
-          )}
+          </div>
+        ))}
+        <div className="mx-foot">
+          {omitted > 0 && <span className="num">{m('sourcesOmitted', { count: omitted })}</span>}
+          <button
+            type="button"
+            className="mx-link"
+            onClick={() => {
+              requestSettings('memory');
+            }}
+          >
+            {m('manageMemory')}
+          </button>
         </div>
-      ))}
+      </div>
     </Details>
   );
 }

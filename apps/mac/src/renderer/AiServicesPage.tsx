@@ -892,6 +892,7 @@ function ModelField({
       saved={saved}
       busy={busy}
       builtin={!isRelay}
+      provider={p.provider}
       load={(refresh) =>
         isRelay ? store.newApiModels(refresh) : Promise.resolve(builtinModels(p, kind))
       }

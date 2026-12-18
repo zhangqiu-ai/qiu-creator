@@ -5,11 +5,13 @@ import {
   type AiProviderStatus,
   type ExtractEstimateResponse,
   type FillMaterial,
+  type MemoryUnmet,
   type Platform,
   type PublishField,
   type VariantFieldMarks,
   type WorkTextField,
   type WorkType,
+  type WritingMemoryMode,
 } from '@qiu-creator/contracts';
 import { PlatformIcon } from '@qiu-creator/platform-icons';
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox';
@@ -33,6 +35,15 @@ import { Icon } from '../Icon.js';
 import { hasOpenLayer } from '../motion.js';
 import { budgetWarningText, companyText, noticeText } from '../server-text.js';
 import { isShown, useTabActive } from '../tab-active.js';
+import {
+  isUnmetResolved,
+  memoryLimitFor,
+  unmetMatchesField,
+  useWorkMemories,
+  type WorkMemories,
+} from '../memory/useWorkMemories.js';
+import { MemoryMenuCheckbox, MemoryUseRow, UnmetNotice } from '../memory/WritingMemory.js';
+import { m } from '../memory/messages.js';
 import { timeLabel } from '../video-work.js';
 import {
   isUnfinished,
@@ -132,7 +143,14 @@ export interface Fill {
     anchor: HTMLElement,
     label: string,
     sourceText?: string,
+    options?: { memoryMode?: WritingMemoryMode; targetChars?: number },
   ) => void;
+  memory: WorkMemories;
+  unmetFor: (
+    field: PublishField,
+    value: string | readonly string[] | number,
+  ) => readonly MemoryUnmet[];
+  dismissUnmet: (content: string) => void;
   open: () => void;
   stop: () => void;
   resume: () => void;
@@ -163,10 +181,21 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
   const [pop, setPop] = useState<Pop | null>(null);
   const [busy, setBusy] = useState(false);
   const [wanted, setWanted] = useState(false);
+  const [dismissedUnmet, setDismissedUnmet] = useState<ReadonlySet<string>>(new Set());
   const pressing = useRef(false);
   const front = useTabActive();
   const model = host?.model ?? null;
   const on = host !== null;
+  const fallbackClient = host?.client;
+  const memory = useWorkMemories(
+    fallbackClient as CreatorHubClient,
+    host?.workId ?? '',
+    undefined,
+    host === null || host.offline,
+  );
+  useEffect(() => {
+    if (run.phase === 'running') setDismissedUnmet(new Set());
+  }, [run.phase]);
 
   // Who it goes to: read again when the model changes and when the tab comes back to the front
   // (a key may have been added in the settings meanwhile).
@@ -314,7 +343,7 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
   };
 
   const pickCover = host.creating?.pickCover;
-  const press: Fill['press'] = (row, how, anchor, label, sourceText) => {
+  const press: Fill['press'] = (row, how, anchor, label, sourceText, options) => {
     if (off || pressing.current) return;
     if (row.field === 'cover' && pickCover !== undefined) {
       during(pickCover());
@@ -335,6 +364,8 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
                 sourceText,
                 ...(row.limit === null ? {} : { targetChars: row.limit }),
               }),
+          ...(options?.targetChars === undefined ? {} : { targetChars: options.targetChars }),
+          ...(options?.memoryMode === undefined ? {} : { memoryMode: options.memoryMode }),
         };
         const estimate = await extract.estimate(ask, service);
         if (estimate?.no_material != null) {
@@ -375,6 +406,18 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
     );
   };
 
+  const unmetFor: Fill['unmetFor'] = (field, value) => {
+    if (field === 'cover' || run.memoryMode === 'off' || run.memoryUnmet.length === 0) return [];
+    return run.memoryUnmet.filter((u) => {
+      if (dismissedUnmet.has(u.content)) return false;
+      if (!unmetMatchesField(u.content, field) && u.limit !== undefined) return false;
+      return !isUnmetResolved(u, field, value);
+    });
+  };
+  const dismissUnmet = (content: string) => {
+    setDismissedUnmet((prev) => new Set(prev).add(content));
+  };
+
   const popover =
     pop === null ? null : pop.kind === 'plan' ? (
       <PlanPopover
@@ -382,6 +425,7 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
         anchor={pop.anchor}
         only={pop.only}
         service={run.service}
+        memory={memory}
         rowsOf={rowsOf}
         onClose={close}
         onGo={(asks, service, also, cover) => {
@@ -413,6 +457,9 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
     any,
     fixable,
     press,
+    memory,
+    unmetFor,
+    dismissUnmet,
     open,
     stop: () => {
       void extract.stop();
@@ -747,6 +794,7 @@ function PlanPopover({
   anchor,
   only,
   service,
+  memory,
   rowsOf,
   onClose,
   onGo,
@@ -756,6 +804,7 @@ function PlanPopover({
   /** One field's button opened it, because there is nothing to write from yet. */
   only: FillRow | null;
   service: FillService | null;
+  memory: WorkMemories;
   rowsOf: (platform: Platform) => FillRow[];
   onClose: () => void;
   onGo: (
@@ -772,6 +821,7 @@ function PlanPopover({
   const [picks, setPicks] = useState<ReadonlyMap<string, boolean>>(
     () => new Map(only === null ? [] : [[rowKey(only), true]]),
   );
+  const [useMemory, setUseMemory] = useState(true);
   const [how, setHow] = useState<'video' | 'title'>('video');
   const [understood, setUnderstood] = useState(false);
   const [costing, setCosting] = useState<Costing | null>(null);
@@ -823,7 +873,8 @@ function PlanPopover({
   const pickOnly = host.creating?.pickCover !== undefined;
   const cover = pickOnly && chosen.some((r) => r.field === 'cover');
   const written = pickOnly ? chosen.filter((r) => r.field !== 'cover') : chosen;
-  const asks = asksFor(written, base, from);
+  const planMemoryMode: WritingMemoryMode = useMemory ? 'normal' : 'off';
+  const asks = asksFor(written, base, from).map((a) => ({ ...a, memoryMode: planMemoryMode }));
 
   const key = JSON.stringify([asks, service === null ? null : costKey(service), saved]);
   const latest = useRef({ chosen: written, base, asks, service });
@@ -840,7 +891,14 @@ function PlanPopover({
     // Ticking several rows in a row asks once.
     const id = setTimeout(() => {
       void (async () => {
-        const plain = await estimateAll(asksFor(now.chosen, now.base, null));
+        const plain = await estimateAll(
+          asksFor(now.chosen, now.base, null).map((a) => ({
+            ...a,
+            ...(now.asks[0]?.memoryMode === undefined
+              ? {}
+              : { memoryMode: now.asks[0].memoryMode }),
+          })),
+        );
         const gap = plain.find((e) => e?.no_material != null) ?? null;
         const flagged = now.asks.some((a) => a.analyzeVideo === true || a.titleOnly === true);
         const list = gap !== null && flagged ? await estimateAll(now.asks) : plain;
@@ -990,6 +1048,15 @@ function PlanPopover({
             </span>
           </p>
         )}
+        <MemoryUseRow
+          variant="plan"
+          items={memory.items}
+          failed={memory.failed}
+          offline={host.offline}
+          checked={useMemory}
+          onCheckedChange={setUseMemory}
+          scopeLabel={memory.scopeLabel}
+        />
         {service !== null && fresh && (
           <p className="fill-legal">{noticeText(service.provider.notice)}</p>
         )}
@@ -1271,6 +1338,7 @@ export function FieldAi({
   onTell?: () => void;
 }) {
   const main = useRef<HTMLButtonElement>(null);
+  const [menuUseMemory, setMenuUseMemory] = useState(true);
   const row = fill.rowOf(field);
   if (row === null) return null;
   const name = fieldName(field, row.platform);
@@ -1285,8 +1353,12 @@ export function FieldAi({
         {live}
       </span>
     );
-  const go = (how: FieldHow, label: string) => {
-    if (main.current !== null) fill.press(row, how, main.current, label);
+  const go = (
+    how: FieldHow,
+    label: string,
+    options?: { memoryMode?: WritingMemoryMode; targetChars?: number },
+  ) => {
+    if (main.current !== null) fill.press(row, how, main.current, label, undefined, options);
   };
   const failed = fieldFailed(fill, row);
   if (failed !== null)
@@ -1316,11 +1388,26 @@ export function FieldAi({
       </>
     );
   const over = row.need === 'over' && row.limit !== null;
+  const memLimit =
+    field === 'cover'
+      ? null
+      : memoryLimitFor(fill.memory.rules, field, fill.creating ? null : row.platform);
+  const mergedLimit =
+    over && row.limit !== null && memLimit !== null ? Math.min(memLimit, row.limit) : null;
   const loud = row.need !== null;
-  const label = mainLabel(row, workType);
+  const label =
+    mergedLimit !== null && field !== 'tags'
+      ? m('unmetShorten', { limit: mergedLimit })
+      : mainLabel(row, workType);
   const kind = loud ? 'ui-btn--ai' : 'ui-btn--ghost fill-quiet';
   const swap = field === 'cover' && row.need === null;
   const menu = (field === 'title' || field === 'summary') && row.need !== 'empty';
+  const hasMemoryMenu = field !== 'cover' && !fill.offline && fill.memory.items.length > 0;
+  const showSplit = menu || hasMemoryMenu;
+  const hasMemLengthNotice =
+    field !== 'cover' &&
+    fill.run.memoryMode !== 'off' &&
+    fill.run.memoryUnmet.some((u) => u.limit !== undefined && unmetMatchesField(u.content, field));
   return (
     <>
       {!(swap && next === undefined) && !row.stuck && (
@@ -1333,14 +1420,22 @@ export function FieldAi({
             onClick={() => {
               if (swap) next?.();
               else
-                go('main', row.need === 'empty' && field !== 'cover' ? t('fill.fillVerb') : label);
+                go(
+                  'main',
+                  row.need === 'empty' && field !== 'cover' ? t('fill.fillVerb') : label,
+                  mergedLimit === null ? undefined : { targetChars: mergedLimit },
+                );
             }}
           >
             <Icon name={swap ? 'retry' : 'spark'} size={13} />
             <span className="ui-btn__label">{label}</span>
           </button>
-          {menu && (
-            <Menu>
+          {showSplit && (
+            <Menu
+              onOpenChange={(open) => {
+                if (open) setMenuUseMemory(true);
+              }}
+            >
               <MenuTrigger
                 className={`ui-btn ui-btn--sm ui-btn--icon fill-split ${kind}`}
                 aria-label={t('fill.otherActions', { field: name })}
@@ -1355,27 +1450,49 @@ export function FieldAi({
                 align="start"
                 sideOffset={4}
               >
-                {(
-                  [
-                    ...(over ? [] : [['optimize', 'spark', label] as const]),
-                    ['shorter', 'shortenText', t('fill.shorter')] as const,
-                    ['another', 'retry', t('fill.another')] as const,
-                  ] as const
-                ).map(([how, icon, text]) => (
+                {menu ? (
+                  (
+                    [
+                      ...(over ? [] : [['optimize', 'spark', label] as const]),
+                      ['shorter', 'shortenText', t('fill.shorter')] as const,
+                      ['another', 'retry', t('fill.another')] as const,
+                    ] as const
+                  ).map(([how, icon, text]) => (
+                    <MenuItem
+                      key={how}
+                      value={how}
+                      label={text}
+                      className="pop__item ui-menu__item"
+                      onSelect={() => {
+                        go(how, text, {
+                          memoryMode: menuUseMemory ? 'normal' : 'off',
+                          ...(how === 'shorter' && mergedLimit !== null
+                            ? { targetChars: mergedLimit }
+                            : {}),
+                        });
+                      }}
+                    >
+                      <Icon name={icon} size={15} />
+                      {text}
+                    </MenuItem>
+                  ))
+                ) : (
                   <MenuItem
-                    key={how}
-                    value={how}
-                    label={text}
+                    value="main"
+                    label={label}
                     className="pop__item ui-menu__item"
                     onSelect={() => {
-                      go(how, text);
+                      go('main', row.need === 'empty' ? t('fill.fillVerb') : label, {
+                        memoryMode: menuUseMemory ? 'normal' : 'off',
+                        ...(mergedLimit === null ? {} : { targetChars: mergedLimit }),
+                      });
                     }}
                   >
-                    <Icon name={icon} size={15} />
-                    {text}
+                    <Icon name="spark" size={15} />
+                    {label}
                   </MenuItem>
-                ))}
-                {onTell !== undefined && (
+                )}
+                {menu && onTell !== undefined && (
                   <MenuItem
                     value="tell"
                     label={t('fill.tellAi')}
@@ -1386,6 +1503,13 @@ export function FieldAi({
                     {t('fill.tellAi')}
                   </MenuItem>
                 )}
+                <MemoryMenuCheckbox
+                  count={fill.memory.items.length}
+                  offline={fill.offline}
+                  checked={menuUseMemory}
+                  onCheckedChange={setMenuUseMemory}
+                  itemClass="pop__item ui-menu__item"
+                />
               </MenuContent>
             </Menu>
           )}
@@ -1398,7 +1522,7 @@ export function FieldAi({
       {creditsLeft(fill, row) && (
         <span className="fill-mark fill-mark--do">{t('fill.creditsLeft')}</span>
       )}
-      {r?.status === 'written' && r.over_target === true && (
+      {r?.status === 'written' && r.over_target === true && !hasMemLengthNotice && (
         <span className="fill-mark">
           {t(
             r.actual !== undefined && r.limit !== undefined && r.actual > r.limit
@@ -1408,6 +1532,58 @@ export function FieldAi({
         </span>
       )}
     </>
+  );
+}
+
+/** Unmet memory preferences for one field, rendered right under `.pd-foot2` or `.own-foot--title`. */
+export function FieldUnmet({
+  fill,
+  field,
+  value,
+}: {
+  fill: Fill;
+  field: PublishField;
+  value: string | readonly string[] | number;
+}) {
+  const anchor = useRef<HTMLDivElement>(null);
+  const row = fill.rowOf(field);
+  if (field === 'cover' || row === null || fill.running) return null;
+  const over = row.need === 'over' && row.limit !== null;
+  const items = fill.unmetFor(field, value).filter((u) => !(over && u.limit !== undefined));
+  if (items.length === 0) return null;
+  return (
+    <div ref={anchor} className="mx-unmet-list">
+      {items.map((u) => {
+        const target =
+          u.limit !== undefined && row.limit !== null ? Math.min(u.limit, row.limit) : u.limit;
+        const fixLabel =
+          target !== undefined
+            ? m(field === 'tags' ? 'unmetTrimTags' : 'unmetShorten', { limit: target })
+            : m('unmetFix');
+        return (
+          <UnmetNotice
+            key={u.content}
+            unmet={u}
+            field={field}
+            {...(target === undefined ? {} : { targetLimit: target })}
+            disabled={fill.off || fill.busy}
+            onFix={() => {
+              if (anchor.current === null) return;
+              if (target !== undefined) {
+                fill.press(row, 'shorter', anchor.current, fixLabel, undefined, {
+                  targetChars: target,
+                });
+              } else {
+                fill.press(row, 'optimize', anchor.current, fixLabel);
+              }
+            }}
+            onDismiss={() => {
+              fill.dismissUnmet(u.content);
+            }}
+          />
+        );
+      })}
+    </div>
   );
 }
 

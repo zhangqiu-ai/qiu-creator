@@ -1329,7 +1329,15 @@ export function YejianPanel(props: YejianPanelProps) {
         />,
       );
     }
-    if (m.memory_used?.length) out.push(<Sources key={'sources-' + m.id} used={m.memory_used} />);
+    if (m.memory_used?.length || m.memory_sent?.length || m.memory_omitted)
+      out.push(
+        <Sources
+          key={'sources-' + m.id}
+          used={m.memory_used}
+          sent={m.memory_sent}
+          omitted={m.memory_omitted}
+        />,
+      );
     return out;
   };
 

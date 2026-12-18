@@ -33,7 +33,8 @@ test('記憶有來源與範圍，更正、停用、重新啟用和忘記都寫�
   await page.getByRole('textbox', { name: '要記住的內容' }).fill('標題用短句');
   await button('記住').click();
   const row = page.getByRole('article', { name: '標題用短句' });
-  await row.getByRole('button', { name: /查看來源/ }).click();
+  await expect(row).toContainText('由 AI 參考');
+  await row.getByRole('button', { name: '來源', exact: true }).click();
   await expect(row).toContainText('使用者指定');
   await expect(row).not.toContainText(/user_statement|[0-9a-f]{8}-[0-9a-f]{4}-/i);
   await expect(row.getByText('標題用短句', { exact: true })).toHaveCount(2);
@@ -43,22 +44,30 @@ test('記憶有來源與範圍，更正、停用、重新啟用和忘記都寫�
   await expect(row).toHaveCount(0);
   await choose(page, page, '篩選記憶範圍', '項目');
   await row.getByRole('button', { name: '更正' }).click();
-  await page.getByRole('textbox', { name: '更正內容' }).fill('標題寫出具體地點');
+  await page.getByRole('textbox', { name: '更正內容' }).fill('標題不超過 18 字');
   await button('儲存').click();
-  const edited = page.getByRole('article', { name: '標題寫出具體地點' });
+  const edited = page.getByRole('article', { name: '標題不超過 18 字' });
+  await expect(edited).toContainText('會自動檢查：標題最多 18 字');
   await edited.getByRole('button', { name: '停用' }).click();
-  await expect(edited).toContainText('已停用');
+  await expect(edited).toContainText('已停用 · 啟用前不會再參考');
   expect((await client.memory.list()).items[0]).toMatchObject({
     status: 'disabled',
-    content: '標題寫出具體地點',
+    content: '標題不超過 18 字',
   });
   await edited.getByRole('button', { name: '啟用', exact: true }).click();
-  await expect(edited).toContainText('生效中');
+  await expect(edited).toContainText('會自動檢查：標題最多 18 字');
   await button('忘記').click();
-  await page.getByRole('dialog', { name: '忘記' }).getByRole('button', { name: '取消' }).click();
+  const forgetDialog = page.getByRole('dialog', { name: '忘記這條記憶？' });
+  await expect(forgetDialog).toContainText('這條記憶和它的來源原文會刪除，不能恢復。');
+  await expect(forgetDialog).toContainText('用過它的對話還看得到，但之後不會再發給 AI。');
+  await expect(forgetDialog).toContainText('作品、平台內容和其他記憶都不變。');
+  await forgetDialog.getByRole('button', { name: '取消' }).click();
   await expect(edited).toBeVisible();
   await button('忘記').click();
-  await page.getByRole('dialog', { name: '忘記' }).getByRole('button', { name: '確認' }).click();
+  await page
+    .getByRole('dialog', { name: '忘記這條記憶？' })
+    .getByRole('button', { name: '忘記', exact: true })
+    .click();
   await expect(edited).toHaveCount(0);
   expect((await client.memory.list()).items).toEqual([]);
 });
@@ -150,4 +159,28 @@ test('聊天可選讀寫模式與單一項目，作品助手只提供所屬項�
   await expect(page.getByRole('option', { name: other.name })).toHaveCount(0);
   await page.getByRole('option', { name: project.name }).click();
   await expect(panel.getByRole('combobox', { name: '記憶項目' })).toHaveText(project.name);
+});
+
+test('空白作品起草卡顯示單次參考我的記憶勾選，無適用記憶時隱藏', async ({ desktop }) => {
+  const {
+    page,
+    backend: { client },
+  } = desktop;
+  if ((await shellOf(page)) === 'v1') return;
+  const work = await client.works.create({
+    title: '陽台種番茄',
+    markdown: '',
+  });
+  await goTo(page, '全部作品');
+  await page.getByText(work.title, { exact: true }).first().click();
+  await expect(page.getByRole('checkbox', { name: '參考我的記憶' })).toHaveCount(0);
+
+  await client.memory.apply({ op: 'remember', scope: 'personal', content: '標題不超過 18 字' });
+  await expect(page.getByRole('checkbox', { name: '參考我的記憶' })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: '參考我的記憶' })).toBeChecked();
+  await page.getByRole('button', { name: /1 條/ }).click();
+  await expect(page.getByText('標題不超過 18 字')).toBeVisible();
+  await page.getByRole('checkbox', { name: '參考我的記憶' }).click();
+  await expect(page.getByRole('checkbox', { name: '參考我的記憶' })).not.toBeChecked();
+  await expect(page.getByText('這次不用')).toBeVisible();
 });
