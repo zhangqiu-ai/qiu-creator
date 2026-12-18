@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   ApiError,
   FunctionCallingConfigMode,
@@ -7,6 +7,8 @@ import {
   type Content,
   type GenerateContentResponse,
   type Part,
+  type Tool as GeminiTool,
+  type ToolConfig,
 } from '@google/genai';
 import {
   billed,
@@ -99,6 +101,129 @@ const takesLevel = (model: string, effort: AiEffort): boolean =>
   /^gemini-(?:[3-9]|\d{2})(?:\.\d+)?-/u.test(model) &&
   !(effort === 'medium' && /^gemini-3-pro/u.test(model));
 
+const DEFAULT_ORIGIN = 'https://generativelanguage.googleapis.com';
+/** Explicit context caching is supported on Gemini 2.5 and 3.x; Gemini 4 uses implicit caching only. */
+const EXPLICIT_CACHE_MODEL = /^gemini-(?:2\.5|3(?:\.\d+)?)-/u;
+const CACHE_TTL = '3600s';
+const CACHE_TTL_MS = 3_600_000;
+const CACHE_REUSE_MARGIN_MS = 30_000;
+
+interface ExplicitCacheEntry {
+  /** Null when this exact prompt/tools payload was rejected (e.g. under 4,096 tokens). */
+  name: string | null;
+  expiresAt: number;
+}
+
+const explicitCaches = new Map<string, ExplicitCacheEntry>();
+const unsupportedCacheOrigins = new Set<string>();
+const inflightCaches = new Map<string, Promise<string | null>>();
+
+const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
+const bareModel = (model: string): string => model.replace(/^models\//u, '');
+const isApiKeyInvalid = (err: ApiError): boolean =>
+  err.status === 401 ||
+  err.status === 403 ||
+  (err.status === 400 && /API_KEY_INVALID|API key not valid/iu.test(err.message));
+
+/** Clear in-process explicit cache entries (for unit tests). */
+export function resetGeminiExplicitCaches(): void {
+  explicitCaches.clear();
+  unsupportedCacheOrigins.clear();
+  inflightCaches.clear();
+}
+
+async function resolveExplicitCache(
+  ai: GoogleGenAI,
+  origin: string,
+  apiKey: string,
+  req: AiChatRequest,
+  tools: GeminiTool[],
+  toolConfig: ToolConfig,
+): Promise<{ cacheKey: string | null; cacheName: string | null }> {
+  if (
+    req.loop !== true ||
+    !req.system ||
+    !req.tools?.length ||
+    !EXPLICIT_CACHE_MODEL.test(req.model)
+  ) {
+    return { cacheKey: null, cacheName: null };
+  }
+  const originKey = `${origin}:${sha256(apiKey).slice(0, 16)}`;
+  if (unsupportedCacheOrigins.has(originKey)) return { cacheKey: null, cacheName: null };
+  const displayName = `qc-bot-${sha256(
+    JSON.stringify({ model: req.model, system: req.system, tools }),
+  ).slice(0, 24)}`;
+  const cacheKey = `${originKey}:${displayName}`;
+  const now = Date.now();
+  const hit = explicitCaches.get(cacheKey);
+  if (hit !== undefined && hit.expiresAt > now + CACHE_REUSE_MARGIN_MS) {
+    return { cacheKey, cacheName: hit.name };
+  }
+  let pending = inflightCaches.get(cacheKey);
+  if (pending === undefined) {
+    pending = (async (): Promise<string | null> => {
+      try {
+        const listed = await ai.caches.list({
+          config: { pageSize: 100, abortSignal: req.signal },
+        });
+        let bestName: string | null = null;
+        let bestExp = 0;
+        const minExp = Date.now() + CACHE_REUSE_MARGIN_MS;
+        for (const item of listed.page) {
+          if (item.displayName !== displayName || typeof item.name !== 'string' || item.name === '')
+            continue;
+          if (item.model !== undefined && bareModel(item.model) !== bareModel(req.model)) continue;
+          const exp = item.expireTime === undefined ? 0 : Date.parse(item.expireTime);
+          if (Number.isFinite(exp) && exp > minExp && exp > bestExp) {
+            bestName = item.name;
+            bestExp = exp;
+          }
+        }
+        if (bestName !== null) {
+          explicitCaches.set(cacheKey, { name: bestName, expiresAt: bestExp });
+          return bestName;
+        }
+        const created = await ai.caches.create({
+          model: req.model,
+          config: {
+            displayName,
+            systemInstruction: req.system,
+            tools,
+            toolConfig,
+            ttl: CACHE_TTL,
+            abortSignal: req.signal,
+          },
+        });
+        if (typeof created.name === 'string' && created.name !== '') {
+          const parsedExp =
+            created.expireTime === undefined ? Number.NaN : Date.parse(created.expireTime);
+          const expiresAt = Number.isFinite(parsedExp) ? parsedExp : Date.now() + CACHE_TTL_MS;
+          explicitCaches.set(cacheKey, { name: created.name, expiresAt });
+          return created.name;
+        }
+        return null;
+      } catch (err) {
+        if (isAbort(err, req.signal)) throw err;
+        if (err instanceof ApiError && !isApiKeyInvalid(err)) {
+          if (err.status === 404 || err.status === 405 || err.status === 501) {
+            unsupportedCacheOrigins.add(originKey);
+          } else if (err.status === 400) {
+            explicitCaches.set(cacheKey, { name: null, expiresAt: Date.now() + CACHE_TTL_MS });
+          }
+        }
+        return null;
+      }
+    })();
+    inflightCaches.set(cacheKey, pending);
+    void pending
+      .finally(() => {
+        if (inflightCaches.get(cacheKey) === pending) inflightCaches.delete(cacheKey);
+      })
+      .catch(() => undefined);
+  }
+  return { cacheKey, cacheName: await pending };
+}
+
 /** Gemini via the official `@google/genai` SDK (Gemini Developer API, `generateContent`). */
 export class GeminiProvider implements AIProvider {
   readonly id = 'gemini' as const;
@@ -107,10 +232,7 @@ export class GeminiProvider implements AIProvider {
 
   /** `GET /v1beta/models` (QC-057 connection test); free, sends no content. Ids drop `models/`. */
   listModels(apiKey: string, _baseUrl?: string, timeoutMs?: number): Promise<string[]> {
-    const origin = (this.options.baseUrl ?? 'https://generativelanguage.googleapis.com').replace(
-      /\/+$/,
-      '',
-    );
+    const origin = (this.options.baseUrl ?? DEFAULT_ORIGIN).replace(/\/+$/, '');
     return fetchModelList({
       url: `${origin}/v1beta/models?pageSize=1000`,
       headers: { 'x-goog-api-key': apiKey },
@@ -127,6 +249,7 @@ export class GeminiProvider implements AIProvider {
     _baseUrl: string | undefined,
     events: AiChatEvents,
   ): Promise<AiChatResult> {
+    const origin = (this.options.baseUrl ?? DEFAULT_ORIGIN).replace(/\/+$/u, '');
     const ai = new GoogleGenAI({
       apiKey,
       httpOptions: {
@@ -135,36 +258,47 @@ export class GeminiProvider implements AIProvider {
         retryOptions: { attempts: 1 },
       },
     });
+    const tools: GeminiTool[] | undefined =
+      req.tools === undefined
+        ? undefined
+        : [
+            {
+              functionDeclarations: req.tools.map((tool) => ({
+                name: tool.name,
+                description: tool.description,
+                parametersJsonSchema: tool.schema,
+              })),
+            },
+          ];
+    const toolConfig: ToolConfig | undefined =
+      tools === undefined
+        ? undefined
+        : {
+            functionCallingConfig: { mode: FunctionCallingConfigMode.AUTO },
+          };
+    const contents = toContents(opened(req.context, req.messages));
+    const thinking =
+      req.effort !== undefined && takesLevel(req.model, req.effort)
+        ? { thinkingConfig: { thinkingLevel: LEVELS[req.effort] } }
+        : {};
     const text: string[] = [];
     const calls: AiToolCall[] = [];
     const parts: Part[] = [];
     let last: GenerateContentResponse | undefined;
-    try {
+
+    const runStream = async (cachedContent: string | null): Promise<void> => {
       const stream = await ai.models.generateContentStream({
         model: req.model,
-        contents: toContents(opened(req.context, req.messages)),
+        contents,
         config: {
           maxOutputTokens: req.maxOutputTokens,
           abortSignal: req.signal,
-          systemInstruction: req.system,
-          ...(req.effort !== undefined && takesLevel(req.model, req.effort)
-            ? { thinkingConfig: { thinkingLevel: LEVELS[req.effort] } }
-            : {}),
-          ...(req.tools === undefined
-            ? {}
+          ...thinking,
+          ...(cachedContent !== null
+            ? { cachedContent }
             : {
-                tools: [
-                  {
-                    functionDeclarations: req.tools.map((tool) => ({
-                      name: tool.name,
-                      description: tool.description,
-                      parametersJsonSchema: tool.schema,
-                    })),
-                  },
-                ],
-                toolConfig: {
-                  functionCallingConfig: { mode: FunctionCallingConfigMode.AUTO },
-                },
+                systemInstruction: req.system,
+                ...(tools === undefined ? {} : { tools, toolConfig }),
               }),
         },
       });
@@ -186,6 +320,30 @@ export class GeminiProvider implements AIProvider {
             events.text(part.text);
           }
         }
+      }
+    };
+
+    try {
+      const { cacheKey, cacheName } =
+        tools !== undefined && toolConfig !== undefined
+          ? await resolveExplicitCache(ai, origin, apiKey, req, tools, toolConfig)
+          : { cacheKey: null, cacheName: null };
+      try {
+        await runStream(cacheName);
+      } catch (err) {
+        const canRetryInline =
+          cacheName !== null &&
+          !isAbort(err, req.signal) &&
+          text.length === 0 &&
+          calls.length === 0 &&
+          err instanceof ApiError &&
+          !isApiKeyInvalid(err) &&
+          (err.status === 404 || err.status === 400);
+        if (!canRetryInline) throw err;
+        if (cacheKey !== null) explicitCaches.delete(cacheKey);
+        parts.length = 0;
+        last = undefined;
+        await runStream(null);
       }
     } catch (err) {
       throw classify(err, req.signal);

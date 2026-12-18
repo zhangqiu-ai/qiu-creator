@@ -41,14 +41,50 @@ function onlyFromSnapshot(text: string | undefined, ctx: ToolContext): void {
   if (text === undefined) return;
   const asked = fold(text).replace(/\s+/gu, '');
   if (asked.length < 2) return;
+  const historyIds = new Set<string>();
+  const historyTitles: string[] = [];
+  const addWork = (id: string | null | undefined, title: string | null | undefined): void => {
+    if (id) historyIds.add(id);
+    if (title) historyTitles.push(title);
+  };
+  for (const t of ctx.history) {
+    addWork(t.work_id, t.work_title);
+    for (const u of t.memory_used ?? []) {
+      if (u.kind === 'work') addWork(u.id, u.title);
+    }
+    for (const r of t.results ?? []) addWork(r.id, r.title);
+    for (const c of t.cards ?? []) {
+      switch (c.kind) {
+        case 'works':
+        case 'choices':
+          for (const w of c.items) addWork(w.id, w.title);
+          break;
+        case 'platforms':
+        case 'edit':
+          addWork(c.work.id, c.work.title);
+          break;
+        case 'done':
+          if (c.work !== null) addWork(c.work.id, c.work.title);
+          break;
+        case 'confirmation':
+          for (const w of c.works) addWork(w.id, w.title);
+          break;
+        default:
+          break;
+      }
+    }
+  }
   const said = fold(
-    [ctx.words, ctx.asked, ...ctx.history.flatMap((t) => [t.text, t.reply])].join('\n'),
+    [ctx.words, ctx.asked, ...ctx.history.flatMap((t) => [t.text, t.reply]), ...historyTitles].join(
+      '\n',
+    ),
   ).replace(/\s+/gu, '');
   const seen = namedInSnapshot(ctx).find((w) => {
     const title = fold(w.title).replace(/\s+/gu, '');
     return (
       w.id !== ctx.openWork &&
       !ctx.found.has(w.id) &&
+      !historyIds.has(w.id) &&
       title.length >= 2 &&
       asked.includes(title) &&
       !said.includes(title)
@@ -112,7 +148,7 @@ const find = tool({
   description: [
     '查作品庫：找、數、排序、分組、比較都用這個。條件全部同時成立；只給作者說到的條件。',
     '「發了」「發布」看 date.of=published；「新建、開了」看 created；「改過、動過、多久沒動」看 updated。「作品」「東西」包含所有類型，不要自己加 type。',
-    'text 查標題、標籤和正文，支援簡繁與拼音；用最有辨識度的幾個字，找不到就換更短的詞或同義詞再查。',
+    'text 查標題、標籤和正文，支援簡繁與拼音；用最有辨識度的幾個字，找不到就換更短的詞或同義詞再查。只找一篇來讀或改時加 include_text=true，剛好 1 件就會附上正文。',
     '數量以 total 為準；items 只有前幾件。比較兩段時間就查兩次。groups 用 group_by 取得。',
   ].join('\n'),
   schema: z.strictObject({
@@ -145,9 +181,13 @@ const find = tool({
     sort_by: z.enum(['published', 'created', 'updated']).optional(),
     group_by: z.enum(['project', 'type', 'status', 'day', 'week', 'month', 'tag']).optional(),
     limit: z.int().min(1).max(SHOWN).default(10),
+    include_text: z
+      .boolean()
+      .optional()
+      .describe('只找一篇來讀或改時給 true：剛好找到 1 件就會一併附上正文'),
   }),
-  run: async (input, ctx) => {
-    const { limit, sort, group_by, ...filter } = input;
+  run: async (input, ctx): Promise<ToolOutcome> => {
+    const { limit, sort, group_by, include_text, ...filter } = input;
     onlyFromSnapshot(input.text, ctx);
     const found = await findWorks(filter, ctx);
     const by =
@@ -195,6 +235,37 @@ const find = tool({
       group_by !== undefined && isDated(group_by)
         ? (groups?.find((g) => g.id === null)?.count ?? 0)
         : 0;
+    const single = include_text === true && !input.trash && works.length === 1 ? works[0] : null;
+    const inlined =
+      single == null
+        ? null
+        : (() => {
+            const full = workOf(single.id, ctx);
+            const slice = full.markdown.slice(0, TEXT);
+            const whole = slice.length === full.markdown.length;
+            const used: MemoryUse = {
+              kind: 'work',
+              id: full.id,
+              title: full.title,
+              revision: full.current_revision_id,
+            };
+            return {
+              id: full.id,
+              body: {
+                tags: full.tags,
+                groups: workGroupsOf(ctx.db, full.id).map((g) => g.group_name),
+                chars: countChars(full.markdown),
+                versions: ctx.works.revisions(full.id).length,
+                text: slice,
+                ...(whole ? {} : { from: 0, next_from: slice.length, total: full.markdown.length }),
+              },
+              outcome: {
+                used: [used],
+                ...(whole ? { seen: { id: full.id, revision: full.current_revision_id } } : {}),
+                work: { id: full.id, title: full.title, revision: full.current_revision_id },
+              },
+            };
+          })();
     return {
       data: {
         total: works.length,
@@ -222,6 +293,7 @@ const find = tool({
           created: when(w.created_at, ctx),
           updated: when(w.updated_at, ctx),
           ...(matches.get(w.id) === undefined ? {} : { match: matches.get(w.id) }),
+          ...(inlined?.id === w.id ? inlined.body : {}),
         })),
         more: works.length - shown.length,
         applied: { ...filter, ...(found.project ? { project: found.project.name } : {}) },
@@ -250,6 +322,7 @@ const find = tool({
           : {}),
       },
       cards,
+      ...(inlined === null ? {} : inlined.outcome),
       ...(found.range === null
         ? {}
         : { range: { start: found.range.start, end: found.range.end, timezone: ctx.zone } }),
