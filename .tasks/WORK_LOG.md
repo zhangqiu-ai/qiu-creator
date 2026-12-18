@@ -1,5 +1,11 @@
 # Work Log
 
+## 2026-12-18 · 雙端正式發版（Mac 0.1.0 @ `1643f553` ＋ iOS TestFlight `0.2.0 (27)`）
+
+- **打包版整套關卡（`pnpm gate --app`）全綠**：`typecheck`／`lint`／`format` 全過，14 個套件單元測試 **3,583 / 3,583**（0 failed），打包版 E2E 三條 lane 全綠（`normal` 360/360、`motion` 360/360、`v1` 235/235，0 failed、0 flaky）。
+- **本機 Mac 升級（`deploy/qc.sh upgrade --yes`）**：LoopX doctor 通過，升級前自動備份 ID `20261218T082041145Z-manual`，`http://127.0.0.1:7420/health` 確認 `status: ok`、`commit: 1643f553730a268ae122060fd4ee8cbfd8a07e5e`（無 `-dirty`）。
+- **iOS TestFlight 內部測試**：`0.2.0 (27)`（Build ID `3b678479-e09d-4e5f-b0e6-b57ae987079a`）驗證 `processingState: VALID`、`INTERNAL_ONLY`，已分發 `Internal` 群組並啟用通知。
+
 ## 2026-12-18 · 合併 QC-288 網路搜尋、每日簡報與定期工作（Mac＋手機雙端，206/206 全過，進入全套 Gate 與發版）
 
 - 完成網路搜尋／SSRF 安全讀取、零費用每日簡報＋三處路由同步、付費定期工作引擎與 Mac／手機雙端「簡報與定期工作」介面；`eval:bot --brain steps` 達 **206/206（100%）**，`mac-server` 2,164/2,164、`mac` 876/876、`mobile` 603/603、`agent-sdk` 61/61、Bot 四支 E2E 雙 lane 26/26 全綠。
