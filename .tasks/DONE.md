@@ -1,3 +1,9 @@
+## QC-280: 記憶 v3 · S3 起草、改寫、建議與補齊
+
+**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend
+
+**Done:** 2026-12-18。依 `docs/qiu-creator-memory-architecture-v3.md` 第 7、8 節與 S3 完成寫作端記憶生效與程式級硬規則檢查：（1）擴充 `packages/contracts`（`WritingMemoryModeSchema`、`MemoryRuleSchema`、`MemoryUnmetSchema`、各寫作請求 `memory_mode` 與結果 `memory_sent`/`memory_unmet`/`memory_omitted`，維持 `AiFailureCodeSchema` 舊端相容）；（2）新增 `services/mac-server/src/memory/rules.ts`（`parseRules`/`activeRules`/`checkRules`，涵蓋 `max`、`forbid`、`ending`、繁簡與全形數字正規化、排除 `inferred` 與軟化條件句、豁免 URL／程式碼／引文與既有禁用詞）並升級 `select.ts` 與 `MemoryService.selectForWork`（多項目聯集、任一項目 `inherit=false` 排除個人記憶、SQLite 絕不落庫記憶原文）；（3）接入 `TextAiService`（起草、續寫、改寫、標題建議）、`ExtractAiService`（四平台補齊與 `fit`）及 `ConversationService`，確保 0 記憶或 `off` 時 prompt 逐字不變、外部 Agent 強制 `off`、重試仍未守住記憶偏好時照常寫入並回 `memory_unmet`（平台硬上限照舊擋下）。驗證：負載 3.04 下 `contracts` 114/114、`mac-server` 2,129/2,129（含新增 `memory-rules.test.ts` 77 項、`memory-writing.test.ts` 10 項）、`agent-sdk` 61/61、typecheck／ESLint／Prettier 全綠。
+
 ## QC-285: Bot 改成會連續用工具的 Agent：核心與查詢
 
 **Priority:** P0 | **Assignee:** qc-backend | **Tags:** backend
