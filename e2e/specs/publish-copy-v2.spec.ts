@@ -96,22 +96,27 @@ test('v2 適配與發布：標題、描述、標籤各自複製或一次複製�
   const desc = '第一次露营带什么？#露营 看这篇。\n\n帐篷、灯、水。';
   await test.step('還沒存的字也複製得到；描述寫過的標籤不在全部裡重複', async () => {
     // Nothing is saved while the service refuses: only the screen has these words.
-    await page.route('**/variants/**', (route) =>
-      route.request().method() === 'GET' ? route.continue() : route.abort(),
-    );
-    await form.getByRole('textbox', { name: '描述' }).fill(desc);
-    expect(await copied(app, copy(form, '描述'))).toBe(desc);
-    await form.getByRole('textbox', { name: '標題' }).fill('新手露营带什么');
-    expect(await copied(app, copy(form, '標題'))).toBe('新手露营带什么');
-    expect(await copied(app, copy(form, '全部'))).toBe(`新手露营带什么\n\n${desc}\n\n#新手装备`);
-    const tag = form.getByRole('textbox', { name: '輸入標籤' });
-    await tag.fill('秋天');
-    expect(await copied(app, copy(form, '標籤'))).toBe('#露营 #新手装备 #秋天');
-    await expect(tag).toBeFocused();
-    await expect(tag).toHaveValue('秋天');
-    const saved = await backend.client.variants.get(work.id, 'douyin');
-    expect([saved.title, saved.summary]).toEqual([TITLE, null]);
-    await page.unroute('**/variants/**');
+    // The app reaches the service from its main process (bridgeFetch), so refuse
+    // writes on the in-process service rather than page.route.
+    const variants = backend.variants;
+    const realPatch = variants.patch.bind(variants);
+    variants.patch = () => Promise.reject(new Error('save blocked by test'));
+    try {
+      await form.getByRole('textbox', { name: '描述' }).fill(desc);
+      expect(await copied(app, copy(form, '描述'))).toBe(desc);
+      await form.getByRole('textbox', { name: '標題' }).fill('新手露营带什么');
+      expect(await copied(app, copy(form, '標題'))).toBe('新手露营带什么');
+      expect(await copied(app, copy(form, '全部'))).toBe(`新手露营带什么\n\n${desc}\n\n#新手装备`);
+      const tag = form.getByRole('textbox', { name: '輸入標籤' });
+      await tag.fill('秋天');
+      expect(await copied(app, copy(form, '標籤'))).toBe('#露营 #新手装备 #秋天');
+      await expect(tag).toBeFocused();
+      await expect(tag).toHaveValue('秋天');
+      const saved = await backend.client.variants.get(work.id, 'douyin');
+      expect([saved.title, saved.summary]).toEqual([TITLE, null]);
+    } finally {
+      variants.patch = realPatch;
+    }
   });
 
   await test.step('鍵盤：焦點在按鈕上按空白鍵', async () => {
