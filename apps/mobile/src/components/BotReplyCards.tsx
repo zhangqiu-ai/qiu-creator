@@ -1,8 +1,28 @@
-import type { BotCard, BotChange, BotTask, BotWork } from '@qiu-creator/contracts';
+import type {
+  BotBriefRuleId,
+  BotCard,
+  BotChange,
+  BotResolve,
+  BotTask,
+  BotWork,
+} from '@qiu-creator/contracts';
 import React, { useCallback, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
-import { t } from '../i18n';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { getLocale, t } from '../i18n';
 import { br, withOnce } from '../i18n/botReply';
+import {
+  briefRuleTitle,
+  buildScheduleConfirmRows,
+  estimateScheduleUsd,
+  formatScheduleUsd,
+  isBriefRuleId,
+  isValidWallTime,
+  scheduleModelOptions,
+  toggleWeekday,
+  WEEKDAY_ORDER,
+  weekdayLabel,
+} from '../lib/briefSchedules';
+import { hapticSelection } from '../lib/haptics';
 import { splitFrontMatter } from '../lib/markdown';
 import {
   cardsOf,
@@ -31,6 +51,7 @@ import {
   WorksCard,
 } from './BotCards';
 import { AssetsCard, PlatformCard } from './BotMediaCards';
+import { BriefSchedulesSettings } from './BriefSchedulesSettings';
 import { PlatformSheet, type PanelState } from './PlatformSheet';
 import { SymbolIcon } from './SymbolIcon';
 import { WorkChangeSheet } from './WorkChangeSheet';
@@ -42,7 +63,11 @@ export interface BotCardHandlers {
   onOpenWork: (workId: string) => void;
   /** A choice was picked: the next message carries this work's id. */
   onPick: (workId: string, title: string) => void;
-  onResolve: (confirmationId: string, approve: boolean) => void;
+  onResolve: (
+    confirmationId: string,
+    approve: boolean,
+    scheduleOverride?: BotResolve['schedule_override'],
+  ) => void;
   onEditConfirmation: () => void;
   onUndo: (change: BotChange, redo: boolean) => void;
   onRetryChange: (change: BotChange) => void;
@@ -77,6 +102,23 @@ export function BotReplyCards(props: {
   // Works marked published from a brief here, with when; and the one being written now.
   const [marked, setMarked] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const [mutedRules, setMutedRules] = useState<Record<string, boolean>>({});
+  const [muteBusy, setMuteBusy] = useState<string | null>(null);
+  const [briefSettingsOpen, setBriefSettingsOpen] = useState(false);
+  const setBriefRuleEnabled = useCallback(
+    async (rule: BotBriefRuleId, enabled: boolean) => {
+      setMuteBusy(rule);
+      try {
+        await client.bot.patchBrief({ rule, rule_enabled: enabled, from: 'chat' });
+        setMutedRules((prev) => ({ ...prev, [rule]: !enabled }));
+      } catch {
+        Alert.alert(t('botReply.briefSaveFailed'));
+      } finally {
+        setMuteBusy(null);
+      }
+    },
+    [client],
+  );
   const setStatus = useCallback(
     async (work: BotWork, status: BotWork['status']): Promise<boolean> => {
       setBusy(work.id);
@@ -177,10 +219,23 @@ export function BotReplyCards(props: {
           busy={busy}
           onMark={(work) => void mark(work)}
           onUnmark={(work) => void unmark(work)}
+          mutedRules={mutedRules}
+          muteBusy={muteBusy}
+          onSetRuleEnabled={(rule, enabled) => void setBriefRuleEnabled(rule, enabled)}
+          onOpenBriefSettings={() => {
+            setBriefSettingsOpen(true);
+          }}
           changeWorkIds={changeWorkIds}
           wholeRetry={props.wholeRetry === true}
         />
       ))}
+      {briefSettingsOpen && (
+        <BriefSchedulesSettings
+          onClose={() => {
+            setBriefSettingsOpen(false);
+          }}
+        />
+      )}
       {sheet?.kind === 'panel' && (
         <PlatformSheet
           workTitle={sheet.work.title === '' ? br('untitledWork') : sheet.work.title}
@@ -241,6 +296,10 @@ function CardView(props: {
   busy: string | null;
   onMark: (work: BotWork) => void;
   onUnmark: (work: BotWork) => void;
+  mutedRules: Readonly<Record<string, boolean>>;
+  muteBusy: string | null;
+  onSetRuleEnabled: (rule: BotBriefRuleId, enabled: boolean) => void;
+  onOpenBriefSettings: () => void;
   /** Works whose change (applied, undone or failed) is a card of this reply. */
   changeWorkIds: ReadonlySet<string>;
   wholeRetry: boolean;
@@ -296,7 +355,8 @@ function CardView(props: {
       );
     case 'sources':
       return <SourcesCard card={card} focus={props.cite} />;
-    case 'brief':
+    case 'brief': {
+      const ruleId = isBriefRuleId(card.rule) ? card.rule : null;
       return (
         <BriefCard
           works={card.works}
@@ -306,8 +366,32 @@ function CardView(props: {
           onPress={props.onWork}
           onMark={props.onMark}
           onUnmark={props.onUnmark}
+          canMute={card.can_mute && ruleId !== null}
+          muted={ruleId !== null && props.mutedRules[ruleId] === true}
+          muteBusy={ruleId !== null && props.muteBusy === ruleId}
+          muteLabel={t('botReply.briefMute')}
+          mutedText={
+            ruleId !== null ? t('botReply.briefMuted', { rule: briefRuleTitle(ruleId) }) : undefined
+          }
+          settingsLabel={t('botReply.briefSettings')}
+          onMute={
+            ruleId !== null
+              ? () => {
+                  props.onSetRuleEnabled(ruleId, false);
+                }
+              : undefined
+          }
+          onUnmute={
+            ruleId !== null
+              ? () => {
+                  props.onSetRuleEnabled(ruleId, true);
+                }
+              : undefined
+          }
+          onOpenSettings={props.onOpenBriefSettings}
         />
       );
+    }
     case 'edit':
       return (
         <DiffCard
@@ -375,8 +459,19 @@ function ConfirmationView(props: {
 }): React.JSX.Element | null {
   const { card, handlers } = props;
   const c = useCardColors();
+  const [editingSchedule, setEditingSchedule] = useState(false);
+  const [schedDraft, setSchedDraft] = useState(() =>
+    card.schedule === undefined
+      ? null
+      : {
+          days: [...card.schedule.days],
+          time: card.schedule.time,
+          model: card.schedule.model,
+        },
+  );
   const phase = confirmationPhase(card, Date.now());
   if (phase === 'replaced') return null;
+  const isScheduledWork = card.action === 'scheduled_work' && card.schedule !== undefined;
   // A change to a work: the places read 「old」→「new」, one block each, under the work's title.
   const parsed =
     card.action === 'other' && card.subject !== null && card.works.length > 0
@@ -385,39 +480,42 @@ function ConfirmationView(props: {
   const changes = parsed?.places ?? [];
   const notes = parsed?.notes ?? [];
   const plainEffects = card.effects;
-  const rows = [
-    ...(parsed !== null
-      ? []
-      : card.works.length > 0
-        ? [
-            {
-              label: br('confirmObject'),
-              value:
-                card.works
-                  .slice(0, 2)
-                  .map((w) => w.title)
-                  .join('、') + (card.works_total > 2 ? ' +' + String(card.works_total - 2) : ''),
-            },
-          ]
-        : card.subject !== null
-          ? [{ label: br('confirmObject'), value: card.subject }]
+  const rows: readonly { label: string; value: string; strikePrefix?: string }[] = isScheduledWork
+    ? buildScheduleConfirmRows(card, getLocale())
+    : [
+        ...(parsed !== null
+          ? []
+          : card.works.length > 0
+            ? [
+                {
+                  label: br('confirmObject'),
+                  value:
+                    card.works
+                      .slice(0, 2)
+                      .map((w) => w.title)
+                      .join('、') +
+                    (card.works_total > 2 ? ' +' + String(card.works_total - 2) : ''),
+                },
+              ]
+            : card.subject !== null
+              ? [{ label: br('confirmObject'), value: card.subject }]
+              : []),
+        ...(card.when !== null
+          ? [{ label: br('confirmWhen'), value: withOnce(card.when, card.once) }]
           : []),
-    ...(card.when !== null
-      ? [{ label: br('confirmWhen'), value: withOnce(card.when, card.once) }]
-      : []),
-    ...(plainEffects.length > 0
-      ? [{ label: br('confirmEffect'), value: plainEffects.join('\n') }]
-      : []),
-    // A change to a work costs nothing; the row is for what does cost.
-    ...(parsed !== null && card.cost_max_usd === null
-      ? []
-      : [
-          {
-            label: br('confirmCost'),
-            value: card.cost_max_usd === null ? br('free') : '$' + String(card.cost_max_usd),
-          },
-        ]),
-  ];
+        ...(plainEffects.length > 0
+          ? [{ label: br('confirmEffect'), value: plainEffects.join('\n') }]
+          : []),
+        // A change to a work costs nothing; the row is for what does cost.
+        ...(parsed !== null && card.cost_max_usd === null
+          ? []
+          : [
+              {
+                label: br('confirmCost'),
+                value: card.cost_max_usd === null ? br('free') : '$' + String(card.cost_max_usd),
+              },
+            ]),
+      ];
   const what =
     parsed !== null
       ? card.works
@@ -426,20 +524,135 @@ function ConfirmationView(props: {
           .join('、') + (card.works_total > 2 ? ' +' + String(card.works_total - 2) : '')
       : (card.subject ?? card.works[0]?.title ?? card.question);
   if (phase === 'pending' || phase === 'expired') {
+    const draftTimeValid = schedDraft === null ? true : isValidWallTime(schedDraft.time);
+    const scheduleEditor =
+      phase === 'pending' &&
+      isScheduledWork &&
+      editingSchedule &&
+      schedDraft !== null &&
+      card.schedule !== undefined ? (
+        <View style={styles.schedEditor}>
+          <Text style={[styles.schedLabel, { color: c.ink2 }]}>{br('confirmWhen')}</Text>
+          <View style={styles.dayRow}>
+            {WEEKDAY_ORDER.map((day) => {
+              const active = schedDraft.days.includes(day);
+              return (
+                <Pressable
+                  key={day}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => {
+                    hapticSelection();
+                    setSchedDraft({ ...schedDraft, days: toggleWeekday(schedDraft.days, day) });
+                  }}
+                  style={[styles.dayChip, { backgroundColor: active ? c.ink : c.fill }]}
+                >
+                  <Text style={[styles.dayChipText, { color: active ? c.surface : c.ink }]}>
+                    {weekdayLabel(day)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <TextInput
+            accessibilityLabel={br('confirmWhen')}
+            value={schedDraft.time}
+            onChangeText={(text) => {
+              setSchedDraft({ ...schedDraft, time: text });
+            }}
+            placeholder="09:00"
+            placeholderTextColor={c.ink3}
+            keyboardType="numbers-and-punctuation"
+            autoCorrect={false}
+            maxLength={5}
+            style={[
+              styles.timeInput,
+              {
+                color: c.ink,
+                backgroundColor: c.fill,
+                borderColor: draftTimeValid ? c.line : c.bad,
+              },
+            ]}
+          />
+          <Text style={[styles.schedLabel, { color: c.ink2 }]}>{t('botReply.scheduleModel')}</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.modelRow}
+          >
+            {scheduleModelOptions(card.schedule.model).map((m) => {
+              const active = schedDraft.model === m;
+              return (
+                <Pressable
+                  key={m}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => {
+                    hapticSelection();
+                    setSchedDraft({ ...schedDraft, model: m });
+                  }}
+                  style={[styles.modelChip, { backgroundColor: active ? c.ink : c.fill }]}
+                >
+                  <Text style={[styles.modelChipText, { color: active ? c.surface : c.ink }]}>
+                    {m}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+          <View style={styles.schedPreviewRow}>
+            <Text style={[styles.schedPreviewLabel, { color: c.ink2 }]}>
+              {t('botReply.scheduleSent')}
+            </Text>
+            <Text style={[styles.schedPreviewVal, { color: c.ink }]}>
+              {card.schedule.data_scope}
+            </Text>
+          </View>
+          <View style={styles.schedPreviewRow}>
+            <Text style={[styles.schedPreviewLabel, { color: c.ink2 }]}>{br('confirmCost')}</Text>
+            <Text style={[styles.schedPreviewVal, { color: c.ink }]}>
+              {t('botReply.schedulePerRun', {
+                amount: formatScheduleUsd(estimateScheduleUsd(schedDraft.model)),
+              })}
+            </Text>
+          </View>
+        </View>
+      ) : undefined;
     return (
       <ConfirmCard
         action={card.action}
         head={card.question}
         what={what}
-        rows={rows.filter((row) => row.value !== what)}
+        rows={isScheduledWork ? rows : rows.filter((row) => row.value !== what)}
+        editor={scheduleEditor}
         changes={changes}
         notes={notes}
-        main={card.confirm_label}
+        main={editingSchedule ? t('botReply.scheduleApply') : card.confirm_label}
+        mainDisabled={editingSchedule && !draftTimeValid}
+        editLabel={
+          isScheduledWork ? (editingSchedule ? t('common.cancel') : br('edit')) : undefined
+        }
         expired={phase === 'expired'}
         onMain={() => {
-          if (handlers.online) handlers.onResolve(card.id, true);
+          if (!handlers.online) return;
+          if (editingSchedule && schedDraft !== null) {
+            if (!draftTimeValid) return;
+            handlers.onResolve(card.id, true, {
+              days: schedDraft.days,
+              time: schedDraft.time.trim(),
+              model: schedDraft.model,
+            });
+          } else {
+            handlers.onResolve(card.id, true);
+          }
         }}
-        onEdit={handlers.onEditConfirmation}
+        onEdit={() => {
+          if (isScheduledWork) {
+            setEditingSchedule((v) => !v);
+          } else {
+            handlers.onEditConfirmation();
+          }
+        }}
         onSkip={() => {
           if (handlers.online) handlers.onResolve(card.id, false);
         }}
@@ -536,4 +749,39 @@ const styles = StyleSheet.create({
     padding: 14,
   },
   resultText: { flex: 1, fontSize: 15, lineHeight: 21 },
+  schedEditor: { gap: 8, marginTop: 4 },
+  schedLabel: { fontSize: 13, fontWeight: '500' },
+  dayRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  dayChip: {
+    minWidth: 34,
+    minHeight: 32,
+    paddingHorizontal: 9,
+    borderRadius: 16,
+    borderCurve: 'continuous',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dayChipText: { fontSize: 13, fontWeight: '600' },
+  timeInput: {
+    minHeight: 38,
+    borderRadius: 10,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    fontSize: 15,
+    fontVariant: ['tabular-nums'],
+  },
+  modelRow: { flexDirection: 'row', gap: 6 },
+  modelChip: {
+    minHeight: 32,
+    paddingHorizontal: 11,
+    borderRadius: 16,
+    borderCurve: 'continuous',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modelChipText: { fontSize: 13, fontWeight: '500' },
+  schedPreviewRow: { flexDirection: 'row', gap: 12 },
+  schedPreviewLabel: { minWidth: 36, fontSize: 14 },
+  schedPreviewVal: { flex: 1, fontSize: 14, lineHeight: 20, fontVariant: ['tabular-nums'] },
 });

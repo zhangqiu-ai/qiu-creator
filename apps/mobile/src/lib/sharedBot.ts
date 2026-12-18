@@ -6,6 +6,7 @@ import type {
   BotMessageRemoval,
   BotPage,
   BotChange,
+  BotResolve,
   BotSendRequest,
   BotStreamEvent,
   BotTask,
@@ -17,7 +18,20 @@ import { createIdempotencyKey } from './format.ts';
 
 export type BotTarget = Pick<WorkDetail, 'id' | 'title' | 'current_revision_id'>;
 type ReadTarget = (id: string) => Promise<BotTarget & Pick<WorkDetail, 'deleted_at'>>;
-type BotApi = CreatorHubClient['bot'];
+type BotApi = Pick<
+  CreatorHubClient['bot'],
+  | 'list'
+  | 'get'
+  | 'send'
+  | 'retry'
+  | 'join'
+  | 'undo'
+  | 'resolve'
+  | 'cancel'
+  | 'recall'
+  | 'deleteReply'
+> &
+  Partial<Pick<CreatorHubClient['bot'], 'runSchedule'>>;
 type Delivery = { input: BotSendRequest; target: BotTarget | null; fromDraft: boolean };
 
 export const confirmationConflict = Symbol('confirmationConflict');
@@ -737,13 +751,19 @@ export class SharedBotSession {
   }
 
   /** Answer one confirmation card of a reply (a reply can hold several). */
-  async resolveCard(task: BotTask, confirmationId: string, approve: boolean) {
+  async resolveCard(
+    task: BotTask,
+    confirmationId: string,
+    approve: boolean,
+    scheduleOverride?: BotResolve['schedule_override'],
+  ) {
     if (this.state.resolving || this.state.cancelling === task.id) return;
     this.update({ resolving: task.id, actionError: null });
     try {
       const result = await this.api.resolve(task.id, {
         confirmation_id: confirmationId,
         approve,
+        ...(scheduleOverride === undefined ? {} : { schedule_override: scheduleOverride }),
       });
       this.update({ tasks: mergeTasks(this.state.tasks, [result]) });
     } catch (actionError) {
@@ -755,6 +775,25 @@ export class SharedBotSession {
       await this.reload(task.id);
     } finally {
       this.update({ resolving: null });
+    }
+  }
+
+  /** Trigger a missed paid scheduled work immediately (`[現在做]`). */
+  async runSchedule(scheduleId: string): Promise<BotTask | null> {
+    if (this.state.sending || this.state.resolving || this.api.runSchedule === undefined) {
+      return null;
+    }
+    this.update({ sending: true, actionError: null });
+    try {
+      const result = await this.api.runSchedule(scheduleId);
+      this.latestSeq = Math.max(this.latestSeq, result.seq);
+      this.update({ tasks: mergeTasks(this.state.tasks, [result]) });
+      return result;
+    } catch (actionError) {
+      this.update({ actionError });
+      return null;
+    } finally {
+      this.update({ sending: false });
     }
   }
 

@@ -1,8 +1,10 @@
 import { mt } from '../i18n/memory';
+import { BriefSchedulesSettings } from '../components/BriefSchedulesSettings';
 import { MemorySettings } from '../components/MemorySettings';
 import type {
   AiModelChoice,
   AiOutputLanguage,
+  BotBriefSettings,
   TextScript,
   WechatLayoutTheme,
 } from '@qiu-creator/contracts';
@@ -39,6 +41,7 @@ import {
   useLocale,
   type LanguagePreference,
 } from '../i18n';
+import { briefSettingsSummary } from '../lib/briefSchedules';
 import { hapticError, hapticLight, hapticSelection, hapticSuccess } from '../lib/haptics';
 import { flushOfflineDrafts, listOfflineDrafts } from '../lib/offlineDrafts';
 import type { ThemePreference } from '../lib/storage';
@@ -158,6 +161,9 @@ export function SettingsScreen({
   const [outputLanguage, setOutputLanguage] = useState<AiOutputLanguage>('follow');
   const [savingPref, setSavingPref] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [briefOpen, setBriefOpen] = useState(false);
+  const [briefSettings, setBriefSettings] = useState<BotBriefSettings | null>(null);
+  const [schedulesCount, setSchedulesCount] = useState<number | null>(null);
   const [modelSheetOpen, setModelSheetOpen] = useState(false);
 
   // Picker sheets
@@ -211,15 +217,25 @@ export function SettingsScreen({
     if (!isConnected) return;
     setModelsLoading(true);
     try {
-      const [modelsRes, prefsRes, providersRes, usageRes, scriptRes, wechatRes] =
-        await Promise.allSettled([
-          client.ai.models('chat'),
-          client.ai.preferences(),
-          client.ai.providers(),
-          client.ai.usage(),
-          client.settings.textScript(),
-          client.settings.wechatLayoutTheme(),
-        ]);
+      const [
+        modelsRes,
+        prefsRes,
+        providersRes,
+        usageRes,
+        scriptRes,
+        wechatRes,
+        briefRes,
+        schedulesRes,
+      ] = await Promise.allSettled([
+        client.ai.models('chat'),
+        client.ai.preferences(),
+        client.ai.providers(),
+        client.ai.usage(),
+        client.settings.textScript(),
+        client.settings.wechatLayoutTheme(),
+        client.bot.getBrief(),
+        client.bot.listSchedules(),
+      ]);
 
       if (modelsRes.status === 'fulfilled') {
         setModels(modelsRes.value.items);
@@ -261,6 +277,14 @@ export function SettingsScreen({
 
       if (wechatRes.status === 'fulfilled') {
         setWechatPreset(wechatRes.value.effective);
+      }
+
+      if (briefRes.status === 'fulfilled') {
+        setBriefSettings(briefRes.value);
+      }
+
+      if (schedulesRes.status === 'fulfilled') {
+        setSchedulesCount(schedulesRes.value.items.length);
       }
     } finally {
       setModelsLoading(false);
@@ -519,6 +543,16 @@ export function SettingsScreen({
               }}
             />
             <SettingsRow
+              icon="calendar.badge.clock"
+              title={t('botReply.briefTab')}
+              subtitle={briefSettingsSummary(briefSettings, schedulesCount)}
+              chevron
+              onPress={() => {
+                hapticLight();
+                setBriefOpen(true);
+              }}
+            />
+            <SettingsRow
               icon="sparkles"
               title={t('mobile.settingsDefaultModel')}
               value={selectedModel?.model ?? t('mobile.botDefaultModel')}
@@ -704,6 +738,17 @@ export function SettingsScreen({
         <MemorySettings
           onClose={() => {
             setMemoryOpen(false);
+          }}
+        />
+      )}
+      {briefOpen && (
+        <BriefSchedulesSettings
+          onClose={() => {
+            setBriefOpen(false);
+          }}
+          onUpdated={(nextBrief, nextSchedules) => {
+            setBriefSettings(nextBrief);
+            setSchedulesCount(nextSchedules.length);
           }}
         />
       )}

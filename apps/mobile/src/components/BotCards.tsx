@@ -590,12 +590,15 @@ export function ConfirmCard(props: {
   action: keyof typeof ASK_ICON;
   head: string;
   what: string;
-  rows: readonly { label: string; value: string }[];
+  rows: readonly { label: string; value: string; strikePrefix?: string }[];
+  /** Optional inline editor rendered in place of `rows` (e.g. scheduled_work inline edit). */
+  editor?: React.ReactNode;
   /** Places a text changes, `「old」\n→「new」` each; may be long, so they scroll. */
   changes?: readonly string[];
   /** Plain lines after the places: 「另外還有 3 處沒有列出」. */
   notes?: readonly string[];
   main: string;
+  mainDisabled?: boolean;
   expired?: boolean;
   /** The second button when it is not 更改 (an applied change: 打開作品). */
   editLabel?: string;
@@ -631,13 +634,22 @@ export function ConfirmCard(props: {
         </Text>
       </View>
       <Text style={[styles.askWhat, { color: c.ink }]}>{props.what}</Text>
-      {!expired &&
-        props.rows.map((row) => (
-          <View key={row.label} style={styles.askRow}>
-            <Text style={[styles.askLabel, { color: c.ink2 }]}>{row.label}</Text>
-            <Text style={[styles.askValue, { color: c.ink }]}>{row.value}</Text>
-          </View>
-        ))}
+      {!expired && props.editor !== undefined
+        ? props.editor
+        : !expired &&
+          props.rows.map((row) => (
+            <View key={row.label} style={styles.askRow}>
+              <Text style={[styles.askLabel, { color: c.ink2 }]}>{row.label}</Text>
+              <Text style={[styles.askValue, { color: c.ink }]}>
+                {row.strikePrefix !== undefined && row.strikePrefix !== '' && (
+                  <Text style={{ color: c.ink3, textDecorationLine: 'line-through' }}>
+                    {row.strikePrefix}{' '}
+                  </Text>
+                )}
+                {row.value}
+              </Text>
+            </View>
+          ))}
       {!expired && props.changes !== undefined && props.changes.length > 0 && (
         <ChangeList changes={props.changes} notes={props.notes ?? []} />
       )}
@@ -646,12 +658,14 @@ export function ConfirmCard(props: {
           {props.done !== true && (
             <Pressable
               accessibilityRole="button"
+              accessibilityState={{ disabled: props.mainDisabled === true }}
+              disabled={props.mainDisabled}
               onPress={props.onMain}
               style={[
                 styles.askBtn,
                 styles.askMain,
                 stack && styles.askBtnStack,
-                { backgroundColor: c.ink },
+                { backgroundColor: c.ink, opacity: props.mainDisabled === true ? 0.45 : 1 },
               ]}
             >
               <Text style={[styles.askBtnText, { color: c.surface }]}>{props.main}</Text>
@@ -838,6 +852,15 @@ export function BriefCard(props: {
   onPress: (work: BotWork) => void;
   onMark: (work: BotWork) => void;
   onUnmark: (work: BotWork) => void;
+  canMute?: boolean;
+  muted?: boolean;
+  muteBusy?: boolean;
+  muteLabel?: string;
+  mutedText?: string;
+  settingsLabel?: string;
+  onMute?: () => void;
+  onUnmute?: () => void;
+  onOpenSettings?: () => void;
 }): React.JSX.Element {
   const c = useCardColors();
   return (
@@ -877,6 +900,61 @@ export function BriefCard(props: {
           </View>
         );
       })}
+      {props.canMute === true && (
+        <View style={[styles.briefFoot, { borderTopColor: c.line, borderTopWidth: c.hair }]}>
+          {props.muted !== true ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: props.muteBusy === true }}
+              disabled={props.muteBusy}
+              hitSlop={{ top: 8, bottom: 8, left: 6, right: 10 }}
+              onPress={props.onMute}
+              style={({ pressed }) => [
+                styles.briefFootBtn,
+                { opacity: props.muteBusy === true ? 0.45 : pressed ? 0.6 : 1 },
+              ]}
+            >
+              <Text style={[styles.briefFootQuiet, { color: c.ink2 }]}>
+                {props.muteLabel ?? br('mute')}
+              </Text>
+            </Pressable>
+          ) : (
+            <View style={styles.briefMutedRow}>
+              <Text
+                accessibilityLiveRegion="polite"
+                style={[styles.briefMutedText, { color: c.ink2 }]}
+              >
+                {props.mutedText}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: props.muteBusy === true }}
+                disabled={props.muteBusy}
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                onPress={props.onUnmute}
+                style={({ pressed }) => [
+                  styles.briefFootBtn,
+                  { opacity: props.muteBusy === true ? 0.45 : pressed ? 0.6 : 1 },
+                ]}
+              >
+                <Text style={[styles.briefFootAct, { color: c.accent }]}>{br('undo')}</Text>
+              </Pressable>
+              {props.onOpenSettings !== undefined && (
+                <Pressable
+                  accessibilityRole="button"
+                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                  onPress={props.onOpenSettings}
+                  style={({ pressed }) => [styles.briefFootBtn, { opacity: pressed ? 0.6 : 1 }]}
+                >
+                  <Text style={[styles.briefFootQuiet, { color: c.ink2 }]}>
+                    {props.settingsLabel}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          )}
+        </View>
+      )}
     </Card>
   );
 }
@@ -974,6 +1052,23 @@ const styles = StyleSheet.create({
   },
   pillText: { fontSize: 15, fontWeight: '600' },
   briefAct: { flexDirection: 'row', paddingHorizontal: 16, paddingBottom: 12 },
+  briefFoot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  briefMutedRow: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 14,
+  },
+  briefMutedText: { fontSize: 14, lineHeight: 20 },
+  briefFootBtn: { minHeight: 28, justifyContent: 'center' },
+  briefFootAct: { fontSize: 14, fontWeight: '600' },
+  briefFootQuiet: { fontSize: 14, fontWeight: '500' },
   did: { flexDirection: 'row', gap: 12, padding: 12, paddingLeft: 16 },
   didText: { flex: 1, gap: 2 },
   didName: { fontSize: 16, fontWeight: '500' },
