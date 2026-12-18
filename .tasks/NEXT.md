@@ -1,11 +1,5 @@
 # Next
 
-## QC-288: Bot 網路搜尋、每日簡報與定期工作
-
-**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend
-
-依賴 QC-287。付費定期工作（考題 R19）屬於這裡。定期工作與簡報設定的畫面已於 2026-12-17 核准（PT-20261217-002 第 7、8 節）；也要補簡報的靜音與取消靜音端點，並同步 MCP 工具或排除清單。
-
 ## QC-135: 時序敏感 e2e 改寫
 
 **Priority:** P3 | **Assignee:** qc-test | **Tags:** test

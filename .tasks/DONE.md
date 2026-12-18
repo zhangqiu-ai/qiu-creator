@@ -1,3 +1,9 @@
+## QC-287: Bot 的寫作、整理、素材、提醒與記憶工具
+
+**Priority:** P0 | **Assignee:** qc-backend | **Tags:** backend
+
+**Done:** 2026-12-18。完成全部寫作、整理（狀態／標籤／項目／分組／回收站移入與救回）、素材附加／拆離／排序、平台欄位與封面直寫（W15、W16）、圖文與影片描述改寫（W18、W20）及口頭撤回（`last_change_undo`）工具，並完整實作兩道權限分級確認（`< 5` 篇明確可逆整理直接做並可撤銷，`≥ 5` 篇或回收站／改刪既有項目必出確認卡，永久刪除與對外發布永遠拒絕）。新增 51 支 MCP 工具覆蓋測試（`bot-mcp-coverage.test.ts`，42 支由 Bot 涵蓋＋9 支具理由排除），放寬 `reply.ts` `CANNOT` 與清空 `manners.ts` `NOT_YET`。驗證：負載 5.17 下 `bot-*.test.ts` 全數通過、typecheck／ESLint／Prettier 0 錯，`eval:bot --brain steps` 由 173/206 躍升至 **205/206**（僅剩 QC-288 的 R19；不該動手 25/25、不必要確認 0/65）。
+
 ## QC-280: 記憶 v3 · S3 起草、改寫、建議與補齊
 
 **Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend
