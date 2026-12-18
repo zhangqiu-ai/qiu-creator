@@ -1,3 +1,9 @@
+## QC-281: 記憶 v3 · S4 Mac 與手機介面
+
+**Priority:** P1 | **Assignee:** qc-frontend、qc-bugfix | **Tags:** frontend, mobile
+
+**Done:** 2026-12-18。依核准原型 `PT-20261217-001` 與 `qiuge-design`（`df827a3`，借鑑 `kubai-999-020-choice-controls` 與 `mika-learning-feedback-memory-controls`）完成 Mac 與手機雙端記憶介面：（1）共用契約新增 `MEMORY_PROMPT_VERSION`、`VERIFIED_MEMORY_MODELS`、`isVerifiedMemoryModel`，首次告知三語補上「以及適用的記憶和近期對話」（未提高 `AI_NOTICE_VERSION`）；（2）Mac 與手機各寫作／補齊入口補齊單次「參考我的記憶」Checkbox／Split Menu（0 適用記憶或離線時隱藏，重開重置勾選）；（3）補齊 `memory_unmet` 行內單句提示與一鍵修復（含平台硬上限 `Math.min` 合併規則）；（4）對話 `Sources` 引用區支援 `used`＋`sent`（超過 5 條收合）＋`omitted`；（5）記憶設定頁改版為一條一列（規則自動檢查標示、衝突說明、三點後果忘記確認框）與未驗證模型副標。驗證：`contracts` 117/117、`i18n` 33/33、`mac` 876/876、`creator-memory.spec.ts`（`normal` 4/4、`motion` 4/4、0 `[ui-sdk]` 警告）、`mobile` 597/597 與 iOS Hermes bundle（2,888 模組）全綠。
+
 ## QC-287: Bot 的寫作、整理、素材、提醒與記憶工具
 
 **Priority:** P0 | **Assignee:** qc-backend | **Tags:** backend

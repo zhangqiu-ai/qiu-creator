@@ -22,15 +22,6 @@
 ### Plan
 - 修復第 4 批後 5 項問題：（a）Gemini 2.5/3.x Explicit Context Caching＋`meter.ts` `/cachedContents` 計費放行與退路；（b）H06 單篇查詢排除快照卡自動補卡；（c）M19 多篇回顧必先讀原文、核對標題不漏與程式級套話結尾攔截（`如果你也`等）＋回覆一致性檢查；（d）F14 `works_find` 支援 `include_text: true` 合併讀稿並豁免歷史已讀作品；（e）「改短」未指定字數時強制刪減約三到四成（`<= 72%`）。補齊單元測試並確認 `eval:bot --brain steps` 不退步。
 
-## QC-281: 記憶 v3 · S4 Mac 與手機介面
-
-**Priority:** P1 | **Assignee:** qc-frontend、qc-bugfix | **Tags:** frontend, mobile
-
-依核准的原型實作開關、引用區、規則說明與未守住的說明。依方案第 9 節。依賴 QC-277 核准、QC-280。
-
-### Plan
-- 依已核准原型 `PT-20261217-001` 與 `qiuge-design` 參考庫實作：（1）共用 `VERIFIED_MEMORY_MODELS`、首次告知文案補充與繁／簡／英三語文案；（2）Mac 與手機各寫作入口單次「參考我的記憶」Checkbox／Split Menu、（3）`memory_unmet` 行內單句提示與一鍵修正按鈕（含平台硬上限合併規則）；（4）對話 `Sources` 引用區（`used`＋`sent` 超過 5 條收合＋`omitted`）；（5）記憶設定頁一條一列改版（規則標示、衝突說明、忘記三點後果確認框）與未驗證模型提示，補齊 Mac 與手機自動測試。
-
 ## QC-282: 記憶 v3 · S5 真實模型驗收
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** backend
