@@ -95,6 +95,8 @@ import {
   AiNoteLine,
   AiPendingLine,
 } from '../components/CreateParts';
+import { UnmetNotice } from '../components/WritingMemoryParts';
+import { effectiveShortenTarget, isUnmetResolved } from '../lib/memoryUi';
 import { VideoFrameCover } from '../components/VideoFrameCover';
 import { isLanUrl, isLoopbackUrl } from '../lib/endpointRouter';
 import { af } from '../i18n/aiFill';
@@ -428,6 +430,9 @@ export function WorkDetailScreen({
 
   const {
     aiSetup,
+    workMemories: adaptMemories,
+    planUseMemory,
+    setPlanUseMemory,
     aiFill,
     planOpen,
     setPlanOpen,
@@ -511,8 +516,19 @@ export function WorkDetailScreen({
 
   const [briefText, setBriefText] = useState('');
   const [briefLength, setBriefLength] = useState<DocLength>('mid');
+  const [briefUseMemory, setBriefUseMemory] = useState(true);
   const [briefCost, setBriefCost] = useState<number | null>(null);
   const [docSheetOpen, setDocSheetOpen] = useState(false);
+  const [docUseMemory, setDocUseMemory] = useState(true);
+  const [workFieldUseMemory, setWorkFieldUseMemory] = useState<
+    Record<'title' | 'description', boolean>
+  >({ title: true, description: true });
+  const [dismissedWorkUnmet, setDismissedWorkUnmet] = useState<
+    Partial<Record<'title' | 'description', string>>
+  >({});
+  useEffect(() => {
+    if (docSheetOpen) setDocUseMemory(true);
+  }, [docSheetOpen]);
   const createAi = useCreateAi({
     client,
     workId,
@@ -604,6 +620,7 @@ export function WorkDetailScreen({
             baseRevision: draftRevision,
             brief: briefText,
             length: briefLength,
+            memoryMode: briefUseMemory ? 'normal' : 'off',
           }),
         )
         .then((res) => {
@@ -617,7 +634,17 @@ export function WorkDetailScreen({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [stage, articleBlank, draftModel, draftRevision, briefText, briefLength, client, workId]);
+  }, [
+    stage,
+    articleBlank,
+    draftModel,
+    draftRevision,
+    briefText,
+    briefLength,
+    briefUseMemory,
+    client,
+    workId,
+  ]);
 
   /** The AI button under the work's own title or description, with its undo. */
   const renderWorkBar = (field: 'title' | 'description'): React.JSX.Element => {
@@ -630,20 +657,65 @@ export function WorkDetailScreen({
         ? titleDraft.trim() === '' || isUntitled(titleDraft)
         : bodyDraft.trim() === '';
     const word = field === 'title' ? af('fieldTitle') : af('descLabel');
+    const primaryPlatform = platformsForWorkType(work?.type ?? 'article')[0] ?? 'xiaohongshu';
+    const useMem = workFieldUseMemory[field];
+    const rawUnmet =
+      !undone &&
+      slot?.memoryUnmet !== undefined &&
+      slot.memoryUnmet.length > 0 &&
+      dismissedWorkUnmet[field] !== (slot.jobId ?? 'none')
+        ? (slot.memoryUnmet[0] ?? null)
+        : null;
+    const unmetField = field === 'title' ? 'title' : 'summary';
+    const currentValue = field === 'title' ? titleDraft : bodyDraft;
+    const activeUnmet =
+      rawUnmet !== null && !isUnmetResolved(rawUnmet, unmetField, currentValue) ? rawUnmet : null;
+    const platformHardLimit =
+      field === 'title'
+        ? PLATFORM_LIMITS[primaryPlatform].titleMaxChars
+        : PLATFORM_LIMITS[primaryPlatform].summaryMaxChars;
+    const unmetTargetLimit =
+      activeUnmet !== null
+        ? effectiveShortenTarget(activeUnmet.limit, platformHardLimit)
+        : undefined;
+    const runWithCurrentMem = (): void => {
+      const mode = useMem ? 'normal' : 'off';
+      if (!useMem) setWorkFieldUseMemory((prev) => ({ ...prev, [field]: true }));
+      createAi.runWorkField(field, primaryPlatform, !empty, { memoryMode: mode });
+    };
     return (
       <AiFieldBar
         link={field === 'title'}
         label={empty ? af('btnFill') : af('btnOptimize', { field: word })}
         busy={slot?.status === 'running'}
         disabled={!createAi.ready}
-        onPress={() => {
-          createAi.runWorkField(
-            field,
-            platformsForWorkType(work?.type ?? 'article')[0] ?? 'xiaohongshu',
-            !empty,
-          );
+        onPress={runWithCurrentMem}
+        memoryCount={status === 'online' ? createAi.workMemories.items.length : 0}
+        useMemory={useMem}
+        onUseMemoryChange={(next) => {
+          setWorkFieldUseMemory((prev) => ({ ...prev, [field]: next }));
         }}
         outcome={undone || slot?.result === undefined ? null : fieldOutcome(slot.result)}
+        unmet={activeUnmet}
+        unmetField={unmetField}
+        unmetTargetLimit={unmetTargetLimit}
+        onUnmetFix={
+          activeUnmet !== null
+            ? () => {
+                createAi.runWorkField(field, primaryPlatform, true, {
+                  memoryMode: 'normal',
+                  shorten: unmetTargetLimit ?? null,
+                });
+              }
+            : undefined
+        }
+        onUnmetDismiss={
+          activeUnmet !== null
+            ? () => {
+                setDismissedWorkUnmet((prev) => ({ ...prev, [field]: slot?.jobId ?? 'none' }));
+              }
+            : undefined
+        }
         onUndo={
           written
             ? () => {
@@ -652,13 +724,7 @@ export function WorkDetailScreen({
             : undefined
         }
         undoLabel={written && !direct ? af('btnHistory') : undefined}
-        onRetry={() => {
-          createAi.runWorkField(
-            field,
-            platformsForWorkType(work?.type ?? 'article')[0] ?? 'xiaohongshu',
-            !empty,
-          );
-        }}
+        onRetry={runWithCurrentMem}
       />
     );
   };
@@ -1465,6 +1531,14 @@ export function WorkDetailScreen({
           setPlanOpen(false);
           setPendingFill(null);
         }}
+        memory={{
+          items: adaptMemories.items,
+          failed: adaptMemories.failed,
+          offline: status !== 'online',
+          checked: planUseMemory,
+          onCheckedChange: setPlanUseMemory,
+          scopeLabel: adaptMemories.scopeLabel,
+        }}
       />
     </>
   );
@@ -1939,7 +2013,15 @@ export function WorkDetailScreen({
                     busy={createAi.phase.kind === 'running'}
                     disabled={!createAi.ready}
                     onDraft={() => {
-                      createAi.draft(briefText, briefLength);
+                      createAi.draft(briefText, briefLength, briefUseMemory ? 'normal' : 'off');
+                    }}
+                    memory={{
+                      items: createAi.workMemories.items,
+                      failed: createAi.workMemories.failed,
+                      offline: status !== 'online',
+                      checked: briefUseMemory,
+                      onCheckedChange: setBriefUseMemory,
+                      scopeLabel: createAi.workMemories.scopeLabel,
                     }}
                   />
                 )}
@@ -1987,6 +2069,21 @@ export function WorkDetailScreen({
                     onUndo={createAi.undo}
                   />
                 )}
+                {createAi.bodyUnmet !== null &&
+                  createAi.phase.kind !== 'running' &&
+                  !isUnmetResolved(createAi.bodyUnmet, 'body', bodyDraft) && (
+                    <UnmetNotice
+                      unmet={createAi.bodyUnmet}
+                      field="body"
+                      disabled={!createAi.ready}
+                      onFix={() => {
+                        if (createAi.bodyUnmet !== null) {
+                          createAi.fixBodyUnmet(createAi.bodyUnmet);
+                        }
+                      }}
+                      onDismiss={createAi.dismissBodyUnmet}
+                    />
+                  )}
 
                 {hideBody ? null : editorMode === 'visual' ? (
                   <VisualMarkdownView
@@ -2891,13 +2988,21 @@ export function WorkDetailScreen({
           setDocSheetOpen(false);
         }}
         onAction={(action, tone) => {
-          createAi.rewrite(action, tone);
+          createAi.rewrite(action, tone, docUseMemory ? 'normal' : 'off');
         }}
         onImage={() => {
           setAiImageStudioOpen(true);
         }}
         onAdapt={() => {
           setStage('adapt');
+        }}
+        memory={{
+          items: createAi.workMemories.items,
+          failed: createAi.workMemories.failed,
+          offline: status !== 'online',
+          checked: docUseMemory,
+          onCheckedChange: setDocUseMemory,
+          scopeLabel: createAi.workMemories.scopeLabel,
         }}
       />
       <AiFillSheet

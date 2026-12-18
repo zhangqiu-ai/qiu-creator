@@ -1,3 +1,4 @@
+import type { MemoryItem } from '@qiu-creator/contracts';
 import type { SFSymbol } from 'expo-symbols';
 import React, { useState } from 'react';
 import {
@@ -13,6 +14,16 @@ import { af } from '../i18n/aiFill';
 import { DOC_LENGTH_CHARS, type DocAction, type DocLength } from '../lib/aiFill';
 import { useTheme } from '../theme/theme';
 import { SymbolIcon } from './SymbolIcon';
+import { MemoryUseRow } from './WritingMemoryParts';
+
+export interface WritingMemoryToggleProps {
+  items: readonly MemoryItem[];
+  failed: boolean;
+  offline: boolean;
+  checked: boolean;
+  onCheckedChange: (next: boolean) => void;
+  scopeLabel: (item: Pick<MemoryItem, 'scope' | 'scope_id'>) => string;
+}
 
 /** 「想寫什麼？」: the brief card under an empty article's title, with 「用 AI 起草」. */
 export function AiBriefCard(props: {
@@ -25,6 +36,7 @@ export function AiBriefCard(props: {
   busy: boolean;
   disabled: boolean;
   onDraft: () => void;
+  memory?: WritingMemoryToggleProps | undefined;
 }): React.JSX.Element {
   const { theme } = useTheme();
   const { colors, v2 } = theme;
@@ -70,6 +82,7 @@ export function AiBriefCard(props: {
               })}
         </Text>
       </View>
+      {props.memory !== undefined && <MemoryUseRow {...props.memory} />}
       <Pressable
         onPress={props.onDraft}
         disabled={props.busy || props.disabled}
@@ -212,6 +225,7 @@ export function AiDocSheet(props: {
   onAction: (action: DocAction, tone?: string) => void;
   onImage: () => void;
   onAdapt: () => void;
+  memory?: WritingMemoryToggleProps | undefined;
 }): React.JSX.Element {
   const { theme } = useTheme();
   const { colors } = theme;
@@ -339,6 +353,18 @@ export function AiDocSheet(props: {
               </>
             )}
           </View>
+          {props.memory !== undefined &&
+            !props.memory.offline &&
+            (props.memory.failed || props.memory.items.length > 0) && (
+              <View
+                style={[
+                  styles.memoryGroup,
+                  { backgroundColor: colors.surface, borderColor: colors.line },
+                ]}
+              >
+                <MemoryUseRow {...props.memory} />
+              </View>
+            )}
           <Text style={[styles.scope, { color: colors.ink3 }]}>
             {props.selectedChars !== null && props.selectedChars > 0
               ? af('docScopeSel', { chars: props.selectedChars })
@@ -395,6 +421,7 @@ const styles = StyleSheet.create({
   grabber: { alignSelf: 'center', width: 38, height: 5, borderRadius: 3 },
   panelTitle: { fontSize: 17, fontWeight: '600', textAlign: 'center' },
   rows: { borderRadius: 14, borderWidth: 1, overflow: 'hidden' },
+  memoryGroup: { borderRadius: 14, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 6 },
   row: {
     minHeight: 50,
     flexDirection: 'row',

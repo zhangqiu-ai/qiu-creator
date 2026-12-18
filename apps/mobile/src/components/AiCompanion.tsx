@@ -639,7 +639,13 @@ export function AiCompanion({
               <ChatMarkdownText text={item.text} color={colors.ink} />
             ))}
 
-          {!isAuthor && <Sources uses={item.memory_used} />}
+          {!isAuthor && (
+            <Sources
+              uses={item.memory_used}
+              sent={item.memory_sent}
+              omitted={item.memory_omitted}
+            />
+          )}
           {isStreaming && item.text === '' && (
             <Text style={[styles.streamingHint, { color: colors.ink3 }]}>
               {t('mobile.botThinking')}

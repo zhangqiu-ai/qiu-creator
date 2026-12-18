@@ -3,11 +3,14 @@ import type {
   AiJobRecord,
   AiProvider,
   ExtractPublishDataRequest,
+  MemoryUnmet,
   Platform,
   PublishField,
   RewriteRequest,
   WorkType,
+  WritingMemoryMode,
 } from '@qiu-creator/contracts';
+import { unmetMatchesField } from './memoryUi.ts';
 
 /**
  * Pure logic behind the phone's AI buttons (QC-274): which words a field's
@@ -81,6 +84,7 @@ export interface FieldRequestInput {
   model?: string | undefined;
   language?: ExtractPublishDataRequest['language'];
   limit?: number | null | undefined;
+  memoryMode?: WritingMemoryMode | undefined;
 }
 
 /** The request one field's AI button sends: explicit, so a user's own text is rewritten on purpose. */
@@ -92,6 +96,7 @@ export function buildFieldRequest(input: FieldRequestInput): ExtractPublishDataR
     provider: input.provider,
     ...(input.model !== undefined ? { model: input.model } : {}),
     ...(input.language !== undefined ? { language: input.language } : {}),
+    ...(input.memoryMode !== undefined ? { memory_mode: input.memoryMode } : {}),
   };
   if (kind === 'fill' || kind === 'cover_pick') return base;
   if (kind === 'cover_change') return { ...base, another: true, explicit: true };
@@ -221,6 +226,7 @@ export function buildDescriptionRequest(input: {
   provider: AiProvider;
   model?: string | undefined;
   language?: ExtractPublishDataRequest['language'];
+  memoryMode?: WritingMemoryMode | undefined;
 }): ExtractPublishDataRequest {
   return {
     platform: input.platform,
@@ -235,6 +241,7 @@ export function buildDescriptionRequest(input: {
     provider: input.provider,
     ...(input.model !== undefined ? { model: input.model } : {}),
     ...(input.language !== undefined ? { language: input.language } : {}),
+    ...(input.memoryMode !== undefined ? { memory_mode: input.memoryMode } : {}),
   };
 }
 
@@ -251,6 +258,7 @@ export function buildWorkFillRequest(input: {
   model?: string | undefined;
   language?: ExtractPublishDataRequest['language'];
   analyze?: boolean | undefined;
+  memoryMode?: WritingMemoryMode | undefined;
 }): ExtractPublishDataRequest {
   return {
     platform: input.platform,
@@ -262,6 +270,7 @@ export function buildWorkFillRequest(input: {
     ...(input.model !== undefined ? { model: input.model } : {}),
     ...(input.language !== undefined ? { language: input.language } : {}),
     ...(input.analyze === true ? { analyze_video: { upload_confirmed: true as const } } : {}),
+    ...(input.memoryMode !== undefined ? { memory_mode: input.memoryMode } : {}),
   };
 }
 
@@ -286,6 +295,7 @@ export function buildFillAllRequest(input: {
   provider: AiProvider;
   model?: string | undefined;
   language?: ExtractPublishDataRequest['language'];
+  memoryMode?: WritingMemoryMode | undefined;
 }): ExtractPublishDataRequest | null {
   const targets = input.targets
     .filter((t) => t.fields.length > 0)
@@ -303,6 +313,7 @@ export function buildFillAllRequest(input: {
     provider: input.provider,
     ...(input.model !== undefined ? { model: input.model } : {}),
     ...(input.language !== undefined ? { language: input.language } : {}),
+    ...(input.memoryMode !== undefined ? { memory_mode: input.memoryMode } : {}),
   };
 }
 
@@ -603,11 +614,19 @@ export function buildPlanBatches(input: {
   provider: AiProvider;
   model?: string | undefined;
   language?: ExtractPublishDataRequest['language'];
+  memoryMode?: WritingMemoryMode | undefined;
 }): FillBatch[] {
   const common = {
     provider: input.provider,
     ...(input.model !== undefined ? { model: input.model } : {}),
     ...(input.language !== undefined ? { language: input.language } : {}),
+    ...(input.memoryMode !== undefined ? { memoryMode: input.memoryMode } : {}),
+  };
+  const rawCommon = {
+    provider: input.provider,
+    ...(input.model !== undefined ? { model: input.model } : {}),
+    ...(input.language !== undefined ? { language: input.language } : {}),
+    ...(input.memoryMode !== undefined ? { memory_mode: input.memoryMode } : {}),
   };
   const batches: FillBatch[] = [];
   const fills = input.picks.filter((p) => p.shorten === null);
@@ -654,7 +673,7 @@ export function buildPlanBatches(input: {
         instruction: 'shorten',
         explicit: true,
         target_chars: pick.shorten,
-        ...common,
+        ...rawCommon,
       },
       slots: [`${pick.platform}:${pick.field}`],
     });
@@ -689,6 +708,8 @@ export interface SlotState {
   before?: number;
   /** The work's revision before this job's write (`work:` slots). */
   beforeWork?: string;
+  /** Memory rules that remained unmet for this field (omitted when `memory_mode === 'off'`). */
+  memoryUnmet?: readonly MemoryUnmet[];
 }
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
@@ -698,12 +719,15 @@ function resultOf(job: AiJobRecord): {
   workFields: FieldRow[];
   before: Partial<Record<Platform, number>>;
   beforeWork: string | undefined;
+  memoryUnmet: MemoryUnmet[];
 } {
   const json = job.result?.json;
   const fields: FieldRow[] = [];
   let workFields: FieldRow[] = [];
   let beforeWork: string | undefined;
+  let memoryUnmet: MemoryUnmet[] = [];
   const before: Partial<Record<Platform, number>> = {};
+  const memoryOff = job.task?.type === 'platform_extract' && job.task.memory_mode === 'off';
   if (typeof json === 'object' && json !== null) {
     const r = json as {
       platform?: Platform;
@@ -712,15 +736,17 @@ function resultOf(job: AiJobRecord): {
       platforms?: { platform: Platform; before_revision: number }[];
       work_fields?: FieldRow[];
       before_work_revision?: string;
+      memory_unmet?: MemoryUnmet[];
     };
     workFields = r.work_fields ?? [];
     beforeWork = r.before_work_revision;
+    if (!memoryOff && Array.isArray(r.memory_unmet)) memoryUnmet = r.memory_unmet;
     for (const f of r.fields ?? []) fields.push(f);
     if (r.platform !== undefined && r.before_revision !== undefined)
       before[r.platform] = r.before_revision;
     for (const p of r.platforms ?? []) before[p.platform] = p.before_revision;
   }
-  return { fields, workFields, before, beforeWork };
+  return { fields, workFields, before, beforeWork, memoryUnmet };
 }
 
 /**
@@ -740,7 +766,7 @@ export function slotStatesFromJob(
   before: Partial<Record<Platform, number>>;
   beforeWork: string | undefined;
 } {
-  const { fields, workFields, before, beforeWork } = resultOf(job);
+  const { fields, workFields, before, beforeWork, memoryUnmet } = resultOf(job);
   const dropped: string[] = [];
   const live = job.progress?.fields ?? [];
   const rows: readonly FieldRow[] = fields.length > 0 ? fields : live;
@@ -784,6 +810,16 @@ export function slotStatesFromJob(
       continue;
     }
     done += 1;
+    const unmetField =
+      field === 'title' || field === 'summary' || field === 'tags'
+        ? field
+        : field === 'description'
+          ? 'summary'
+          : null;
+    const fieldUnmet =
+      unmetField !== null && memoryUnmet.length > 0
+        ? memoryUnmet.filter((u) => unmetMatchesField(u.content, unmetField))
+        : [];
     next[name] = {
       status: row.status === 'failed' ? 'failed' : 'done',
       result: row,
@@ -792,6 +828,7 @@ export function slotStatesFromJob(
         ? { before: before[platform] }
         : {}),
       ...(platform === 'work' && beforeWork !== undefined ? { beforeWork } : {}),
+      ...(fieldUnmet.length > 0 ? { memoryUnmet: fieldUnmet } : {}),
     };
   }
   return { next, done, finished, dropped, before, beforeWork };
@@ -854,7 +891,12 @@ interface ModelPick {
 
 /** 「用 AI 起草」: the service writes it, against the empty revision the user saw. */
 export function buildDraftRequest(
-  input: ModelPick & { baseRevision: string; brief: string; length: DocLength },
+  input: ModelPick & {
+    baseRevision: string;
+    brief: string;
+    length: DocLength;
+    memoryMode?: WritingMemoryMode | undefined;
+  },
 ): RewriteRequest {
   const brief = input.brief.trim();
   return {
@@ -864,6 +906,7 @@ export function buildDraftRequest(
     base_revision: input.baseRevision,
     target_chars: DOC_LENGTH_CHARS[input.length],
     ...(brief !== '' ? { instruction: brief } : {}),
+    ...(input.memoryMode !== undefined ? { memory_mode: input.memoryMode } : {}),
   };
 }
 
@@ -873,9 +916,11 @@ export function buildDraftRequest(
  */
 export function buildDocRequest(
   input: ModelPick & {
-    action: DocAction;
+    action: DocAction | 'custom';
     selection?: { start: number; end: number } | null | undefined;
     tone?: string | undefined;
+    instruction?: string | undefined;
+    memoryMode?: WritingMemoryMode | undefined;
   },
 ): RewriteRequest {
   const sel = input.selection;
@@ -887,7 +932,11 @@ export function buildDocRequest(
     mode: input.action,
     ...(input.action === 'continue' ? { target_chars: DOC_LENGTH_CHARS.short } : {}),
     ...(input.action === 'tone' && input.tone !== undefined ? { tone: input.tone } : {}),
+    ...(input.instruction !== undefined && input.instruction.trim() !== ''
+      ? { instruction: input.instruction.trim() }
+      : {}),
     ...(selected ? { selection: { start: sel.start, end: sel.end } } : {}),
+    ...(input.memoryMode !== undefined ? { memory_mode: input.memoryMode } : {}),
   };
 }
 
@@ -903,7 +952,10 @@ export function buildTitleRequest(
     workRevision: string;
     /** An empty or default (「未命名」) title is written fresh: no instruction, as 「AI 補齊」 sends. */
     hasText?: boolean;
+    /** Shorten to this many characters (explicit, one press). */
+    shorten?: number | null | undefined;
     language?: ExtractPublishDataRequest['language'];
+    memoryMode?: WritingMemoryMode | undefined;
   },
 ): ExtractPublishDataRequest {
   return {
@@ -911,10 +963,15 @@ export function buildTitleRequest(
     targets: [],
     work_fields: ['title'],
     base_revision: input.workRevision,
-    ...(input.hasText === false ? {} : { instruction: 'optimize' as const, explicit: true }),
+    ...(input.shorten !== undefined && input.shorten !== null
+      ? { instruction: 'shorten' as const, explicit: true, target_chars: input.shorten }
+      : input.hasText === false
+        ? {}
+        : { instruction: 'optimize' as const, explicit: true }),
     provider: input.provider,
     ...(input.model !== undefined ? { model: input.model } : {}),
     ...(input.language !== undefined ? { language: input.language } : {}),
+    ...(input.memoryMode !== undefined ? { memory_mode: input.memoryMode } : {}),
   };
 }
 

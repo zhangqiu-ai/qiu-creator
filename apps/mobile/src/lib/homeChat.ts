@@ -20,6 +20,8 @@ export interface HomeTurn {
   query: string;
   reply: string;
   memory_used?: MemoryUse[];
+  memory_sent?: BotTask['memory_sent'];
+  memory_omitted?: number;
 }
 export interface HomeRequest {
   text: string;

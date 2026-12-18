@@ -4,6 +4,7 @@ import type {
   PublishField,
   VariantView,
   WorkDetail,
+  WritingMemoryMode,
 } from '@qiu-creator/contracts';
 import { t } from '../i18n';
 import { platformLabel } from './format';
@@ -40,6 +41,8 @@ import {
 import { PLATFORM_LIMITS } from '@qiu-creator/contracts';
 import { fillRules } from './aiFillRules';
 import { hapticSelection } from './haptics';
+import { effectiveShortenTarget, isUnmetResolved } from './memoryUi';
+import { useWorkMemories } from './useWorkMemories';
 import { precheckMaterial, withVideoConfirmed, type VideoAskInfo } from './videoAsk';
 import { slotOf, useAiFill } from './useAiFill';
 import { useAiFillSetup } from './useAiFillSetup';
@@ -133,6 +136,10 @@ export function useAdaptAi(input: AdaptAiInput) {
 
   // AI filling of the adapted fields (QC-274)
   const aiSetup = useAiFillSetup(client, active, workId, online);
+  const workMemories = useWorkMemories(client, workId, work?.project_ids, online, active);
+  const [planUseMemory, setPlanUseMemory] = useState(true);
+  const [fieldUseMemory, setFieldUseMemory] = useState<Record<string, boolean>>({});
+  const [dismissedUnmet, setDismissedUnmet] = useState<Record<string, string>>({});
   const reloadVariants = useCallback(() => {
     void client.variants.list(workId).then((res) => {
       setVariants(res.items);
@@ -299,10 +306,19 @@ export function useAdaptAi(input: AdaptAiInput) {
   }, []);
 
   const runField = useCallback(
-    (field: PublishField, kind?: FillKind) => {
+    (
+      field: PublishField,
+      kind?: FillKind,
+      options?: { memoryMode?: WritingMemoryMode; limit?: number | null },
+    ) => {
       const choice = aiSetup.choice;
       if (choice === null) return;
       const action = actionFor(field);
+      const slotKey = slotOf(platform, field);
+      const useMem = options?.memoryMode ?? (fieldUseMemory[slotKey] === false ? 'off' : 'normal');
+      if (fieldUseMemory[slotKey] === false) {
+        setFieldUseMemory((prev) => ({ ...prev, [slotKey]: true }));
+      }
       const request = buildFieldRequest({
         platform,
         field,
@@ -310,14 +326,15 @@ export function useAdaptAi(input: AdaptAiInput) {
         provider: choice.provider,
         model: choice.model,
         language: aiSetup.language,
-        limit: action.limit,
+        limit: options?.limit !== undefined ? options.limit : action.limit,
+        memoryMode: field === 'cover' ? undefined : useMem,
       });
-      clearMarks([slotOf(platform, field)]);
+      clearMarks([slotKey]);
       hapticSelection();
       withConsent(() => {
         void (async () => {
           if (!(await saveTypedFirst([platform]))) return;
-          await submitBatches([{ request, slots: [slotOf(platform, field)] }]);
+          await submitBatches([{ request, slots: [slotKey] }]);
         })();
       });
     },
@@ -326,6 +343,7 @@ export function useAdaptAi(input: AdaptAiInput) {
       aiSetup.language,
       actionFor,
       platform,
+      fieldUseMemory,
       submitBatches,
       withConsent,
       clearMarks,
@@ -414,6 +432,7 @@ export function useAdaptAi(input: AdaptAiInput) {
   useEffect(() => {
     if (!planOpen) return;
     setScope('one');
+    setPlanUseMemory(true);
     // The shared description is rewritten only when the author ticks it; an empty one is written as usual.
     setUnpicked(new Set(defaultUnpicked(descriptionGap.over)));
   }, [planOpen]);
@@ -522,9 +541,10 @@ export function useAdaptAi(input: AdaptAiInput) {
         provider: choice.provider,
         model: choice.model,
         language: aiSetup.language,
+        memoryMode: planUseMemory ? 'normal' : 'off',
       });
     },
-    [aiSetup.choice, aiSetup.language, planItems, plan.picks, descriptionGap.over],
+    [aiSetup.choice, aiSetup.language, planItems, plan.picks, descriptionGap.over, planUseMemory],
   );
 
   useEffect(() => {
@@ -773,12 +793,44 @@ export function useAdaptAi(input: AdaptAiInput) {
   };
 
   const renderAiBar = (field: PublishField): React.JSX.Element => {
-    const slot = aiFill.slots[slotOf(platform, field)];
-    const used =
-      usedSlots[slotOf(platform, field)] !== undefined &&
-      undoneSlots[slotOf(platform, field)] !== true;
+    const key = slotOf(platform, field);
+    const slot = aiFill.slots[key];
+    const used = usedSlots[key] !== undefined && undoneSlots[key] !== true;
     const written = used || (slot?.status === 'done' && slot.result?.status === 'written');
     const candidate = slot?.result?.candidate;
+    const rawUnmet =
+      field !== 'cover' &&
+      undoneSlots[key] !== true &&
+      slot?.memoryUnmet !== undefined &&
+      slot.memoryUnmet.length > 0 &&
+      dismissedUnmet[key] !== (slot.jobId ?? 'none')
+        ? (slot.memoryUnmet[0] ?? null)
+        : null;
+    const currentValue =
+      field === 'title'
+        ? aiValues.title
+        : field === 'summary'
+          ? aiValues.summary
+          : field === 'tags'
+            ? aiValues.tags
+            : '';
+    const activeUnmet =
+      rawUnmet !== null && field !== 'cover' && !isUnmetResolved(rawUnmet, field, currentValue)
+        ? rawUnmet
+        : null;
+    const platformHardLimit =
+      field === 'title'
+        ? PLATFORM_LIMITS[platform].titleMaxChars
+        : field === 'summary'
+          ? PLATFORM_LIMITS[platform].summaryMaxChars
+          : field === 'tags'
+            ? PLATFORM_LIMITS[platform].tagsMax
+            : null;
+    const unmetTargetLimit =
+      activeUnmet !== null
+        ? effectiveShortenTarget(activeUnmet.limit, platformHardLimit)
+        : undefined;
+    const useMem = fieldUseMemory[key] !== false;
     return (
       <AiFieldBar
         label={labelFor(field)}
@@ -787,8 +839,17 @@ export function useAdaptAi(input: AdaptAiInput) {
         onPress={() => {
           runField(field);
         }}
+        memoryCount={field === 'cover' || !online ? 0 : workMemories.items.length}
+        useMemory={useMem}
+        onUseMemoryChange={
+          field === 'cover'
+            ? undefined
+            : (next) => {
+                setFieldUseMemory((prev) => ({ ...prev, [key]: next }));
+              }
+        }
         outcome={
-          undoneSlots[slotOf(platform, field)] === true
+          undoneSlots[key] === true
             ? null
             : used
               ? { key: 'written', tone: 'ok' }
@@ -796,8 +857,29 @@ export function useAdaptAi(input: AdaptAiInput) {
                 ? { key: 'written_mine_kept', tone: 'neutral' }
                 : outcomeOf(field)
         }
+        unmet={activeUnmet}
+        unmetField={field === 'cover' ? undefined : field}
+        unmetTargetLimit={unmetTargetLimit}
+        onUnmetFix={
+          activeUnmet !== null && field !== 'cover'
+            ? () => {
+                if (unmetTargetLimit !== undefined && field !== 'tags') {
+                  runField(field, 'shorten', { memoryMode: 'normal', limit: unmetTargetLimit });
+                } else {
+                  runField(field, field === 'tags' ? 'tags' : 'optimize', { memoryMode: 'normal' });
+                }
+              }
+            : undefined
+        }
+        onUnmetDismiss={
+          activeUnmet !== null
+            ? () => {
+                setDismissedUnmet((prev) => ({ ...prev, [key]: slot?.jobId ?? 'none' }));
+              }
+            : undefined
+        }
         onUndo={
-          written && undoneSlots[slotOf(platform, field)] !== true
+          written && undoneSlots[key] !== true
             ? () => {
                 undoField(field);
               }
@@ -838,44 +920,61 @@ export function useAdaptAi(input: AdaptAiInput) {
     description,
     aiWorkType === 'image' ? PLATFORM_LIMITS.xiaohongshu.bodyMaxChars : null,
   );
-  const runDescription = useCallback(() => {
-    const choice = aiSetup.choice;
-    if (choice === null) return;
-    hapticSelection();
-    clearMarks([descKey]);
-    withConsent(() => {
-      void (async () => {
-        // The description is the text on screen: save it, then write against that revision.
-        const revision = await flushWork();
-        if (revision === null) {
-          setError(af('saveFirstFailed'));
-          return;
-        }
-        const request = buildDescriptionRequest({
-          platform,
-          workRevision: revision,
-          hasText: description.trim() !== '',
-          shorten: descAction.kind === 'shorten' ? descAction.limit : null,
-          provider: choice.provider,
-          model: choice.model,
-          language: aiSetup.language,
-        });
-        descSentRef.current = { text: description, revision, jobId: null };
-        await submitBatches([{ request, slots: [descKey] }]);
-      })();
-    });
-  }, [
-    aiSetup.choice,
-    aiSetup.language,
-    platform,
-    description,
-    submitBatches,
-    withConsent,
-    clearMarks,
-    flushWork,
-    setError,
-    descKey,
-  ]);
+  const runDescription = useCallback(
+    (options?: { memoryMode?: WritingMemoryMode; shorten?: number | null }) => {
+      const choice = aiSetup.choice;
+      if (choice === null) return;
+      const useMem = options?.memoryMode ?? (fieldUseMemory[descKey] === false ? 'off' : 'normal');
+      if (fieldUseMemory[descKey] === false) {
+        setFieldUseMemory((prev) => ({ ...prev, [descKey]: true }));
+      }
+      hapticSelection();
+      clearMarks([descKey]);
+      withConsent(() => {
+        void (async () => {
+          // The description is the text on screen: save it, then write against that revision.
+          const revision = await flushWork();
+          if (revision === null) {
+            setError(af('saveFirstFailed'));
+            return;
+          }
+          const shorten =
+            options?.shorten !== undefined
+              ? options.shorten
+              : descAction.kind === 'shorten'
+                ? descAction.limit
+                : null;
+          const request = buildDescriptionRequest({
+            platform,
+            workRevision: revision,
+            hasText: description.trim() !== '',
+            shorten,
+            provider: choice.provider,
+            model: choice.model,
+            language: aiSetup.language,
+            memoryMode: useMem,
+          });
+          descSentRef.current = { text: description, revision, jobId: null };
+          await submitBatches([{ request, slots: [descKey] }]);
+        })();
+      });
+    },
+    [
+      aiSetup.choice,
+      aiSetup.language,
+      platform,
+      description,
+      descAction.kind,
+      descAction.limit,
+      fieldUseMemory,
+      submitBatches,
+      withConsent,
+      clearMarks,
+      flushWork,
+      setError,
+      descKey,
+    ],
+  );
 
   const undoDescription = useCallback(() => {
     const before = descSlot?.beforeWork;
@@ -954,6 +1053,22 @@ export function useAdaptAi(input: AdaptAiInput) {
     const written = slot?.status === 'done' && slot.result?.status === 'written' && !descUndone;
     // Undoing here restores the whole work as it was: only direct while nothing came after.
     const direct = canUndoWorkWrite(workRevision, slot?.result?.revision_id);
+    const rawUnmet =
+      !descUndone &&
+      slot?.memoryUnmet !== undefined &&
+      slot.memoryUnmet.length > 0 &&
+      dismissedUnmet[descKey] !== (slot.jobId ?? 'none')
+        ? (slot.memoryUnmet[0] ?? null)
+        : null;
+    const activeUnmet =
+      rawUnmet !== null && !isUnmetResolved(rawUnmet, 'summary', description) ? rawUnmet : null;
+    const platformHardLimit =
+      aiWorkType === 'image' ? PLATFORM_LIMITS.xiaohongshu.bodyMaxChars : null;
+    const unmetTargetLimit =
+      activeUnmet !== null
+        ? effectiveShortenTarget(activeUnmet.limit, platformHardLimit)
+        : undefined;
+    const useMem = fieldUseMemory[descKey] !== false;
     return (
       <AiFieldBar
         note={descAction.rewritesDraft ? af('descRewrites') : af('descShared')}
@@ -966,7 +1081,14 @@ export function useAdaptAi(input: AdaptAiInput) {
         }
         busy={slot?.status === 'running'}
         disabled={!online || aiSetup.choice === null || aiSetup.support !== 'yes'}
-        onPress={runDescription}
+        onPress={() => {
+          runDescription();
+        }}
+        memoryCount={online ? workMemories.items.length : 0}
+        useMemory={useMem}
+        onUseMemoryChange={(next) => {
+          setFieldUseMemory((prev) => ({ ...prev, [descKey]: next }));
+        }}
         outcome={
           descUndone
             ? null
@@ -975,6 +1097,23 @@ export function useAdaptAi(input: AdaptAiInput) {
               : slot?.result === undefined
                 ? null
                 : fieldOutcome(slot.result)
+        }
+        unmet={activeUnmet}
+        unmetField="summary"
+        unmetTargetLimit={unmetTargetLimit}
+        onUnmetFix={
+          activeUnmet !== null
+            ? () => {
+                runDescription({ memoryMode: 'normal', shorten: unmetTargetLimit ?? null });
+              }
+            : undefined
+        }
+        onUnmetDismiss={
+          activeUnmet !== null
+            ? () => {
+                setDismissedUnmet((prev) => ({ ...prev, [descKey]: slot?.jobId ?? 'none' }));
+              }
+            : undefined
         }
         onUndo={
           candidateUsed
@@ -994,7 +1133,9 @@ export function useAdaptAi(input: AdaptAiInput) {
               ? af('btnHistory')
               : undefined
         }
-        onRetry={runDescription}
+        onRetry={() => {
+          runDescription();
+        }}
         onUseCandidate={
           descCandidate !== undefined && applyDescription !== undefined && !candidateUsed
             ? useDescriptionCandidate
@@ -1042,6 +1183,9 @@ export function useAdaptAi(input: AdaptAiInput) {
     confirmVideo,
     cancelVideo,
     aiSetup,
+    workMemories,
+    planUseMemory,
+    setPlanUseMemory,
     aiFill,
     planOpen,
     setPlanOpen,

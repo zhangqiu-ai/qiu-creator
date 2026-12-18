@@ -1,8 +1,9 @@
-import type {
-  AiModelChoice,
-  AiModelsResponse,
-  AiOutputLanguage,
-  AiProvider,
+import {
+  isVerifiedMemoryModel,
+  type AiModelChoice,
+  type AiModelsResponse,
+  type AiOutputLanguage,
+  type AiProvider,
 } from '@qiu-creator/contracts';
 import React, { useMemo, useState } from 'react';
 import {
@@ -16,6 +17,7 @@ import {
   View,
 } from 'react-native';
 import { useLocale, t, type MessageKey } from '../i18n';
+import { mt } from '../i18n/memory';
 import { hapticLight, hapticSelection } from '../lib/haptics';
 import { useTheme } from '../theme/theme';
 import { SymbolIcon } from './SymbolIcon';
@@ -546,6 +548,9 @@ export function AiModelPickerSheet({
                                   : item.source === 'configured'
                                     ? t('mobile.modelSavedSuffix')
                                     : ''}
+                                {!isVerifiedMemoryModel(item.provider, item.model)
+                                  ? ` · ${mt('modelUntested')}`
+                                  : ''}
                               </Text>
                             </View>
                             {isSelected && (

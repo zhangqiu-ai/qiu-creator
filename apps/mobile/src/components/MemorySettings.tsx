@@ -1,10 +1,14 @@
 import { mt } from '../i18n/memory.ts';
 import { sourceName, topicName, displayDetail } from '../lib/memoryLabels';
-import React, { useState } from 'react';
+import { findRuleConflicts, formatMemoryRules } from '../lib/memoryUi';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { MemoryAction, MemoryItem, MemoryScope } from '@qiu-creator/contracts';
 import { useLocale, formatDateTime } from '../i18n';
 import { useSession } from '../state/session';
+import { useTheme } from '../theme/theme';
 import { InsetSection, InsetRow } from './InsetGroup';
+import { SymbolIcon } from './SymbolIcon';
 import {
   Choices,
   confirmAction,
@@ -23,52 +27,99 @@ const scopeLabels = () => ({
   session: mt('session'),
 });
 type Apply = (action: MemoryAction) => Promise<boolean>;
-function Entry({ item, apply }: { item: MemoryItem; apply: Apply }) {
-  const scopes = scopeLabels();
+
+function confirmForget(item: MemoryItem, onConfirm: () => void): void {
+  const message = [
+    item.content,
+    '',
+    mt('forgetConsequence1'),
+    mt('forgetConsequence2'),
+    mt('forgetConsequence3'),
+  ].join('\n');
+  Alert.alert(mt('forgetQuestion'), message, [
+    { text: mt('cancel'), style: 'cancel' },
+    { text: mt('forget'), style: 'destructive', onPress: onConfirm },
+  ]);
+}
+
+function Entry({
+  item,
+  scopeName,
+  conflictNote,
+  isLast,
+  apply,
+}: {
+  item: MemoryItem;
+  scopeName: string;
+  conflictNote?: string | undefined;
+  isLast: boolean;
+  apply: Apply;
+}) {
+  const {
+    theme: { colors, hairline },
+  } = useTheme();
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [content, setContent] = useState(item.content);
   const { id, revision, status } = item;
   const disabled = status === 'disabled';
-  const basis = {
-    explicit: mt('explicit'),
-    inferred: mt('inference'),
-    verified_result: mt('verified'),
-  }[item.basis];
   const expired = item.valid_until && Date.parse(item.valid_until) <= Date.now();
-  const state = expired
-    ? mt('expired')
-    : { active: mt('active'), needs_review: mt('review'), disabled: mt('disabled') }[status];
+  const ruleSummary = formatMemoryRules(item.rules);
+  const statusLine = disabled
+    ? mt('offNow')
+    : expired
+      ? mt('expired')
+      : (ruleSummary ?? mt('ruleByAi'));
+  const line2 = `${scopeName} · ${statusLine}`;
+
   return (
-    <InsetSection
-      title={
-        scopes[item.scope] +
-        ' · ' +
-        basis +
-        ' · ' +
-        state +
-        ' · ' +
-        mt('version', { version: revision })
-      }
+    <View
+      style={[
+        !isLast && {
+          borderBottomColor: colors.line,
+          borderBottomWidth: hairline,
+        },
+      ]}
     >
-      <Note strong>{item.content}</Note>
-      {item.valid_until && (
-        <Note>{mt('validUntil', { date: formatDateTime(new Date(item.valid_until)) })}</Note>
-      )}
-      <InsetRow
-        title={expanded ? mt('collapse') : mt('manageSources')}
-        value={String(item.sources.length)}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
         onPress={() => {
-          setExpanded(!expanded);
+          setExpanded((v) => !v);
+          setEditing(false);
         }}
-        isLast={!expanded}
-      />
+        style={({ pressed }) => [entryStyles.row, { opacity: pressed ? 0.65 : disabled ? 0.6 : 1 }]}
+      >
+        <View style={entryStyles.textCol}>
+          <Text style={[entryStyles.line1, { color: disabled ? colors.ink2 : colors.ink }]}>
+            {item.content}
+          </Text>
+          <Text style={[entryStyles.line2, { color: colors.ink3 }]}>{line2}</Text>
+          {!disabled && conflictNote !== undefined && (
+            <Text style={[entryStyles.conflict, { color: colors.warn }]}>{conflictNote}</Text>
+          )}
+        </View>
+        <SymbolIcon name={expanded ? 'chevron.up' : 'chevron.down'} size={14} color={colors.ink3} />
+      </Pressable>
       {expanded && (
-        <>
+        <View
+          style={[
+            entryStyles.drawer,
+            {
+              backgroundColor: colors.sunken,
+              borderTopColor: colors.line,
+              borderTopWidth: hairline,
+            },
+          ]}
+        >
+          {item.valid_until && (
+            <Note>{mt('validUntil', { date: formatDateTime(new Date(item.valid_until)) })}</Note>
+          )}
           {item.sources.map((source) => (
             <React.Fragment key={source.id}>
               <Note>
-                {sourceName(source.type)} · {formatDateTime(new Date(source.event_at))}
+                {mt('sourceToggle')} · {sourceName(source.type)} ·{' '}
+                {formatDateTime(new Date(source.event_at))}
                 {'\n'}
                 {displayDetail(source.text)}
               </Note>
@@ -89,6 +140,7 @@ function Entry({ item, apply }: { item: MemoryItem; apply: Apply }) {
           {editing ? (
             <>
               <Field label={mt('correctContent')} value={content} onChange={setContent} multiline />
+              <Note>{mt('correctHint')}</Note>
               <InsetRow
                 title={mt('saveCorrection')}
                 disabled={!content.trim() || content.trim() === item.content}
@@ -102,62 +154,105 @@ function Entry({ item, apply }: { item: MemoryItem; apply: Apply }) {
               />
               <InsetRow
                 title={mt('cancelCorrection')}
+                isLast
                 onPress={() => {
                   setEditing(false);
                 }}
               />
             </>
           ) : (
-            <InsetRow
-              title={mt('correct')}
-              onPress={() => {
-                setContent(item.content);
-                setEditing(true);
-              }}
-            />
+            <>
+              <InsetRow
+                title={mt('correct')}
+                onPress={() => {
+                  setContent(item.content);
+                  setEditing(true);
+                }}
+              />
+              <InsetRow
+                title={
+                  disabled
+                    ? mt('enable')
+                    : status === 'needs_review'
+                      ? mt('confirmUse')
+                      : mt('disable')
+                }
+                onPress={() =>
+                  void apply({
+                    op: disabled || status === 'needs_review' ? 'enable' : 'disable',
+                    id,
+                    revision,
+                  })
+                }
+              />
+              <InsetRow
+                title={mt('forget')}
+                destructive
+                isLast
+                onPress={() => {
+                  confirmForget(item, () => void apply({ op: 'forget', id, revision }));
+                }}
+              />
+            </>
           )}
-          <InsetRow
-            title={
-              disabled ? mt('enable') : status === 'needs_review' ? mt('confirmUse') : mt('disable')
-            }
-            onPress={() =>
-              void apply({
-                op: disabled || status === 'needs_review' ? 'enable' : 'disable',
-                id,
-                revision,
-              })
-            }
-          />
-          <InsetRow
-            title={mt('forget')}
-            destructive
-            isLast
-            onPress={() => {
-              confirmAction(
-                mt('forgetTitle'),
-                mt('forgetHint'),
-                () => void apply({ op: 'forget', id, revision }),
-                true,
-              );
-            }}
-          />
-        </>
+        </View>
       )}
-    </InsetSection>
+    </View>
   );
 }
+
+const entryStyles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 10,
+  },
+  textCol: { flex: 1, gap: 3 },
+  line1: { fontSize: 15.5, fontWeight: '500', lineHeight: 21 },
+  line2: { fontSize: 12.5, lineHeight: 17, fontVariant: ['tabular-nums'] },
+  conflict: { fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] },
+  drawer: { paddingBottom: 4 },
+});
 
 export function MemorySettings({ onClose }: { onClose: () => void }) {
   useLocale();
   const scopes = scopeLabels();
-  const { client } = useSession();
+  const { client, status: sessionStatus } = useSession();
+  const offline = sessionStatus !== 'online';
   const { data, apply, sheet } = useMacState(client.memory);
+  const [projects, setProjects] = useState<readonly { id: string; name: string }[]>([]);
   const [tab, setTab] = useState<'items' | 'views' | 'settings'>('items');
   const [scope, setScope] = useState<MemoryScope | 'all'>('all');
   const [project, setProject] = useState<string>();
   const [work, setWork] = useState<string>();
   const [adding, setAdding] = useState(false);
   const [content, setContent] = useState('');
+
+  useEffect(() => {
+    if (offline) return;
+    let live = true;
+    void client.projects
+      .list()
+      .then((res) => {
+        if (live) setProjects(res.items.map((p) => ({ id: p.id, name: p.name })));
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [client, offline]);
+
+  const scopeName = (s: MemoryScope, id: string | null): string => {
+    if (s === 'project' && id) return projects.find((p) => p.id === id)?.name ?? scopes.project;
+    return scopes[s];
+  };
+  const conflicts = useMemo(
+    () => (data ? findRuleConflicts(data.items, scopeName) : new Map<string, string>()),
+    [data, projects, scopes],
+  );
   const scopeId = scope === 'project' ? project : scope === 'work' ? work : undefined;
   const matches = (entry: { scope: MemoryScope; scope_id: string | null }) =>
     scope === 'all' || (entry.scope === scope && (!scopeId || entry.scope_id === scopeId));
@@ -165,8 +260,17 @@ export function MemorySettings({ onClose }: { onClose: () => void }) {
   const views = data?.views.filter(matches) ?? [];
   const inherit = data?.policies.find((p) => p.project_id === project)?.inherit;
   return (
-    <Sheet title={mt('memory')} onClose={onClose} {...sheet}>
-      {data?.quarantined ? (
+    <Sheet title={mt('memory')} onClose={onClose} {...sheet} error={data ? sheet.error : ''}>
+      {offline && !data ? (
+        <InsetSection>
+          <Note>{mt('offlineNotice')}</Note>
+        </InsetSection>
+      ) : !data && sheet.error ? (
+        <InsetSection>
+          <Note>{mt('loadFail')}</Note>
+          <InsetRow title={mt('retryLoad')} isLast onPress={sheet.refresh} />
+        </InsetSection>
+      ) : data?.quarantined ? (
         <Note strong>{mt('quarantined')}</Note>
       ) : (
         data && (
@@ -258,10 +362,25 @@ export function MemorySettings({ onClose }: { onClose: () => void }) {
                     )}
                   </InsetSection>
                 )}
-                {!items.length && <Note>{mt('emptyMemory')}</Note>}
-                {items.map((item) => (
-                  <Entry key={item.id + ':' + String(item.revision)} item={item} apply={apply} />
-                ))}
+                {!items.length ? (
+                  <InsetSection>
+                    <Note strong>{mt('emptyTitle')}</Note>
+                    <Note>{mt('emptyHint')}</Note>
+                  </InsetSection>
+                ) : (
+                  <InsetSection>
+                    {items.map((item, idx) => (
+                      <Entry
+                        key={item.id + ':' + String(item.revision)}
+                        item={item}
+                        scopeName={scopeName(item.scope, item.scope_id)}
+                        conflictNote={conflicts.get(item.id)}
+                        isLast={idx === items.length - 1}
+                        apply={apply}
+                      />
+                    ))}
+                  </InsetSection>
+                )}
               </>
             )}
             {tab === 'views' && (
