@@ -144,7 +144,8 @@ describe('suggestions', () => {
     ).toEqual(['把狀態改成待發布', '看看還沒發的']);
     const fine = ['把第二段刪掉', '最後一段移到前面', '各個狀態有幾件'];
     expect(suggestions(fine, none, '')).toEqual(fine);
-    expect(suggestions(['清空回收站', '上網搜一下資料'], none, '')).toEqual([]);
+    expect(suggestions(['清空回收站', '幫我發到小紅書'], none, '')).toEqual([]);
+    expect(suggestions(['上網搜一下資料'], none, '')).toEqual(['上網搜一下資料']);
     expect(suggestions(['放進旅行項目', '移到回收站', '把封面和發布資料補齊'], none, '')).toEqual([
       '放進旅行項目',
       '移到回收站',

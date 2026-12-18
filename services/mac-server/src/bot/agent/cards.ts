@@ -147,6 +147,8 @@ function fit(
         namedCount: matched.length,
       };
     }
+    case 'sources':
+      return card.items.length === 0 ? null : { card, sure: true, namedCount: card.items.length };
     default:
       return { card, sure: false, namedCount: 0 };
   }

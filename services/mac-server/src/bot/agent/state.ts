@@ -98,6 +98,8 @@ export interface State {
   /** Whole texts the model has, by revision. */
   seen: Record<string, string>;
   memories: { id: string; revision: number }[];
+  omitted?: number;
+  ruleWarned?: string[];
   read: MemoryUse[];
   reply?: Wish;
   /** The cards of results under the reply. */
@@ -122,6 +124,12 @@ export interface State {
   watch?: Watch;
   /** The reply without what the watch found. */
   said?: string;
+  /** Scheduled background run: always read-only (`READ_TOOLS` only). */
+  readOnly?: boolean;
+  /** Approved hard USD budget ceiling for a scheduled background run. */
+  budgetUsd?: number;
+  /** Schedule id when this turn was triggered by a scheduled job. */
+  scheduleId?: string;
 }
 
 export interface Row {
@@ -154,6 +162,7 @@ export const FRESH = {
   results: [],
   seen: {},
   memories: [],
+  ruleWarned: [],
   read: [],
   joins: [],
   made: [],

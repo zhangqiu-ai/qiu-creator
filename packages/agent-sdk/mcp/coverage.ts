@@ -124,6 +124,20 @@ export const MCP_EXCLUDED: Readonly<Record<string, string>> = {
     '刪除對話是使用者在介面上手動做的，不交給外部 Agent (recall: owner and paired devices only)',
   'DELETE /api/v1/bot/tasks/:id/reply':
     '刪除對話是使用者在介面上手動做的，不交給外部 Agent (delete a reply: owner and paired devices only)',
+  // QC-288: zero-cost daily brief preferences and paid scheduled work management stay with owner/paired devices.
+  'GET /api/v1/bot/brief':
+    'Owner and paired device preference for zero-cost daily brief rules; external agents do not configure notifications',
+  'PATCH /api/v1/bot/brief':
+    'Owner and paired device preference for muting/enabling daily brief rules; external agents cannot change user notification settings',
+  'GET /api/v1/bot/schedules':
+    'Owner and paired device list of paid scheduled Bot jobs with AI spend caps',
+  'PATCH /api/v1/bot/schedules/:id':
+    'Owner and paired device editing/pausing of paid scheduled Bot jobs that incur AI spend',
+  'DELETE /api/v1/bot/schedules/:id': 'Owner and paired device deletion of paid scheduled Bot jobs',
+  'POST /api/v1/bot/schedules/:id/restore':
+    'Owner and paired device undo/restore of a deleted paid scheduled Bot job',
+  'POST /api/v1/bot/schedules/:id/run':
+    'Owner and paired device manual trigger of a missed or scheduled paid Bot job that spends AI credits',
   // QC-208: 頁間. Agents read the conversation with work_conversation_get.
   'POST /api/v1/works/:id/conversation/messages':
     'owner only: Agent 不代替作者驅動 App 內助手，改正文走 `work_update_body`',

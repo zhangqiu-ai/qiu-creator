@@ -19,10 +19,12 @@ import type { Principal } from '../../auth/token-service.js';
 import type { Db } from '../../db/database.js';
 import type { ImportService } from '../../imports/import-service.js';
 import type { MemoryService, Turn } from '../../memory/service.js';
+import type { DownloadOptions } from '../../net/safe-download.js';
 import type { ProjectGroupService } from '../../projects/project-groups.js';
 import type { ProjectRuleService } from '../../projects/project-rules.js';
 import type { ProjectService } from '../../projects/project-service.js';
 import type { ReminderService } from '../../reminders/service.js';
+import type { BriefScheduleService } from '../brief-schedules.js';
 import type { VariantService } from '../../variants/variant-service.js';
 import type { WorkAssetLinks } from '../../works/work-asset-links.js';
 import type { WorkComposer } from '../../works/work-composer.js';
@@ -50,7 +52,10 @@ export interface Services {
   assets: AssetService;
   memory: MemoryService;
   reminders: ReminderService;
+  briefSchedules: BriefScheduleService;
   accounts: () => { name: string }[];
+  /** Test seam for `web_read` (`safeDownload` resolver / connectOverride). Never set in production. */
+  webDownload?: Partial<DownloadOptions> | undefined;
 }
 
 /** Picks the words for the author's language. */
@@ -78,6 +83,8 @@ export interface ToolContext extends Services {
   workId: string | null;
   /** The revision of each work whose whole text the model has. */
   seen: Record<string, string>;
+  /** Memory rule check keys already warned once in this turn (second violation records `memory_unmet`). */
+  ruleWarned: string[];
   /** Works a look-up of this turn showed (not the snapshot): their titles are known. */
   found: ReadonlySet<string>;
   provider: { provider: NonNullable<BotSendRequest['provider']>; model: string | undefined };
@@ -115,6 +122,7 @@ export type Undo =
   | { kind: 'create'; work_id: string; revision: string }
   | { kind: 'platform'; work_id: string; platform: Platform; job_id: string; after: number }
   | { kind: 'reminder'; goal_id: string; before: string | null; after: string | null }
+  | { kind: 'schedule_pause'; schedule_id: string; before: boolean; after: boolean }
   | { kind: 'memory'; id: string; revision: number }
   | {
       kind: 'meta';

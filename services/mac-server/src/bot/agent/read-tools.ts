@@ -16,6 +16,7 @@ import { isTypedWork } from '../../works/typed-media.js';
 import type { DatedWork } from '../../works/work-service.js';
 import { describeReminder } from '../reminder-tools.js';
 import { calculate } from './calculate.js';
+import { WEB_TOOLS } from './web-tools.js';
 import { namedInSnapshot } from './snapshot.js';
 import {
   findWorks,
@@ -1070,4 +1071,5 @@ export const READ_TOOLS = [
   memories,
   time,
   maths,
+  ...WEB_TOOLS,
 ];

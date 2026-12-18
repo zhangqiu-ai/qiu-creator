@@ -1,4 +1,4 @@
-import type { BotCard, BotCardOf, BotWork } from '@qiu-creator/contracts';
+import type { BotBriefRuleId, BotCard, BotCardOf, BotWork } from '@qiu-creator/contracts';
 import { Button } from '@ui-sdk/react/button';
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@ui-sdk/react/collapsible';
 import { useState, type ReactNode } from 'react';
@@ -6,6 +6,7 @@ import { thumbnailUrl } from '../../shared/bridge.js';
 import { ASSET_KIND } from '../format.js';
 import { Icon } from '../Icon.js';
 import { formatNumber, formatRelative, formatWhen, t } from '../i18n.js';
+import { briefRuleTitle } from '../memory/BriefSchedulesSettings.js';
 import { openCitation } from '../navigation.js';
 import { DoneCard, EditCard, useAction, type TurnActions } from './ChangeParts.js';
 import { ConfirmationCard } from './ConfirmationCard.js';
@@ -365,8 +366,23 @@ function SourcesCard({ card, ask }: { card: BotCardOf<'sources'>; ask: SourceAsk
   );
 }
 
-/** 簡報: its works can be settled where they are. */
+/** 簡報: its works can be settled where they are, and the rule can be muted in place. */
 function BriefCard({ card, host }: { card: BotCardOf<'brief'>; host: BotHost }) {
+  const { busy, error, run } = useAction();
+  const [muted, setMuted] = useState(false);
+  const validRule: BotBriefRuleId | null =
+    card.rule === 'ready_to_publish' ||
+    card.rule === 'missing_details' ||
+    card.rule === 'quiet_projects'
+      ? card.rule
+      : null;
+  const setRuleEnabled = (enabled: boolean) => {
+    if (validRule === null) return;
+    run(async () => {
+      await host.client.bot.patchBrief({ rule: validRule, rule_enabled: enabled, from: 'chat' });
+      setMuted(!enabled);
+    });
+  };
   return (
     <div className="bx-card">
       <WorkList
@@ -377,6 +393,46 @@ function BriefCard({ card, host }: { card: BotCardOf<'brief'>; host: BotHost }) 
           card.action === 'mark_published' && <MarkPublished work={work} host={host} />
         }
       />
+      {card.can_mute && validRule !== null && (
+        <div className="bx-foot">
+          {!muted ? (
+            <Button
+              className="bx-text-btn bx-text-btn--quiet"
+              disabled={busy}
+              onClick={() => {
+                setRuleEnabled(false);
+              }}
+            >
+              {t('botReply.briefMute')}
+            </Button>
+          ) : (
+            <>
+              <span role="status">
+                {t('botReply.briefMuted', { rule: briefRuleTitle(validRule) })}
+              </span>
+              <Button
+                className="bx-text-btn"
+                disabled={busy}
+                onClick={() => {
+                  setRuleEnabled(true);
+                }}
+              >
+                {t('botReply.undo')}
+              </Button>
+              {host.openBriefSettings !== undefined && (
+                <Button className="bx-text-btn bx-text-btn--quiet" onClick={host.openBriefSettings}>
+                  {t('botReply.briefSettings')}
+                </Button>
+              )}
+            </>
+          )}
+          {error !== null && (
+            <small className="bx-error" role="alert">
+              {error}
+            </small>
+          )}
+        </div>
+      )}
     </div>
   );
 }

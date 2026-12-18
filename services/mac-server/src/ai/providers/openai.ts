@@ -21,6 +21,9 @@ import {
   type AiTextRequest,
   type AiTextResult,
   type AiToolCall,
+  type AiWebSearchRequest,
+  type AiWebSearchResult,
+  type AiWebSource,
   unavailable,
   opened,
 } from '../provider.js';
@@ -276,6 +279,67 @@ export class OpenAIProvider implements AIProvider {
       model: response.model,
       usage,
       finish: reason === 'max_output_tokens' ? 'max_tokens' : 'stop',
+    };
+  }
+
+  async webSearch(req: AiWebSearchRequest, apiKey: string): Promise<AiWebSearchResult> {
+    const client = new OpenAI({
+      apiKey,
+      ...(this.options.baseUrl === undefined ? {} : { baseURL: this.options.baseUrl }),
+      maxRetries: 0,
+      timeout: this.options.timeoutMs,
+    });
+    let response: OpenAI.Responses.Response;
+    try {
+      response = await client.responses.create(
+        {
+          model: req.model,
+          input: req.query,
+          max_output_tokens: req.maxOutputTokens,
+          tools: [{ type: 'web_search' }],
+          store: false,
+        },
+        { signal: req.signal },
+      );
+    } catch (err) {
+      throw classify(err, req.signal);
+    }
+    const usage = {
+      input_tokens: response.usage?.input_tokens ?? 0,
+      output_tokens: response.usage?.output_tokens ?? 0,
+    };
+    const parts: string[] = [];
+    const seen = new Set<string>();
+    const sources: AiWebSource[] = [];
+    for (const item of response.output) {
+      if (item.type !== 'message') continue;
+      for (const content of item.content) {
+        if (content.type === 'refusal') throw billed(providerError('content_blocked'), usage);
+        parts.push(content.text);
+        for (const ann of content.annotations) {
+          if (ann.type !== 'url_citation') continue;
+          const url = ann.url;
+          if (!/^https?:\/\//iu.test(url) || seen.has(url)) continue;
+          seen.add(url);
+          let site: string;
+          try {
+            site = new URL(url).hostname;
+          } catch {
+            continue;
+          }
+          const title = ann.title.trim() || site;
+          sources.push({ title, url, site });
+        }
+      }
+    }
+    const reason = response.incomplete_details?.reason;
+    if (reason === 'content_filter') throw billed(providerError('content_blocked'), usage);
+    return {
+      text: parts.join(''),
+      model: response.model,
+      usage,
+      finish: reason === 'max_output_tokens' ? 'max_tokens' : 'stop',
+      sources,
     };
   }
 }

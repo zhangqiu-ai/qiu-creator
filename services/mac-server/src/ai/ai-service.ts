@@ -81,6 +81,7 @@ import {
   type AiToolCall,
   type AiTextRequest,
   type AiTextResult,
+  type AiWebSearchResult,
 } from './provider.js';
 import type { SecretStore } from './secret-store.js';
 import { Meter, mostOf, type Ceiling } from './spending.js';
@@ -1314,6 +1315,60 @@ export class AiService {
     if (row?.input == null) return null;
     const parsed = AiTextInputSchema.safeParse(JSON.parse(row.input));
     return parsed.success ? parsed.data : null;
+  }
+
+  /**
+   * Isolated web search using the provider's native search tool (QC-288).
+   * Strict privacy boundary: only the short public query (<=200 chars) is sent;
+   * never passes open work body or author memories. Costs are bounded by `ceiling`.
+   */
+  async webSearch(
+    provider: AiProvider,
+    model: string | undefined,
+    query: string,
+    ceiling: Ceiling,
+    signal?: AbortSignal,
+  ): Promise<
+    { supported: false } | { supported: true; result: AiWebSearchResult; costUsd: number | null }
+  > {
+    const adapter = this.providers[provider];
+    if (adapter.webSearch === undefined) return { supported: false };
+    const status = this.providerStatus(provider);
+    if (status.consent === null) throw providerError('consent_required');
+    const apiKey = await this.secrets.get(provider);
+    if (apiKey === null) throw providerError('missing_key');
+    const trimmed = query.trim().slice(0, 200);
+    const chosenModel = model ?? status.text_model;
+    const maxOutputTokens = 1024;
+    const ctrl = new AbortController();
+    const effectiveSignal = signal ?? ctrl.signal;
+    const searchFn = adapter.webSearch.bind(adapter);
+    const spentBox: { cost: number | null } = { cost: null };
+    const meter = new Meter(
+      { input_tokens: 0, output_tokens: 0, cost_usd: 0 },
+      ceiling,
+      (m) => this.price(m, provider),
+      (spent) => {
+        spentBox.cost = spent.cost_usd;
+      },
+    );
+    const result = await meter.call(
+      chosenModel,
+      mostOf([trimmed], maxOutputTokens),
+      effectiveSignal,
+      () =>
+        searchFn(
+          { model: chosenModel, query: trimmed, maxOutputTokens, signal: effectiveSignal },
+          apiKey,
+        ),
+    );
+    // Deduct from caller's ceiling so subsequent steps of the turn stay within budget.
+    if (spentBox.cost !== null) ceiling.usd = Math.max(0, ceiling.usd - spentBox.cost);
+    ceiling.tokens = Math.max(
+      0,
+      ceiling.tokens - (result.usage.input_tokens + result.usage.output_tokens),
+    );
+    return { supported: true, result, costUsd: spentBox.cost };
   }
 
   /**

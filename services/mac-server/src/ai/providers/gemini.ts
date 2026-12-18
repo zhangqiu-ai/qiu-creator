@@ -28,6 +28,9 @@ import {
   type AiTextRequest,
   type AiTextResult,
   type AiToolCall,
+  type AiWebSearchRequest,
+  type AiWebSearchResult,
+  type AiWebSource,
   unavailable,
   opened,
 } from '../provider.js';
@@ -406,6 +409,49 @@ export class GeminiProvider implements AIProvider {
     }
 
     return toTextResult(response, req.model);
+  }
+
+  async webSearch(req: AiWebSearchRequest, apiKey: string): Promise<AiWebSearchResult> {
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        ...(this.options.baseUrl === undefined ? {} : { baseUrl: this.options.baseUrl }),
+        timeout: this.options.timeoutMs,
+        retryOptions: { attempts: 1 },
+      },
+    });
+    let response: GenerateContentResponse;
+    try {
+      response = await ai.models.generateContent({
+        model: req.model,
+        contents: req.query,
+        config: {
+          maxOutputTokens: req.maxOutputTokens,
+          abortSignal: req.signal,
+          tools: [{ googleSearch: {} }],
+        },
+      });
+    } catch (err) {
+      throw classify(err, req.signal);
+    }
+    const base = toTextResult(response, req.model);
+    const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+    const seen = new Set<string>();
+    const sources: AiWebSource[] = [];
+    for (const chunk of chunks) {
+      const uri = chunk.web?.uri;
+      if (typeof uri !== 'string' || !/^https?:\/\//iu.test(uri) || seen.has(uri)) continue;
+      seen.add(uri);
+      let site: string;
+      try {
+        site = new URL(uri).hostname;
+      } catch {
+        continue;
+      }
+      const title = chunk.web?.title?.trim() || site;
+      sources.push({ title, url: uri, site });
+    }
+    return { ...base, sources };
   }
 }
 

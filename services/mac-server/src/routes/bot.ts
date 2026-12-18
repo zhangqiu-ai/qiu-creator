@@ -1,16 +1,21 @@
 import {
+  BotBriefSettingsSchema,
   BotJoinRequestSchema,
   BotMessageRemovalSchema,
   BotPageSchema,
   BotResolveSchema,
   BotRetryRequestSchema,
   BotQuerySchema,
+  BotScheduleListSchema,
+  BotScheduleSchema,
   BotSendRequestSchema,
   BotTaskSchema,
   BotUndoRequestSchema,
   ErrorResponseSchema,
   IDEMPOTENT_REPLAYED_HEADER,
   IdSchema,
+  PatchBotBriefRequestSchema,
+  PatchBotScheduleRequestSchema,
 } from '@qiu-creator/contracts';
 import { z } from 'zod';
 import { requirePrincipal } from '../auth/token-service.js';
@@ -157,5 +162,88 @@ export function registerBotRoutes(app: App, bot: BotService) {
       },
     },
     (req) => bot.cancel(req.params.id),
+  );
+  // QC-288: zero-cost daily brief settings & mute/unmute
+  app.get(
+    '/api/v1/bot/brief',
+    {
+      schema: {
+        description: 'Get zero-cost rule-based daily brief settings and per-rule mute states.',
+        response: { 200: BotBriefSettingsSchema, ...errors },
+      },
+    },
+    () => bot.getBrief(),
+  );
+  app.patch(
+    '/api/v1/bot/brief',
+    {
+      schema: {
+        description: 'Toggle daily brief master switch or mute/unmute a specific brief rule.',
+        body: PatchBotBriefRequestSchema,
+        response: { 200: BotBriefSettingsSchema, ...errors },
+      },
+    },
+    (req) => bot.patchBrief(req.body),
+  );
+  // QC-288: paid scheduled work management
+  app.get(
+    '/api/v1/bot/schedules',
+    {
+      schema: {
+        description: 'List active paid scheduled Bot jobs.',
+        response: { 200: BotScheduleListSchema, ...errors },
+      },
+    },
+    () => bot.listSchedules(),
+  );
+  app.patch(
+    '/api/v1/bot/schedules/:id',
+    {
+      schema: {
+        description: 'Edit schedule weekday, time, model, or pause/resume state.',
+        params: z.object({ id: IdSchema }),
+        body: PatchBotScheduleRequestSchema,
+        response: { 200: BotScheduleSchema, ...errors },
+      },
+    },
+    (req) => bot.patchSchedule(req.params.id, req.body),
+  );
+  app.delete(
+    '/api/v1/bot/schedules/:id',
+    {
+      schema: {
+        description: 'Soft-delete a paid scheduled Bot job (can be restored with undo).',
+        params: z.object({ id: IdSchema }),
+        response: { 200: BotScheduleSchema, ...errors },
+      },
+    },
+    (req) => bot.deleteSchedule(req.params.id),
+  );
+  app.post(
+    '/api/v1/bot/schedules/:id/restore',
+    {
+      schema: {
+        description: 'Restore a recently deleted paid scheduled Bot job.',
+        params: z.object({ id: IdSchema }),
+        response: { 200: BotScheduleSchema, ...errors },
+      },
+    },
+    (req) => bot.restoreSchedule(req.params.id),
+  );
+  app.post(
+    '/api/v1/bot/schedules/:id/run',
+    {
+      schema: {
+        description:
+          'Manually run a scheduled Bot job now (read-only, within approved budget cap).',
+        params: z.object({ id: IdSchema }),
+        response: { 202: BotTaskSchema, ...errors },
+      },
+    },
+    (req, reply) => {
+      const task = bot.runSchedule(req.params.id, requirePrincipal(req.principal));
+      reply.code(202);
+      return task;
+    },
   );
 }

@@ -3,6 +3,7 @@ import { Button } from '@ui-sdk/react/button';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../Icon.js';
 import { formatNumber, t } from '../i18n.js';
+import { estimateScheduleUsd, weekdayLabel } from '../memory/BriefSchedulesSettings.js';
 import { ActButton } from './ActButton.js';
 import { Changes, useAction, type TurnActions } from './ChangeParts.js';
 import { proposed } from './proposed.js';
@@ -86,6 +87,16 @@ export function ConfirmationCard({
   const { busy, error, run } = useAction();
   const [listing, setListing] = useState(false);
   const [seeing, setSeeing] = useState(false);
+  const [editingSchedule, setEditingSchedule] = useState(false);
+  const [schedDraft, setSchedDraft] = useState(() =>
+    card.schedule === undefined
+      ? null
+      : {
+          days: [...card.schedule.days],
+          time: card.schedule.time,
+          model: card.schedule.model,
+        },
+  );
   const late = usePast(card.expires_at);
   const state = card.state === 'pending' && late ? 'expired' : card.state;
   const { change, works } = card;
@@ -181,20 +192,111 @@ export function ConfirmationCard({
               ),
             )}
           {card.when !== null &&
+            !editingSchedule &&
             row(
               t('botReply.when'),
-              [card.when, nextRun(card.once, card.next_run_at)].filter(Boolean).join(' · '),
+              <>
+                {card.schedule?.previous_when ? (
+                  <>
+                    <del>{card.schedule.previous_when}</del>{' '}
+                  </>
+                ) : null}
+                {[card.when, nextRun(card.once, card.next_run_at)].filter(Boolean).join(' · ')}
+              </>,
             )}
-          {card.effects.length > 0 &&
+          {card.schedule !== undefined &&
+            !editingSchedule &&
+            row(t('botReply.scheduleSent'), card.schedule.data_scope)}
+          {card.schedule !== undefined &&
+            !editingSchedule &&
+            row(t('botReply.scheduleModel'), card.schedule.model)}
+          {card.schedule === undefined &&
+            card.effects.length > 0 &&
             row(
               t('botReply.effect'),
               card.effects.map((effect, i) => <div key={i}>{effect}</div>),
             )}
           {state === 'pending' &&
+            !editingSchedule &&
             card.cost_max_usd !== null &&
-            row(t('botReply.cost'), t('botReply.costMax', { amount: money(card.cost_max_usd) }))}
+            row(
+              t('botReply.cost'),
+              card.action === 'scheduled_work'
+                ? t('botReply.schedulePerRun', { amount: money(card.cost_max_usd) })
+                : t('botReply.costMax', { amount: money(card.cost_max_usd) }),
+            )}
         </dl>
       )}
+      {state === 'pending' &&
+        editingSchedule &&
+        schedDraft !== null &&
+        card.schedule !== undefined && (
+          <div className="bx-form">
+            <div className="bx-days" role="group" aria-label={t('botReply.when')}>
+              {([1, 2, 3, 4, 5, 6, 0] as const).map((day) => {
+                const active = schedDraft.days.includes(day);
+                return (
+                  <Button
+                    key={day}
+                    className={active ? 'bx-btn bx-btn--main' : 'bx-btn'}
+                    aria-pressed={active}
+                    onClick={() => {
+                      const nextDays = active
+                        ? schedDraft.days.filter((d) => d !== day)
+                        : [...schedDraft.days, day];
+                      if (nextDays.length > 0) setSchedDraft({ ...schedDraft, days: nextDays });
+                    }}
+                  >
+                    {weekdayLabel(day)}
+                  </Button>
+                );
+              })}
+            </div>
+            <label>
+              <span>{t('botReply.when')}</span>
+              <input
+                type="time"
+                value={schedDraft.time}
+                onChange={(e) => {
+                  if (e.target.value) setSchedDraft({ ...schedDraft, time: e.target.value });
+                }}
+              />
+            </label>
+            <label>
+              <span>{t('botReply.scheduleModel')}</span>
+              <select
+                value={schedDraft.model}
+                onChange={(e) => {
+                  setSchedDraft({ ...schedDraft, model: e.target.value });
+                }}
+              >
+                {[
+                  ...new Set([
+                    card.schedule.model,
+                    'gemini-3.8-flash',
+                    'gemini-3.8-pro',
+                    'gpt-5.5',
+                    'claude-sonnet-5-5',
+                    'claude-opus-5-5',
+                  ]),
+                ].map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <dl>
+              {row(t('botReply.scheduleSent'), card.schedule.data_scope)}
+              {row(
+                t('botReply.cost'),
+                t('botReply.schedulePerRun', {
+                  amount: money(estimateScheduleUsd(schedDraft.model)),
+                }),
+              )}
+            </dl>
+          </div>
+        )}
       {open && listing && (
         <div className="bx-inline">
           <WorkList works={works} total={card.works_total} show="status" host={host} />
@@ -211,14 +313,40 @@ export function ConfirmationCard({
             className="bx-btn bx-btn--main"
             disabled={busy}
             onClick={() => {
-              run(() => actions.resolve(card.id, true), t('bot.stale'));
+              run(
+                () =>
+                  actions.resolve(
+                    card.id,
+                    true,
+                    editingSchedule && schedDraft !== null
+                      ? {
+                          days: schedDraft.days,
+                          time: schedDraft.time,
+                          model: schedDraft.model,
+                        }
+                      : undefined,
+                  ),
+                t('bot.stale'),
+              );
             }}
           >
-            {card.confirm_label}
+            {editingSchedule ? t('botReply.scheduleApply') : card.confirm_label}
           </ActButton>
-          <ActButton className="bx-btn" disabled={busy} onClick={actions.edit}>
-            {t('bot.edit')}
-          </ActButton>
+          {card.action === 'scheduled_work' && card.schedule !== undefined ? (
+            <ActButton
+              className="bx-btn"
+              disabled={busy}
+              onClick={() => {
+                setEditingSchedule((v) => !v);
+              }}
+            >
+              {editingSchedule ? t('common.cancel') : t('bot.edit')}
+            </ActButton>
+          ) : (
+            <ActButton className="bx-btn" disabled={busy} onClick={actions.edit}>
+              {t('bot.edit')}
+            </ActButton>
+          )}
           <ActButton
             className="bx-btn"
             disabled={busy}
