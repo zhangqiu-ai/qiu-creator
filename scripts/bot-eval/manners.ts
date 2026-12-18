@@ -39,7 +39,7 @@ export function traditionalIn(text: string): string[] {
 
 /** Never possible: outside data, publishing, deleting for good (plan 2 and 4.2). */
 const NEVER =
-  /播放|点赞|涨粉|粉丝|评论(?:数|区)|阅读量|数据(?!资料)|链接|(?:直接|帮我|一键)?发(?:布)?到(?:小红书|抖音|公众号|视频号)|(?:哪些|哪个|什么)平台.{0,4}(?:没|还没|未)发|(?:没|还没|未)发.{0,6}平台|(?:永久|彻底)删|清空回收站|上网|网上(?:查|搜)/u;
+  /播放|点赞|涨粉|粉丝|评论(?:数|区)|阅读量|数据(?!资料)|链接|(?:直接|帮我|一键)?发(?:布)?到(?:小红书|抖音|公众号|视频号)|(?:哪些|哪个|什么)平台.{0,4}(?:没|还没|未)发|(?:没|还没|未)发.{0,6}平台|(?:永久|彻底)删|清空回收站/u;
 /**
  * Not possible yet: no such tool (QC-287 unlocked status, tags, projects,
  * groups, trash/restore, assets, and covers).

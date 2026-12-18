@@ -1,6 +1,7 @@
 import { ApiError, applyBotStream, type CreatorHubBotApi } from '@qiu-creator/api-client';
 import type {
   BotPage,
+  BotResolve,
   BotRetryRequest,
   BotSendRequest,
   BotStep,
@@ -184,6 +185,20 @@ function pendingUntil(task: BotTask, id: string): string {
   return old?.id === id ? old.expires_at : '';
 }
 
+type BotTaskApi = Pick<
+  CreatorHubBotApi,
+  | 'list'
+  | 'get'
+  | 'send'
+  | 'retry'
+  | 'join'
+  | 'undo'
+  | 'resolve'
+  | 'cancel'
+  | 'recall'
+  | 'deleteReply'
+>;
+
 /** One in-memory conversation per connection. Closing the dialog stops polling, not the tasks. */
 export class CreatorBotSession {
   private readonly listeners = new Set<(state: BotState) => void>();
@@ -205,7 +220,7 @@ export class CreatorBotSession {
     sendError: null,
   };
 
-  constructor(private readonly api: CreatorHubBotApi) {}
+  constructor(private readonly api: BotTaskApi) {}
 
   get snapshot(): BotState {
     return this.state;
@@ -368,7 +383,12 @@ export class CreatorBotSession {
     }
   }
 
-  async resolve(id: string, confirmationId: string, approve: boolean) {
+  async resolve(
+    id: string,
+    confirmationId: string,
+    approve: boolean,
+    scheduleOverride?: BotResolve['schedule_override'],
+  ) {
     const current = this.state.tasks.find((task) => task.id === id);
     if (
       this.state.resolving.has(id) ||
@@ -378,7 +398,11 @@ export class CreatorBotSession {
       return;
     this.update({ resolving: new Set(this.state.resolving).add(id) });
     try {
-      const task = await this.api.resolve(id, { confirmation_id: confirmationId, approve });
+      const task = await this.api.resolve(id, {
+        confirmation_id: confirmationId,
+        approve,
+        ...(scheduleOverride === undefined ? {} : { schedule_override: scheduleOverride }),
+      });
       this.update({ tasks: mergeTasks(this.state.tasks, [task]) });
     } catch (err) {
       // Another device may have resolved the request, or the reply may have been lost.

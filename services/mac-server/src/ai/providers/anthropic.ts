@@ -15,6 +15,9 @@ import {
   type AiChatResult,
   type AiTextRequest,
   type AiTextResult,
+  type AiWebSearchRequest,
+  type AiWebSearchResult,
+  type AiWebSource,
   unavailable,
 } from '../provider.js';
 import { effectiveTimeout, fetchModelList } from './relay-models.js';
@@ -131,6 +134,75 @@ export class AnthropicProvider implements AIProvider {
         response.stop_reason === 'model_context_window_exceeded'
           ? 'max_tokens'
           : 'stop',
+    };
+  }
+
+  async webSearch(req: AiWebSearchRequest, apiKey: string): Promise<AiWebSearchResult> {
+    const client = new Anthropic({
+      apiKey,
+      ...(this.options.baseUrl === undefined ? {} : { baseURL: this.options.baseUrl }),
+      maxRetries: 0,
+      timeout: this.options.timeoutMs,
+    });
+    let response: Anthropic.Beta.BetaMessage;
+    try {
+      response = await client.beta.messages.create(
+        {
+          model: req.model,
+          max_tokens: req.maxOutputTokens,
+          messages: [{ role: 'user', content: req.query }],
+          tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 5 }],
+        },
+        { signal: req.signal },
+      );
+    } catch (err) {
+      throw classify(err, req.signal);
+    }
+    if (response.stop_reason === 'refusal') {
+      const category = response.stop_details?.category ?? null;
+      throw billed(
+        providerError('content_blocked', category === null ? undefined : `category ${category}`),
+        usageOf(response),
+      );
+    }
+    const text = response.content
+      .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+      .join('');
+    const seen = new Set<string>();
+    const sources: AiWebSource[] = [];
+    const addSource = (url: unknown, title: unknown): void => {
+      if (typeof url !== 'string' || !/^https?:\/\//iu.test(url) || seen.has(url)) return;
+      seen.add(url);
+      let site: string;
+      try {
+        site = new URL(url).hostname;
+      } catch {
+        return;
+      }
+      const cleanTitle = typeof title === 'string' && title.trim() !== '' ? title.trim() : site;
+      sources.push({ title: cleanTitle, url, site });
+    };
+    for (const block of response.content) {
+      if (block.type === 'text' && Array.isArray(block.citations)) {
+        for (const c of block.citations) {
+          if (c.type === 'web_search_result_location') addSource(c.url, c.title);
+        }
+      } else if (block.type === 'web_search_tool_result' && Array.isArray(block.content)) {
+        for (const item of block.content) {
+          addSource(item.url, item.title);
+        }
+      }
+    }
+    return {
+      text,
+      model: response.model,
+      usage: usageOf(response),
+      finish:
+        response.stop_reason === 'max_tokens' ||
+        response.stop_reason === 'model_context_window_exceeded'
+          ? 'max_tokens'
+          : 'stop',
+      sources,
     };
   }
 }

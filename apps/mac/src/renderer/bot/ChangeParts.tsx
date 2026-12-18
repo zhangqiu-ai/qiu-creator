@@ -1,4 +1,4 @@
-import type { BotCardOf, BotChange, BotWork } from '@qiu-creator/contracts';
+import type { BotCardOf, BotChange, BotResolve, BotWork } from '@qiu-creator/contracts';
 import { Button } from '@ui-sdk/react/button';
 import { useCallback, useRef, useState } from 'react';
 import { CHAR_DIFF_MAX, charDiff, graphemes } from '../char-diff.js';
@@ -17,7 +17,11 @@ export interface TurnActions {
   retryStep: (changeId: string, useLatest: boolean) => Promise<void>;
   /** The work was changed since the question: a step is tried again on its latest text. */
   changed: boolean;
-  resolve: (confirmationId: string, approve: boolean) => Promise<void>;
+  resolve: (
+    confirmationId: string,
+    approve: boolean,
+    scheduleOverride?: BotResolve['schedule_override'],
+  ) => Promise<void>;
   /** 更改: the request goes back into the input. */
   edit: () => void;
   /** 重新問 after a confirmation ran out. */

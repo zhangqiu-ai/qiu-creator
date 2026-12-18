@@ -146,6 +146,7 @@ function BotReply({
       {failed && (
         <Failed
           task={task}
+          host={host}
           ready={ready}
           onRetry={onRetry}
           onReview={onReview}
@@ -265,10 +266,19 @@ function Stale({
 }
 
 /** One calm sentence and a way on. Why it failed is under 技術細節. */
-function Failed({ onOpenServices, ...again }: Again & Pick<BotTurnProps, 'onOpenServices'>) {
+function Failed({
+  onOpenServices,
+  host,
+  ...again
+}: Again & Pick<BotTurnProps, 'onOpenServices' | 'host'>) {
   const { task, ready } = again;
   const retry = useRetry(again);
+  const runNow = useAction();
   if (retry.asking) return <Stale retry={retry} mode="retry" />;
+  const missedScheduleId =
+    task.origin === 'proactive_reminder' && task.schedule_id !== undefined
+      ? task.schedule_id
+      : undefined;
   return (
     <div className="bx-line" role="alert">
       <span>{task.reply || t('botReply.failed')}</span>
@@ -277,18 +287,32 @@ function Failed({ onOpenServices, ...again }: Again & Pick<BotTurnProps, 'onOpen
           {t('botReply.openServices')}
         </ActButton>
       )}
-      {(task.attempt === undefined || task.retry?.can_retry !== false) && (
+      {missedScheduleId !== undefined ? (
         <ActButton
           className="bx-text-btn"
-          disabled={retry.busy || !ready}
+          disabled={runNow.busy || !ready}
           onClick={() => {
-            retry.start('retry');
+            runNow.run(() => host.client.bot.runSchedule(missedScheduleId));
           }}
         >
-          {t('common.retry')}
+          {t('botReply.scheduleRunNow')}
         </ActButton>
+      ) : (
+        (task.attempt === undefined || task.retry?.can_retry !== false) && (
+          <ActButton
+            className="bx-text-btn"
+            disabled={retry.busy || !ready}
+            onClick={() => {
+              retry.start('retry');
+            }}
+          >
+            {t('common.retry')}
+          </ActButton>
+        )
       )}
-      {retry.error !== null && <small className="bx-error">{retry.error}</small>}
+      {(retry.error ?? runNow.error) !== null && (
+        <small className="bx-error">{retry.error ?? runNow.error}</small>
+      )}
     </div>
   );
 }

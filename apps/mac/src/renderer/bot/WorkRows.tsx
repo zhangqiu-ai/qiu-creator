@@ -16,6 +16,7 @@ export interface BotHost {
   client: CreatorHubClient;
   openWork: (id: string) => void;
   openHistory: (id: string) => void;
+  openBriefSettings?: () => void;
 }
 
 /** A longer list starts with this many. */

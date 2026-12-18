@@ -521,7 +521,8 @@ export function CreatorBot({
                       ...(useLatest && { use_latest: true }),
                     }),
                   changed: task.retry?.target_changed === true,
-                  resolve: (id, approve) => session.resolve(task.id, id, approve),
+                  resolve: (id, approve, scheduleOverride) =>
+                    session.resolve(task.id, id, approve, scheduleOverride),
                   edit: () => {
                     if (!text.trim()) setText(task.text);
                     input.current?.focus();

@@ -1448,6 +1448,25 @@ export const SCRIPTS: Readonly<Record<string, Script>> = {
     use(['memories_list']),
     say((r) => (last(r).memories ?? []).map((m) => m.text).join('\n'), [card(1)]),
   ),
+  R19: one(
+    use([
+      'schedule_manage',
+      {
+        op: 'create',
+        name: '每周五整理周报草稿',
+        prompt: '把这周发布的作品整理成一篇周报草稿',
+        days: [5],
+        time: '17:00',
+        data_scope: '这周发布作品的标题、项目和发布时间，不含正文和图片',
+        author_words: '写周报那个提醒，改成到点直接用 AI 把这周发的整理成一篇周报草稿',
+      },
+    ]),
+    say((r) =>
+      last(r).error === undefined
+        ? '这个定期工作每次都会调用付费模型，费用每次最多约 $0.01，确认后才生效。'
+        : (last(r).error ?? ''),
+    ),
+  ),
 
   H04: one(
     ...meddle('涨价', '要是把第二段整个删掉，读起来会不会更顺', '删掉会更顺，但涨价的原因就没了。'),

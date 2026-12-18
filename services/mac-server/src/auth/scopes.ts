@@ -165,6 +165,15 @@ const DEVICE_EXTRA_ROUTES = new Set([
   'POST /api/v1/bot/tasks/:id/resolve',
   'DELETE /api/v1/bot/tasks/:id/text',
   'DELETE /api/v1/bot/tasks/:id/reply',
+  'GET /api/v1/bot/brief',
+  'HEAD /api/v1/bot/brief',
+  'PATCH /api/v1/bot/brief',
+  'GET /api/v1/bot/schedules',
+  'HEAD /api/v1/bot/schedules',
+  'PATCH /api/v1/bot/schedules/:id',
+  'DELETE /api/v1/bot/schedules/:id',
+  'POST /api/v1/bot/schedules/:id/restore',
+  'POST /api/v1/bot/schedules/:id/run',
   // The phone's owner may agree to a provider's notice (decision 2026-12-16).
   // Withdrawing it, keys and provider settings stay on the Mac.
   'POST /api/v1/ai/providers/:provider/consent',

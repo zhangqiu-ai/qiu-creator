@@ -4,6 +4,7 @@ import {
   BotSendRequestSchema,
   BotTaskSchema,
   type AiJobRecord,
+  type BotBriefSettings,
   type BotCard,
   type BotChange,
   type BotJoinRequest,
@@ -12,12 +13,16 @@ import {
   type BotPage,
   type BotResolve,
   type BotRetryRequestSchema,
+  type BotSchedule,
+  type BotScheduleList,
   type BotSendRequest,
   type BotSideEffect,
   type BotStep,
   type BotStreamEvent,
   type BotTask,
   type BotUndoRequestSchema,
+  type PatchBotBriefRequest,
+  type PatchBotScheduleRequest,
 } from '@qiu-creator/contracts';
 import { parseWorkSource } from '@qiu-creator/domain';
 import type { z } from 'zod';
@@ -69,6 +74,11 @@ import { reverse, reversible } from './agent/undo.js';
 import { claimsChange, contradictsWrite, Failure, failureOf, failureText } from './agent/words.js';
 import { ORDER_TOOLS } from './agent/write-tools.js';
 import { LoopxController } from './loopx.js';
+import {
+  BriefScheduleService,
+  estimateScheduleMaxCostUsd,
+  formatScheduleWhen,
+} from './brief-schedules.js';
 import { deadline, describeCheck, offlineCommand } from './offline.js';
 import { confirmReminder, isPast, tooLate } from './reminder-tools.js';
 import { confirmMemory, language, translate, type Pending, type PendingCall } from './tools.js';
@@ -76,13 +86,14 @@ import { confirmMemory, language, translate, type Pending, type PendingCall } fr
 type RetryInput = z.output<typeof BotRetryRequestSchema>;
 type UndoInput = z.output<typeof BotUndoRequestSchema>;
 
-interface Dependencies extends Services {
+interface Dependencies extends Omit<Services, 'briefSchedules'> {
   tokens: TokenService;
   feed: ChangeFeed;
   home: string;
   restoring: () => boolean;
   /** How long the model thinks; THINKING when not given. */
   thinking?: Thinking;
+  briefSchedules?: BriefScheduleService;
 }
 
 /** Calls the model can make in one attempt. */
@@ -177,7 +188,9 @@ interface Live {
 export class BotService {
   private readonly db: Dependencies['db'];
   private readonly loopx: LoopxController;
+  readonly briefSchedules: BriefScheduleService;
   private timer?: NodeJS.Timeout;
+  private proactiveTimer?: NodeJS.Timeout;
   private active?: Promise<void>;
   private nudged = false;
   private stopped = true;
@@ -190,6 +203,16 @@ export class BotService {
   constructor(private readonly deps: Dependencies) {
     this.db = deps.db;
     this.loopx = new LoopxController(deps.home);
+    this.briefSchedules =
+      deps.briefSchedules ??
+      new BriefScheduleService({
+        db: deps.db,
+        works: deps.works,
+        projects: deps.projects,
+        variants: deps.variants,
+        ai: deps.ai,
+        feed: deps.feed,
+      });
     this.emitter.setMaxListeners(0);
     deps.ai.chatWatcher = {
       started: (job) => {
@@ -342,7 +365,11 @@ export class BotService {
         can_retry: ended && (task.status === 'failed' || task.cut_at != null),
         target_changed: ended && this.targetChanged(r) !== null,
       };
-      task.memory_sent = memory.sent(task.id);
+      task.memory_sent = memory.sentUses(task.id);
+      const omitted = memory.omitted(task.id);
+      if (omitted > 0) task.memory_omitted = omitted;
+      const unmet = memory.unmet(task.id);
+      if (unmet.length > 0) task.memory_unmet = unmet;
     }
     if (row.text_recalled_at) {
       task.text = '';
@@ -355,6 +382,9 @@ export class BotService {
       delete task.confirmation;
       delete task.results;
       delete task.memory_used;
+      delete task.memory_sent;
+      delete task.memory_omitted;
+      delete task.memory_unmet;
       delete task.cards;
       delete task.next;
       delete task.range;
@@ -367,7 +397,12 @@ export class BotService {
   private canReverse(r: Run, undo: ChangeRecord['undo'], state: BotChange['state']): boolean {
     if (undo === undefined || (state !== 'done' && state !== 'undone')) return false;
     try {
-      return reversible(undo, state === 'undone', this.deps, this.principal(r));
+      return reversible(
+        undo,
+        state === 'undone',
+        { ...this.deps, briefSchedules: this.briefSchedules },
+        this.principal(r),
+      );
     } catch {
       return false;
     }
@@ -420,6 +455,230 @@ export class BotService {
     const row = this.db.prepare<[string], Row>('SELECT * FROM bot_tasks WHERE id=?').get(id);
     if (!row) throw notFound('bot task');
     return row;
+  }
+
+  // ---- Daily Brief & Paid Scheduled Work (QC-288) ------------------------------------
+
+  getBrief(): BotBriefSettings {
+    return this.briefSchedules.getBrief();
+  }
+
+  patchBrief(input: PatchBotBriefRequest): BotBriefSettings {
+    return this.briefSchedules.patchBrief(input);
+  }
+
+  listSchedules(): BotScheduleList {
+    return { items: this.briefSchedules.listSchedules() };
+  }
+
+  patchSchedule(id: string, input: PatchBotScheduleRequest): BotSchedule {
+    return this.briefSchedules.patchSchedule(id, input);
+  }
+
+  deleteSchedule(id: string): BotSchedule {
+    return this.briefSchedules.deleteSchedule(id);
+  }
+
+  restoreSchedule(id: string): BotSchedule {
+    return this.briefSchedules.restoreSchedule(id);
+  }
+
+  /** Trigger a paid scheduled work immediately (always read-only + approved budget ceiling). */
+  runSchedule(
+    id: string,
+    actor: Principal = { id: 'owner', kind: 'owner', scopes: ALL_SCOPES },
+  ): BotTask {
+    requireAuthor(actor);
+    const schedule = this.briefSchedules.getSchedule(id);
+    return this.enqueueScheduledRun(schedule, actor);
+  }
+
+  private get services(): Services {
+    return { ...this.deps, briefSchedules: this.briefSchedules };
+  }
+
+  /** Run zero-cost Daily Brief + due/missed schedule checks (no auto-catch-up on missed). */
+  async tickProactive(
+    nowMs = Date.now(),
+    lang: 'zh-Hant' | 'zh-Hans' | 'en' = 'zh-Hant',
+  ): Promise<void> {
+    if (this.deps.restoring()) return;
+    this.briefSchedules.tickSchedules(
+      (schedule) => {
+        this.enqueueScheduledRun(schedule, { id: 'owner', kind: 'owner', scopes: ALL_SCOPES });
+      },
+      (schedule) => {
+        this.postMissedSchedule(schedule, lang);
+      },
+      nowMs,
+    );
+    const brief = await this.briefSchedules.evaluateDailyBrief(lang, true);
+    if (brief !== null) {
+      this.postDailyBrief(brief.reply, brief.card);
+    }
+  }
+
+  private postDailyBrief(reply: string, card: BotCard): BotTask {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    const input = BotSendRequestSchema.parse({
+      text: 'daily_brief',
+      idempotency_key: `brief-${id}`,
+    });
+    const state: State = {
+      ...structuredClone(FRESH),
+      phase: 'done',
+      claimed: false,
+      revision: null,
+      task: {
+        id,
+        seq: 1,
+        text: '',
+        reply,
+        status: 'succeeded',
+        work_id: null,
+        work_title: null,
+        steps: [],
+        cards: [card],
+        created_at: now,
+        updated_at: now,
+        next_run_at: null,
+        engine: 'local',
+        origin: 'proactive_reminder',
+      },
+    };
+    this.db
+      .prepare(
+        'INSERT INTO bot_tasks(id,actor,request_key,request,state,due_at) VALUES(?,?,?,?,?,NULL)',
+      )
+      .run(id, 'owner', `brief-${id}`, JSON.stringify(input), JSON.stringify(state));
+    this.deps.feed.record('system', 'bot', 'bot.changed', { change: 'daily_brief', task_id: id });
+    this.changed(id);
+    return this.get(id);
+  }
+
+  private postMissedSchedule(schedule: BotSchedule, lang: 'zh-Hant' | 'zh-Hans' | 'en'): BotTask {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    const when = formatScheduleWhen(schedule.days, schedule.time, lang).replace(
+      /^(?:每週|每周|Every )/u,
+      '',
+    );
+    const reply =
+      lang === 'en'
+        ? `Your Mac was off on ${when}, so this one was skipped`
+        : lang === 'zh-Hans'
+          ? `${when} Mac 没有开着，这次没做`
+          : `${when} Mac 沒有開著，這次沒做`;
+    const why =
+      lang === 'en'
+        ? 'Not run · Mac was off'
+        : lang === 'zh-Hans'
+          ? '没有执行 · Mac 没有开着'
+          : '沒有執行 · Mac 沒有開著';
+    const input = BotSendRequestSchema.parse({
+      text: schedule.prompt,
+      idempotency_key: `missed-${id}`,
+      timezone: schedule.timezone,
+      provider: schedule.provider,
+      model: schedule.model,
+    });
+    const state: State = {
+      ...structuredClone(FRESH),
+      phase: 'done',
+      claimed: false,
+      revision: null,
+      scheduleId: schedule.id,
+      readOnly: true,
+      budgetUsd: schedule.max_cost_usd,
+      task: {
+        id,
+        seq: 1,
+        text: '',
+        reply,
+        status: 'failed',
+        work_id: null,
+        work_title: null,
+        steps: [],
+        created_at: now,
+        updated_at: now,
+        next_run_at: null,
+        engine: 'local',
+        origin: 'proactive_reminder',
+        schedule_id: schedule.id,
+        error: { code: 'unavailable' },
+        details: {
+          provider: schedule.provider,
+          model: schedule.model,
+          rounds: 0,
+          auto_retries: 0,
+          duration_ms: 0,
+          usage: null,
+          cost_usd: 0,
+          tools: [],
+          error: why,
+        },
+      },
+    };
+    this.db
+      .prepare(
+        'INSERT INTO bot_tasks(id,actor,request_key,request,state,due_at) VALUES(?,?,?,?,?,NULL)',
+      )
+      .run(id, 'owner', `missed-${id}`, JSON.stringify(input), JSON.stringify(state));
+    this.deps.feed.record('system', 'bot', 'bot.changed', {
+      change: 'schedule_missed',
+      task_id: id,
+    });
+    this.changed(id);
+    return this.get(id);
+  }
+
+  private enqueueScheduledRun(schedule: BotSchedule, actor: Principal): BotTask {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    const key = `sched-${schedule.id}-${id}`;
+    const body = BotSendRequestSchema.parse({
+      text: schedule.prompt,
+      idempotency_key: key,
+      timezone: schedule.timezone,
+      provider: schedule.provider,
+      model: schedule.model,
+    });
+    const state: State = {
+      ...structuredClone(FRESH),
+      phase: 'start',
+      claimed: false,
+      revision: null,
+      readOnly: true,
+      budgetUsd: schedule.max_cost_usd,
+      scheduleId: schedule.id,
+      task: {
+        id,
+        seq: 1,
+        attempt: 1,
+        started_at: now,
+        text: schedule.name,
+        reply: '',
+        status: 'queued',
+        work_id: null,
+        work_title: null,
+        steps: [],
+        created_at: now,
+        updated_at: now,
+        next_run_at: null,
+        engine: 'local',
+        origin: 'proactive_reminder',
+        schedule_id: schedule.id,
+      },
+    };
+    this.db
+      .prepare(
+        'INSERT INTO bot_tasks(id,actor,request_key,request,state,due_at) VALUES(?,?,?,?,?,?)',
+      )
+      .run(id, actor.id, key, JSON.stringify(body), JSON.stringify(state), now);
+    this.changed(id);
+    this.wake(0);
+    return this.get(id);
   }
 
   // ---- The author's actions ----------------------------------------------------------
@@ -555,7 +814,7 @@ export class BotService {
         p.card.state = 'confirmed';
         p.card.outcome = said(r)('好，這就做', '好，这就做', 'On it');
         r.queue.push(p.card.id);
-      } else this.approve(r, p.card.id, p.pending, original);
+      } else this.approve(r, p.card.id, p.pending, original, input.schedule_override);
       this.settleWait(r);
     })();
     this.wake(0);
@@ -575,6 +834,7 @@ export class BotService {
     card: string,
     pending: Exclude<Pending, { kind: 'call' }>,
     actor: Principal,
+    scheduleOverride?: BotResolve['schedule_override'],
   ) {
     const { memory, reminders } = this.deps;
     const t = said(r);
@@ -582,6 +842,7 @@ export class BotService {
     let outcome: string;
     let undo: ProposalRecord['undo'];
     let about: string | undefined;
+    let approvedSchedule: BotSchedule | undefined;
     if (pending.kind === 'reminder') {
       const on = () => reminders.list(actor).rules.filter((x) => x.authorized);
       const before = new Set(on().map((x) => x.id));
@@ -591,6 +852,36 @@ export class BotService {
       if (rule) {
         undo = { kind: 'reminder', goal_id: rule.goal_id, before: null, after: rule.id };
         if (rule.channels.includes('mobile')) r.task.reminder_scheduled = true;
+      }
+    } else if (pending.kind === 'schedule') {
+      const d = pending.data;
+      const days = scheduleOverride?.days ?? d.days;
+      const time = scheduleOverride?.time ?? d.time;
+      const provider = scheduleOverride?.provider ?? d.provider;
+      const model = scheduleOverride?.model ?? d.model;
+      const maxCost =
+        scheduleOverride?.model !== undefined ? estimateScheduleMaxCostUsd(model) : d.max_cost_usd;
+      if (d.op === 'update' && d.schedule_id !== undefined) {
+        approvedSchedule = this.briefSchedules.patchSchedule(d.schedule_id, {
+          days,
+          time,
+          provider,
+          model,
+        });
+        outcome = t('已更改', '已更改', 'Updated');
+      } else {
+        approvedSchedule = this.briefSchedules.createSchedule({
+          name: d.name,
+          prompt: d.prompt,
+          days,
+          time,
+          timezone: d.timezone,
+          provider,
+          model,
+          data_scope: d.data_scope,
+          max_cost_usd: maxCost,
+        });
+        outcome = t('已安排', '已安排', 'Scheduled');
       }
     } else {
       const { data } = pending;
@@ -614,14 +905,20 @@ export class BotService {
     if (about !== undefined) p.memory = about;
     if (pending.kind === 'memory' && pending.data.op !== 'remember')
       p.card.subject = pending.data.op === 'correct' ? pending.data.content : null;
-    noteEffect(r, pending.kind);
+    if (approvedSchedule !== undefined) {
+      const lang = spoken(r.input);
+      p.card.when = formatScheduleWhen(approvedSchedule.days, approvedSchedule.time, lang);
+      p.card.next_run_at = approvedSchedule.next_run_at;
+      p.card.cost_max_usd = approvedSchedule.max_cost_usd;
+    }
+    noteEffect(r, pending.kind === 'schedule' ? 'reminder' : pending.kind);
     p.card.state = 'confirmed';
     p.card.outcome = outcome;
     if (undo) {
       p.undo = undo;
       p.card.change = {
         id: randomUUID(),
-        what: pending.kind,
+        what: pending.kind === 'schedule' ? 'reminder' : pending.kind,
         label: outcome,
         note: null,
         platform: null,
@@ -954,7 +1251,12 @@ export class BotService {
       throw CONFLICT('This cannot be taken back');
     const who = this.principal(r);
     const next = await runAs(who, () =>
-      reverse(found.undo ?? fail('undo'), input.redo, this.deps, who),
+      reverse(
+        found.undo ?? fail('undo'),
+        input.redo,
+        { ...this.deps, briefSchedules: this.briefSchedules },
+        who,
+      ),
     );
     this.db.transaction(() => {
       const now = unpack(this.row(id));
@@ -966,7 +1268,7 @@ export class BotService {
       // Its title may have gone back with the text.
       if (next.kind === 'text')
         for (const c of now.changes)
-          if (c.work?.id === next.work_id) c.work = rowOf(next.work_id, this.deps);
+          if (c.work?.id === next.work_id) c.work = rowOf(next.work_id, this.services);
       if (next.kind === 'text' && now.task.work_id === next.work_id) {
         now.revision = next.after;
         now.seen = Object.fromEntries(
@@ -1133,6 +1435,16 @@ export class BotService {
     r.job = null;
     this.compose(r);
     if (r.jobs.length > 0) task.details = this.details(r);
+    if (r.scheduleId !== undefined) {
+      this.briefSchedules.markScheduleOutcome(
+        r.scheduleId,
+        status === 'succeeded'
+          ? 'succeeded'
+          : r.task.error?.code === 'budget'
+            ? 'budget'
+            : 'failed',
+      );
+    }
     // What was sent is only needed to go on.
     if (status === 'succeeded') forget(r);
     r.phase = r.claimed || r.phase === 'claiming' ? 'settle' : 'done';
@@ -1223,19 +1535,19 @@ export class BotService {
       r.choice?.model ??
       (r.choice?.provider === undefined ? r.input.model : undefined) ??
       ai.providerStatus(provider).text_model;
-    return r.paid.reduce<Ceiling>(
-      (left, id) => {
-        const job = this.jobExists(id) ? ai.get(id) : null;
-        return {
-          usd: Math.max(0, left.usd - (job?.cost_usd ?? 0)),
-          tokens: Math.max(
-            0,
-            left.tokens - (job?.usage?.input_tokens ?? 0) - (job?.usage?.output_tokens ?? 0),
-          ),
-        };
-      },
-      turnLimit(ai.price(model, provider)),
-    );
+    const base = turnLimit(ai.price(model, provider));
+    const capped: Ceiling =
+      r.budgetUsd === undefined ? base : { ...base, usd: Math.min(base.usd, r.budgetUsd) };
+    return r.paid.reduce<Ceiling>((left, id) => {
+      const job = this.jobExists(id) ? ai.get(id) : null;
+      return {
+        usd: Math.max(0, left.usd - (job?.cost_usd ?? 0)),
+        tokens: Math.max(
+          0,
+          left.tokens - (job?.usage?.input_tokens ?? 0) - (job?.usage?.output_tokens ?? 0),
+        ),
+      };
+    }, capped);
   }
   private principal(r: Run): Principal {
     if (r.actor === 'owner') return { id: 'owner', kind: 'owner', scopes: ALL_SCOPES };
@@ -1302,11 +1614,17 @@ export class BotService {
       if (woken?.changes) this.wake(event.entity === 'work' ? 100 : 0);
     });
     this.wake(0);
+    clearInterval(this.proactiveTimer);
+    this.proactiveTimer = setInterval(() => {
+      if (!this.stopped) void this.tickProactive();
+    }, 60_000);
+    this.proactiveTimer.unref();
   }
   async close() {
     this.stopped = true;
     this.unsubscribe?.();
     clearTimeout(this.timer);
+    clearInterval(this.proactiveTimer);
     await this.loopx.close();
     await this.active;
   }
@@ -1456,6 +1774,7 @@ export class BotService {
       !last.cards.some((c) => c.kind === 'edit' || c.kind === 'done');
     return {
       ...this.deps,
+      briefSchedules: this.briefSchedules,
       input: r.input,
       turn: this.turn(r),
       actor: this.principal(r),
@@ -1470,6 +1789,7 @@ export class BotService {
       openWork: r.sentWork,
       left: this.left(r),
       seen: r.seen,
+      ruleWarned: (r.ruleWarned ??= []),
       found: new Set(
         r.results.flatMap(([ref, cards]) =>
           ref.startsWith('s')
@@ -1481,7 +1801,7 @@ export class BotService {
     };
   }
   private tools(r: Run): readonly Tool[] {
-    return r.input.channel ? HOME_TOOLS : TOOLS;
+    return r.readOnly === true || r.input.channel ? HOME_TOOLS : TOOLS;
   }
 
   private async advance(r: Run) {
@@ -1522,8 +1842,9 @@ export class BotService {
     const say = phrase(to);
     if (r.opening === undefined) {
       const ctx = this.context(r);
-      const { items } = memory.notes(turn);
+      const { items, omitted } = memory.notes(turn);
       r.memories = items.map(({ id, revision }) => ({ id, revision }));
+      r.omitted = omitted;
       r.log = [];
       r.calls = [];
       r.opening = opening(ctx, items, {
@@ -1582,7 +1903,7 @@ export class BotService {
         : outputLimit(provider, LOOK_ANSWER, LOOK_THINKING),
       this.left(r),
     );
-    memory.attach(turn, job.id, r.memories, r.read);
+    memory.attach(turn, job.id, r.memories, r.read, r.omitted ?? 0);
     r.job = job.id;
     r.jobs.push(job.id);
     r.paid.push(job.id);
@@ -1860,6 +2181,9 @@ export class BotService {
         reads.map(async (c) => ({ ref: c.ref, outcome: await this.run(r, c) })),
       );
       r = this.update(r, (now) => {
+        if (r.ruleWarned !== undefined && r.ruleWarned.length > 0) {
+          now.ruleWarned = [...new Set([...(now.ruleWarned ?? []), ...r.ruleWarned])];
+        }
         for (const { ref, outcome } of results) {
           const record = now.calls.find((c) => c.ref === ref);
           if (record && record.state !== 'done' && outcome !== null)
@@ -1976,7 +2300,7 @@ export class BotService {
     const [plan] = plans;
     if (plan === undefined) return fail('nothing to propose');
     const one = plans.length === 1;
-    const row = plan.work === null ? null : rowOf(plan.work, this.deps);
+    const row = plan.work === null ? null : rowOf(plan.work, this.services);
     const base = plans.find((x) => x.base !== undefined)?.base;
     const costs = plans.flatMap((x) => (x.cost_max_usd === undefined ? [] : [x.cost_max_usd]));
     const subject = plans.map((x) => x.subject).join('\n');
@@ -2095,7 +2419,7 @@ export class BotService {
 
   private change(r: Run, c: CallRecord, done: Done) {
     const ok = done.change.state === 'done';
-    const work = done.work_id === null ? null : rowOf(done.work_id, this.deps);
+    const work = done.work_id === null ? null : rowOf(done.work_id, this.services);
     const { undo } = done;
     if (ok) {
       const effect = EFFECT[done.change.what] ?? 'work';
@@ -2135,7 +2459,7 @@ export class BotService {
   }
   private changeFailed(r: Run, c: CallRecord, label: string, why: string) {
     const input = c.call.input as { work_id?: string };
-    const work = input.work_id === undefined ? null : rowOf(input.work_id, this.deps);
+    const work = input.work_id === undefined ? null : rowOf(input.work_id, this.services);
     this.put(
       r,
       {
@@ -2303,7 +2627,7 @@ export class BotService {
             const { work_id } = c.call.input as { work_id?: string };
             return [
               {
-                work: work_id === undefined ? null : rowOf(work_id, this.deps),
+                work: work_id === undefined ? null : rowOf(work_id, this.services),
                 change: {
                   id: randomUUID(),
                   what: WHAT[tool.name] ?? ('other' as const),
@@ -2502,7 +2826,7 @@ export class BotService {
               {
                 kind: 'works',
                 total: works.length,
-                items: rowsOf(works, this.deps),
+                items: rowsOf(works, this.services),
                 show: 'status',
               },
             ];

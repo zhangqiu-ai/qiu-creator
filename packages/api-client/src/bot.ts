@@ -1,15 +1,23 @@
 import {
+  BotBriefSettingsSchema,
   BotMessageRemovalSchema,
   BotPageSchema,
+  BotScheduleListSchema,
+  BotScheduleSchema,
   BotTaskSchema,
+  type BotBriefSettings,
   type BotJoinRequest,
   type BotMessageRemoval,
   type BotPage,
   type BotResolve,
   type BotRetryRequest,
+  type BotSchedule,
+  type BotScheduleList,
   type BotTask,
   type BotSendRequest,
   type BotUndoRequest,
+  type PatchBotBriefRequest,
+  type PatchBotScheduleRequest,
 } from '@qiu-creator/contracts';
 import { call, type Ctx } from './imports.js';
 
@@ -35,6 +43,15 @@ export interface CreatorHubBotApi {
   recall(id: string): Promise<BotMessageRemoval>;
   /** Delete the reply of a turn; its reminders and other side effects stay. */
   deleteReply(id: string): Promise<BotMessageRemoval>;
+  /** Zero-cost daily brief settings (QC-288). */
+  getBrief(): Promise<BotBriefSettings>;
+  patchBrief(input: PatchBotBriefRequest): Promise<BotBriefSettings>;
+  /** Paid scheduled work management (QC-288). */
+  listSchedules(): Promise<BotScheduleList>;
+  patchSchedule(id: string, input: PatchBotScheduleRequest): Promise<BotSchedule>;
+  deleteSchedule(id: string): Promise<BotSchedule>;
+  restoreSchedule(id: string): Promise<BotSchedule>;
+  runSchedule(id: string): Promise<BotTask>;
 }
 export function createBotApi(ctx: Ctx): CreatorHubBotApi {
   const base = '/api/v1/bot/tasks';
@@ -62,5 +79,28 @@ export function createBotApi(ctx: Ctx): CreatorHubBotApi {
       call(ctx, BotMessageRemovalSchema, 'DELETE', base + '/' + encodeURIComponent(id) + '/text'),
     deleteReply: (id) =>
       call(ctx, BotMessageRemovalSchema, 'DELETE', base + '/' + encodeURIComponent(id) + '/reply'),
+    getBrief: () => call(ctx, BotBriefSettingsSchema, 'GET', '/api/v1/bot/brief'),
+    patchBrief: (input) => call(ctx, BotBriefSettingsSchema, 'PATCH', '/api/v1/bot/brief', input),
+    listSchedules: () => call(ctx, BotScheduleListSchema, 'GET', '/api/v1/bot/schedules'),
+    patchSchedule: (id, input) =>
+      call(
+        ctx,
+        BotScheduleSchema,
+        'PATCH',
+        `/api/v1/bot/schedules/${encodeURIComponent(id)}`,
+        input,
+      ),
+    deleteSchedule: (id) =>
+      call(ctx, BotScheduleSchema, 'DELETE', `/api/v1/bot/schedules/${encodeURIComponent(id)}`),
+    restoreSchedule: (id) =>
+      call(
+        ctx,
+        BotScheduleSchema,
+        'POST',
+        `/api/v1/bot/schedules/${encodeURIComponent(id)}/restore`,
+        {},
+      ),
+    runSchedule: (id) =>
+      call(ctx, BotTaskSchema, 'POST', `/api/v1/bot/schedules/${encodeURIComponent(id)}/run`, {}),
   };
 }

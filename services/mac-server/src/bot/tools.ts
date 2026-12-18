@@ -1,11 +1,13 @@
 import type { BotSendRequest, MemoryScope } from '@qiu-creator/contracts';
 import type { MemoryService, Turn } from '../memory/service.js';
 import type { ReminderPending } from './reminder-tools.js';
+import type { SchedulePending } from './agent/schedule-tools.js';
 import { ServiceError } from '../errors.js';
 
 export type Pending =
   | { kind: 'reminder'; data: ReminderPending }
   | { kind: 'memory'; data: MemoryChange }
+  | { kind: 'schedule'; data: SchedulePending }
   /** Changes nobody clearly asked for (QC-285): the calls as the model made them. */
   | { kind: 'call'; data: PendingCall };
 export interface PendingCall {

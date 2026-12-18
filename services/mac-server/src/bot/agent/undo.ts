@@ -192,6 +192,14 @@ export function reversible(undo: Undo, undone: boolean, deps: Services, actor: P
         sameLinks(currentLinks(undo.work_id, deps), undo.after_links)
       );
     }
+    case 'schedule_pause': {
+      try {
+        const cur = deps.briefSchedules.getSchedule(undo.schedule_id);
+        return cur.paused === (undone ? undo.before : undo.after);
+      } catch {
+        return false;
+      }
+    }
   }
 }
 
@@ -453,6 +461,11 @@ export async function reverse(
         before_links: undo.after_links,
         after_links: undo.before_links,
       };
+    }
+    case 'schedule_pause': {
+      const targetPaused = undone ? undo.after : undo.before;
+      deps.briefSchedules.patchSchedule(undo.schedule_id, { paused: targetPaused });
+      return undo;
     }
   }
 }

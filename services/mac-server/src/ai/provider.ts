@@ -185,6 +185,23 @@ export const saidNothing = (m: Extract<AiChatMessage, { role: 'assistant' }>): b
 export const rawFor = (provider: AiProvider, raw: AiRawTurn | undefined): unknown =>
   raw?.provider === provider ? raw.items : undefined;
 
+export interface AiWebSource {
+  title: string;
+  url: string;
+  site: string;
+}
+
+export interface AiWebSearchRequest {
+  model: string;
+  query: string;
+  maxOutputTokens: number;
+  signal: AbortSignal;
+}
+
+export interface AiWebSearchResult extends AiTextResult {
+  sources: AiWebSource[];
+}
+
 /** A file handed to a provider for later prompts (Gemini video, QC-023). */
 export interface AiFileUpload {
   path: string;
@@ -213,6 +230,12 @@ export interface AIProvider {
     baseUrl: string | undefined,
     events: AiChatEvents,
   ): Promise<AiChatResult>;
+  /** Isolated web search using the provider's native search tool (QC-288). */
+  webSearch?(
+    request: AiWebSearchRequest,
+    apiKey: string,
+    baseUrl?: string,
+  ): Promise<AiWebSearchResult>;
   /** File upload for multimodal prompts. Only Gemini needs it (QC-023 implements it). */
   uploadFile?(file: AiFileUpload, apiKey: string): Promise<AiUploadedFile>;
   /**

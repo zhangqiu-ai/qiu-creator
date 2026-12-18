@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AiProviderSchema } from './ai.js';
 import {
   AssetKindSchema,
   IdSchema,
@@ -181,6 +182,18 @@ const ConfirmationCard = z.object({
   effects: z.array(z.string()),
   /** Null: free. */
   cost_max_usd: z.number().nonnegative().nullable(),
+  /** Structured schedule fields for `scheduled_work` confirmation cards (QC-288). */
+  schedule: z
+    .object({
+      days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+      time: z.string().regex(/^\d{2}:\d{2}$/u),
+      timezone: z.string(),
+      provider: AiProviderSchema,
+      model: z.string(),
+      data_scope: z.string(),
+      previous_when: z.string().nullable().optional(),
+    })
+    .optional(),
   undoable: z.boolean(),
   /** The main button: 「設定提醒」. */
   confirm_label: z.string(),

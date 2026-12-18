@@ -17,6 +17,7 @@ import { Icon } from '../Icon.js';
 import { formatDateTime, t } from '../i18n.js';
 import { Choice, Confirm, Details, useProjects } from './Controls.js';
 import { displayText, m, term } from './messages.js';
+import { BriefSchedulesSettings } from './BriefSchedulesSettings.js';
 import { Reminders } from './Reminders.js';
 import { findRuleConflicts, formatMemoryRules } from './useWorkMemories.js';
 import { useRemote, type Apply } from './useRemote.js';
@@ -31,6 +32,7 @@ export function MemorySettings({ client }: { client: CreatorHubClient }) {
         <TabsList className="set-tabs set-h__r" aria-label={m('title')}>
           <TabsTab value="memory">{m('memory')}</TabsTab>
           <TabsTab value="reminders">{m('reminders')}</TabsTab>
+          <TabsTab value="brief">{t('botReply.briefTab')}</TabsTab>
         </TabsList>
       </header>
       <TabsPanel className="set-panel mem-panel" value="memory">
@@ -38,6 +40,9 @@ export function MemorySettings({ client }: { client: CreatorHubClient }) {
       </TabsPanel>
       <TabsPanel className="set-panel mem-panel" value="reminders">
         <Reminders client={client} />
+      </TabsPanel>
+      <TabsPanel className="set-panel mem-panel" value="brief">
+        <BriefSchedulesSettings client={client} />
       </TabsPanel>
     </Tabs>
   );

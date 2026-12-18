@@ -15,6 +15,17 @@ export const BotStepSchema = z.object({
 export const BotResolveSchema = z.strictObject({
   confirmation_id: IdSchema,
   approve: z.boolean(),
+  schedule_override: z
+    .strictObject({
+      days: z.array(z.number().int().min(0).max(6)).min(1).max(7).optional(),
+      time: z
+        .string()
+        .regex(/^\d{2}:\d{2}$/u)
+        .optional(),
+      provider: AiProviderSchema.optional(),
+      model: z.string().trim().min(1).max(100).optional(),
+    })
+    .optional(),
 });
 export type BotResolve = z.infer<typeof BotResolveSchema>;
 
@@ -118,6 +129,8 @@ export const BotTaskSchema = z.object({
     .optional(),
   memory_used: z.array(MemoryUseSchema).optional(),
   reminder_scheduled: z.boolean().optional(),
+  /** Set on a missed or run scheduled-work turn so `[現在做]` can trigger the schedule directly. */
+  schedule_id: IdSchema.optional(),
   origin: z.enum(['user', 'proactive_reminder']).optional(),
   id: IdSchema,
   seq: z.number().int().positive(),
@@ -297,3 +310,77 @@ export const BotStreamEventSchema = z.discriminatedUnion('type', [
   }),
 ]);
 export type BotStreamEvent = z.infer<typeof BotStreamEventSchema>;
+
+// ---- Daily Brief & Paid Scheduled Work (QC-288) ---------------------------------
+
+export const BotBriefRuleIdSchema = z.enum([
+  'ready_to_publish',
+  'missing_details',
+  'quiet_projects',
+]);
+export type BotBriefRuleId = z.infer<typeof BotBriefRuleIdSchema>;
+
+export const BotBriefRuleStateSchema = z.object({
+  id: BotBriefRuleIdSchema,
+  enabled: z.boolean(),
+  stopped_at: TimestampSchema.nullable(),
+  stopped_from: z.enum(['chat', 'settings']).nullable(),
+});
+export type BotBriefRuleState = z.infer<typeof BotBriefRuleStateSchema>;
+
+export const BotBriefSettingsSchema = z.object({
+  enabled: z.boolean(),
+  rules: z.array(BotBriefRuleStateSchema),
+  last_sent_date: z.string().nullable(),
+});
+export type BotBriefSettings = z.infer<typeof BotBriefSettingsSchema>;
+
+export const PatchBotBriefRequestSchema = z.strictObject({
+  enabled: z.boolean().optional(),
+  rule: BotBriefRuleIdSchema.optional(),
+  rule_enabled: z.boolean().optional(),
+  from: z.enum(['chat', 'settings']).optional(),
+});
+export type PatchBotBriefRequest = z.infer<typeof PatchBotBriefRequestSchema>;
+
+export const BotScheduleSchema = z.object({
+  id: IdSchema,
+  name: z.string().min(1).max(200),
+  prompt: z.string().min(1).max(4000),
+  /** 0 = Sunday .. 6 = Saturday. */
+  days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+  /** Local wall time HH:mm. */
+  time: z.string().regex(/^\d{2}:\d{2}$/u),
+  timezone: z.string().min(1).max(100),
+  provider: AiProviderSchema,
+  model: z.string().min(1).max(100),
+  data_scope: z.string().min(1).max(500),
+  max_cost_usd: z.number().nonnegative(),
+  paused: z.boolean(),
+  next_run_at: TimestampSchema.nullable(),
+  last_run_at: TimestampSchema.nullable(),
+  last_status: z.enum(['succeeded', 'failed', 'missed', 'budget']).nullable(),
+  deleted_at: TimestampSchema.nullable(),
+  created_at: TimestampSchema,
+  updated_at: TimestampSchema,
+});
+export type BotSchedule = z.infer<typeof BotScheduleSchema>;
+
+export const BotScheduleListSchema = z.object({
+  items: z.array(BotScheduleSchema),
+});
+export type BotScheduleList = z.infer<typeof BotScheduleListSchema>;
+
+export const PatchBotScheduleRequestSchema = z.strictObject({
+  name: z.string().trim().min(1).max(200).optional(),
+  days: z.array(z.number().int().min(0).max(6)).min(1).max(7).optional(),
+  time: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/u)
+    .optional(),
+  timezone: z.string().trim().min(1).max(100).optional(),
+  provider: AiProviderSchema.optional(),
+  model: z.string().trim().min(1).max(100).optional(),
+  paused: z.boolean().optional(),
+});
+export type PatchBotScheduleRequest = z.infer<typeof PatchBotScheduleRequestSchema>;

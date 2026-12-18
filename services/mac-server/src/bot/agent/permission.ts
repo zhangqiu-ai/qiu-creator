@@ -17,7 +17,8 @@ import { ToolError, type Tool, type ToolContext } from './tool.js';
 
 /** Words that come with wanting to be reminded, or with something to remember. */
 const ABOUT = {
-  remind: /提醒|通知|叫我|喊我|闹钟|别忘|不要忘|remind|alarm/u,
+  remind:
+    /提醒|通知|叫我|喊我|闹钟|别忘|不要忘|定期|每周|每週|每天|周报|週報|remind|alarm|schedule/u,
   memory: /记|忘|偏好|习惯|喜欢|以后|一律|总是|每次|remember|forget|prefer|always/u,
 } as const;
 

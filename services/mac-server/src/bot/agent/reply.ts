@@ -34,6 +34,7 @@ export const KINDS = [
   'assets',
   'reminders',
   'memories',
+  'sources',
 ] as const;
 const WishSchema = z.object({
   /** Missing: the Mac picks. Empty: no card. */
@@ -83,7 +84,7 @@ export function parted(written: string): Answer {
 /** What no tool does. A suggestion with any of it is left out, even when the rest could be done. */
 const CANNOT = [
   /播放|点赞|阅读量|浏览量|评论|粉丝|涨粉|流量|数据|views|likes|comments|analytics/u,
-  /发布到|发到|发出去|(?:帮我|现在|直接|立即)发布|上架|上网|联网|网上|publish (?:it|this|now|to)|search the web/u,
+  /发布到|发到|发出去|(?:帮我|现在|直接|立即)发布|上架|publish (?:it|this|now|to)/u,
   /永久删|彻底删|清空回收站|permanently delete|empty trash/iu,
 ];
 /** What the buttons of a card that shows a change already do. */

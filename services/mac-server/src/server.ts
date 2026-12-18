@@ -332,6 +332,7 @@ export interface CreatorHubServer {
   /** 頁間 conversations (QC-208). */
   conversation: ConversationService;
   memory: MemoryService;
+  bot: BotService;
   text: TextAiService;
   extract: ExtractAiService;
   /** Remote access through the public relay. */
@@ -1167,6 +1168,7 @@ async function buildExclusive(
     publications,
     conversation,
     memory,
+    bot,
     text,
     extract,
     relay,

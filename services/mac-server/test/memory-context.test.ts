@@ -133,10 +133,13 @@ describe('in the Bot and the assistant of a work', () => {
     const block = sent(fake.seen[0]);
     const second = block.indexOf('標題用短句') < block.indexOf(tone.content) ? tone : title;
     expect(first.memory_used?.map((m) => m.id)).toEqual([second.id]);
-    expect(first.memory_sent).toBe(2);
+    const other = second.id === tone.id ? title : tone;
+    expect(first.memory_sent).toEqual([
+      expect.objectContaining({ id: other.id, kind: 'memory', title: other.content }),
+    ]);
     const next = await settled(s, await s.client.bot.send(send('早安')));
     expect(next.memory_used ?? []).toEqual([]);
-    expect(next.memory_sent).toBe(2);
+    expect(next.memory_sent).toHaveLength(2);
   });
 
   it('is not sent when memory is off', async () => {
@@ -205,5 +208,38 @@ describe('in the Bot and the assistant of a work', () => {
     }
     expect(blocks.size).toBe(1);
     expect([...blocks][0]).toContain('口語');
+  });
+
+  it('enforces hard memory rules on article_create: warns once then records memory_unmet', async () => {
+    const { s, fake, remember } = await start();
+    await remember('標題不要超過 8 字');
+    fake.script(
+      'openai',
+      uses([
+        'article_create',
+        {
+          title: '這是一個超級無敵長的測試文章標題',
+          markdown: '今天陽台種了番茄，長得很好。',
+          author_wants: 'do_now',
+          author_words: '幫我寫一篇陽台番茄',
+        },
+      ]),
+      uses([
+        'article_create',
+        {
+          title: '這是一個依然超級無敵長的標題',
+          markdown: '今天陽台種了番茄，長得很好。',
+          author_wants: 'do_now',
+          author_words: '幫我寫一篇陽台番茄',
+        },
+      ]),
+      says('已經幫你建好文章了。'),
+    );
+    const task = await settled(s, await s.client.bot.send(send('幫我寫一篇陽台番茄')));
+    expect(task.status).toBe('succeeded');
+    expect(results(fake.seen[1])[0]?.['error']).toContain('硬規則');
+    expect(task.memory_unmet).toHaveLength(1);
+    expect(task.memory_unmet?.[0]?.limit).toBe(8);
+    expect(task.memory_unmet?.[0]?.actual).toBeGreaterThan(8);
   });
 });

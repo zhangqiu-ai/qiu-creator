@@ -13,7 +13,9 @@ import { lineChanges } from '@qiu-creator/domain';
 import { z } from 'zod';
 import { asksToShorten, lengthAsked, redoLine, referenceChanges } from '../../ai/references.js';
 import { ServiceError } from '../../errors.js';
+import { memoryAlias } from '../../memory/prompt.js';
 import { fold } from '../../memory/retrieval.js';
+import { activeRules, checkRules, parseRules, type MemoryViolation } from '../../memory/rules.js';
 import { isTypedWork } from '../../works/typed-media.js';
 import {
   confirmReminder,
@@ -27,6 +29,7 @@ import {
 } from '../reminder-tools.js';
 import { PLATFORM_NAMES, platformName } from './find.js';
 import { ORGANIZE_TOOLS, resolveProjectAndGroup } from './organize-tools.js';
+import { scheduleManage } from './schedule-tools.js';
 import { sentences } from './passages.js';
 import { bodyTextOf, countChars, workOf } from './read-tools.js';
 import { timeWords } from './authorize.js';
@@ -161,6 +164,66 @@ function checkMultiWorkRoundup(markdown: string, ctx: ToolContext): void {
   }
 }
 
+function checkMemoryRules(
+  entry: 'draft' | 'rewrite',
+  key: string,
+  fields: {
+    title?: string | undefined;
+    body?: string | undefined;
+    beforeBody?: string | undefined;
+  },
+  ctx: ToolContext,
+  recordUnmet: boolean,
+): void {
+  if (ctx.input.memory_mode === 'off') return;
+  const { items } = ctx.memory.notes(ctx.turn);
+  if (items.length === 0) return;
+  const rules = items.flatMap((item, n) =>
+    parseRules(item.content, {
+      alias: memoryAlias(n),
+      scope: item.scope,
+      valid_from: item.valid_from,
+      basis: item.basis,
+    }),
+  );
+  if (rules.length === 0) return;
+  const violations: MemoryViolation[] = [];
+  if (fields.title !== undefined) {
+    const titleRules = activeRules(rules, {
+      field: 'title',
+      entry,
+      requestText: ctx.words,
+    });
+    violations.push(...checkRules(titleRules, fields.title, { field: 'title' }));
+  }
+  if (fields.body !== undefined) {
+    const bodyRules = activeRules(rules, {
+      field: 'body',
+      entry,
+      requestText: ctx.words,
+    });
+    violations.push(
+      ...checkRules(bodyRules, fields.body, {
+        field: 'body',
+        ...(fields.beforeBody === undefined ? {} : { beforeText: fields.beforeBody }),
+      }),
+    );
+  }
+  if (violations.length === 0) return;
+  if (!ctx.ruleWarned.includes(key)) {
+    ctx.ruleWarned.push(key);
+    throw new ToolError(
+      `未符合記憶裡的硬規則：${violations.map((v) => v.feedback).join('；')}。請調整後重新呼叫一次。`,
+    );
+  }
+  if (recordUnmet) {
+    ctx.memory.noteUnmet(
+      ctx.turn.ref,
+      violations.map((v) => v.unmet),
+    );
+  }
+}
+
 /** The outcome is stored in the transaction of the write; this hands it to the caller too. */
 function saving(call: Call) {
   let saved: ToolOutcome | undefined;
@@ -204,6 +267,13 @@ const create = tool({
     checkReferences('', input.markdown, ctx, ctx.words);
     checkProseStyle('', input.markdown, ctx.words);
     checkMultiWorkRoundup(input.markdown, ctx);
+    checkMemoryRules(
+      'draft',
+      'article_create',
+      { title: input.title, body: input.markdown },
+      ctx,
+      false,
+    );
     resolveProjectAndGroup(input.project, input.group, ctx);
     const chars = String(countChars(input.markdown));
     return {
@@ -225,6 +295,13 @@ const create = tool({
     checkReferences('', input.markdown, ctx, ctx.words);
     checkProseStyle('', input.markdown, ctx.words);
     checkMultiWorkRoundup(input.markdown, ctx);
+    checkMemoryRules(
+      'draft',
+      'article_create',
+      { title: input.title, body: input.markdown },
+      ctx,
+      true,
+    );
     const resolved = resolveProjectAndGroup(input.project, input.group, ctx);
     const project = resolved.project?.id ?? ctx.input.project_id;
     const groupId = resolved.group?.id;
@@ -309,6 +386,7 @@ function rewritten(
     description?: string | undefined;
   },
   ctx: ToolContext,
+  recordUnmet = true,
 ): { work: Work; before: string; after: string } {
   const { t } = ctx;
   const work = workOf(input.work_id, ctx);
@@ -351,6 +429,16 @@ function rewritten(
       );
     }
   }
+  checkMemoryRules(
+    'rewrite',
+    `article_edit:${work.id}`,
+    {
+      ...(input.title !== undefined && input.title !== work.title ? { title: input.title } : {}),
+      ...(after !== before ? { body: after, beforeBody: before } : {}),
+    },
+    ctx,
+    recordUnmet,
+  );
   return { work, before, after };
 }
 
@@ -575,7 +663,7 @@ const edit = tool({
   },
   preview: (input, ctx): Preview => {
     const { t } = ctx;
-    const { work, before, after } = rewritten(input, ctx);
+    const { work, before, after } = rewritten(input, ctx, false);
     const [was, now] = [String(countChars(before)), String(countChars(after))];
     const named = input.title !== undefined && input.title !== work.title;
     return {
@@ -1430,6 +1518,7 @@ export const WRITE_TOOLS = [
   changeReminder,
   remember,
   changeMemory,
+  scheduleManage,
   ...ORGANIZE_TOOLS,
 ];
 /** Tools after which the author's message is an instruction, not something to learn from. */
@@ -1438,5 +1527,6 @@ export const ORDER_TOOLS: ReadonlySet<string> = new Set([
   changeReminder.name,
   remember.name,
   changeMemory.name,
+  scheduleManage.name,
   ...ORGANIZE_TOOLS.map((t) => t.name),
 ]);
