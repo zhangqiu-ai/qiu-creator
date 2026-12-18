@@ -310,6 +310,11 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | POST | `/api/v1/publishing/accounts/deploy` | 第 2、3 步：部署轉送 Worker、寫入三個 secret、啟用 workers.dev、確認回應；同名非本 App 的 Worker 預設改名（QC-137） |
 | POST／PUT | `/api/v1/publishing/accounts/:id/{redeploy,app-secret,relay-token,test}` | 重新部署（secret 沿用）、更換 AppSecret、更換 RELAY_TOKEN、兩段式測試連線（QC-137） |
 | DELETE | `/api/v1/publishing/accounts/:id?delete_worker=` | 解除連接，可選擇同時刪除 Worker（QC-137） |
+| POST | `/api/v1/publishing/browser-drafts` | 已配對裝置或本機擁有者交付版本化存稿要求，限公眾號文章與小紅書圖文，限一個進行中的任務 |
+| GET | `/api/v1/publishing/browser-drafts/latest` | 依 workId、platform 查詢 Mac 在線狀態與本裝置最新任務，本機擁有者可見全部裝置 |
+| POST | `/api/v1/publishing/browser-drafts/:id/cancel` | 發起裝置或本機擁有者要求停止。存稿中斷時須人工核對 |
+| POST | `/api/v1/publishing/browser-drafts/claim` | 僅回環擁有者。Mac v2 每三秒報到，至多領取一次，失聯不重派 |
+| POST | `/api/v1/publishing/browser-drafts/:id/report` | 僅回環擁有者。回報階段並接收取消，逾時轉未確認。服務重啟不恢復待執行任務 |
 | POST | `/api/v1/works/:id/publications` | 傳到草稿箱（202，長任務）；`base_revision` 過期 409（QC-137） |
 | GET | `/api/v1/works/:id/publications`、`/api/v1/publications?limit=`、`/api/v1/publications/summary`、`/api/v1/publications/:id` | 作品的傳送紀錄、所有作品最近的傳送（匯入任務頁）、作品列表摘要、單次傳送（QC-137） |
 | POST | `/api/v1/publications/:id/{cancel,resolve}` | 取消；有圖片失敗或畫質過低時重試、略過或接受（QC-137） |

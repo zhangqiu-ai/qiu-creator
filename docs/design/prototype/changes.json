@@ -6795,6 +6795,87 @@
         "NOT_VERIFIED 真機、VoiceOver、iPad 版面",
         "NOT_VERIFIED 定期工作的費用、模型和到期內容都是示意"
       ]
+    },
+    {
+      "id": null,
+      "pendingKey": "m4-browser-sidebar",
+      "assignment": "待開發總監配號",
+      "title": "M4 · 從右側瀏覽器進入平台並由本人發布",
+      "date": "2026-12-18",
+      "status": "approved",
+      "model": "Codex Opus 5.5",
+      "modelException": "使用者本次允許 Codex Opus 5.5 設計，照實登記模型。",
+      "requestedBy": "使用者",
+      "userRequest": "像 Codex 一樣從視窗右側打開瀏覽器，進入公眾號、小紅書或抖音，代填與上傳後由本人確認發布。",
+      "approvedBy": "使用者",
+      "approvedAt": "2026-12-18",
+      "canvas": "docs/design/prototype/html/m4/index.html",
+      "scope": "只核准 Mac 右側瀏覽器方案、公眾號文章和小紅書圖文，兩站直連並存稿，發布仍由本人操作。原型中的其他格式與抖音不在核准範圍。",
+      "pages": [
+        "docs/design/prototype/html/index.html",
+        "docs/design/prototype/html/m4/index.html",
+        "docs/design/prototype/html/m4/page.jsx",
+        "docs/design/prototype/html/m4/page.css"
+      ],
+      "generated": [
+        "docs/design/prototype/html/assets/m4.bundle.js",
+        "docs/design/prototype/html/m4/shots/*.png"
+      ],
+      "boards": [
+        {
+          "file": "m4/index.html?closed=1",
+          "title": "從原稿開啟瀏覽器",
+          "status": "approved"
+        },
+        {
+          "file": "m4/index.html",
+          "title": "右側新分頁與三站捷徑",
+          "status": "approved"
+        },
+        {
+          "file": "m4/index.html?site=wx",
+          "title": "公眾號文章及貼圖",
+          "status": "approved"
+        },
+        {
+          "file": "m4/index.html?site=xhs",
+          "title": "小紅書圖文及影片",
+          "status": "approved"
+        },
+        {
+          "file": "m4/index.html?site=dy",
+          "title": "抖音影片及圖文",
+          "status": "pending"
+        },
+        {
+          "file": "m4/index.html?scene=offline",
+          "title": "斷線核對",
+          "status": "approved"
+        },
+        {
+          "file": "m4/index.html?scene=review",
+          "title": "交還本人",
+          "status": "approved"
+        }
+      ],
+      "visualDirection": "原稿停在左側。右欄可改寬、展寬、收起，平台網頁上方保留網址與停止操作。",
+      "adjustmentsFromBrief": ["依使用者更正，入口在視窗頂列，與創作、適配、發布階段獨立。"],
+      "tweaks": ["窄視窗由右側覆蓋。保留兩側各自的修改及瀏覽歷史。"],
+      "keyboard": ["網址列 Enter 前往平台，Esc 關閉核對框。"],
+      "references": [
+        "/Users/feature/code/qiuge-design/cases/codex-inline-browser-task-preview/case.md",
+        "/Users/feature/code/qiuge-design/cases/kubai-999-017-waiting-states/case.md"
+      ],
+      "libraryCheck": {
+        "commit": "df827a3",
+        "used": ["cases/codex-inline-browser-task-preview", "cases/kubai-999-017-waiting-states"]
+      },
+      "evidence": "docs/evidence/m4/README.md",
+      "notVerified": [
+        "NOT_VERIFIED 修正後兩站無需接手的實站存稿與跨裝置持久性",
+        "NOT_VERIFIED VoiceOver、影片與抖音"
+      ],
+      "openQuestions": ["待開發總監配號。"]
     }
   ]
 }

@@ -1,3 +1,4 @@
+import { useBrowserVersions } from './draft-browser-context.js';
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import {
   charCount,
@@ -414,6 +415,7 @@ export function PreviewPanel({
   }, []);
   const [failed, setFailed] = useState(false);
   const [sessions, setSessions] = useState<ReadonlyMap<Platform, OverrideSession> | null>(null);
+  useBrowserVersions(work.id, sessions);
   const [focus, setFocus] = useState<{
     field: 'title' | 'summary' | 'cover' | 'tags';
     n: number;

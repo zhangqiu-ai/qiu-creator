@@ -51,6 +51,7 @@ import type { EditorHandles } from './work-actions.js';
 import { ImageCopyLayer } from './ImageCopyLayer.js';
 import { ToastHost, toastQueue } from './toasts.js';
 import { TipHost } from './Tip.js';
+import { DraftWorkspace } from './DraftBrowser.js';
 import { DraftStoreProvider } from './draft/context.js';
 import {
   usePageRequests,
@@ -390,7 +391,9 @@ export function App() {
   // ---- 前進／後退 (QC-141, PT-20261129-004) ----
   // QC-161 M2: the shell is read once before the first render and only changes by reloading.
   const v2 = isV2();
-  const sidebar = useSidebarState(v2);
+  const [coveredSidebar, setCoveredSidebar] = useState<{ reveal: () => void } | null>(null);
+  const sidebar = useSidebarState(v2, coveredSidebar?.reveal);
+  useLayoutEffect(() => window.creatorhub?.onDraftSidebarToggle(sidebar.toggle), [sidebar.toggle]);
   useFullscreenFlag();
   const [history] = useState(() => new NavHistory<Place>(placeKey));
   const hist = useSyncExternalStore(history.subscribe, history.getSnapshot);
@@ -1136,7 +1139,7 @@ export function App() {
                 <ProjectsDnd store={projects}>
                   <div className="shell">
                     <WindowChrome
-                      sidebar={sidebar}
+                      sidebar={coveredSidebar ? { ...sidebar, rail: true, narrow: false } : sidebar}
                       back={backEntry === undefined ? null : labelOf(backEntry.place)}
                       forward={forwardEntry === undefined ? null : labelOf(forwardEntry.place)}
                       onBack={() => {
@@ -1161,14 +1164,22 @@ export function App() {
                         {/* QC-180: the sidebar is one column from the window's top; the top
                             bar (tabs) and the page are the column beside it; the save state is
                             the status bar's alone (QC-196). */}
-                        <FrameV2 state={sidebar} sidebar={sidebarV2}>
-                          <TopBarV2
-                            tabsHost={setTabsHost}
-                            editor={route.page === 'editor'}
-                            newWork={<NewWorkMenu kind="top" onCreate={createWork} />}
-                          />
-                          {main}
-                        </FrameV2>
+                        <DraftWorkspace
+                          openWork={openTab}
+                          onSidebarCover={setCoveredSidebar}
+                          client={client}
+                          handles={editorHandles}
+                          tab={route.page === 'editor' ? activeTab : null}
+                        >
+                          <FrameV2 state={sidebar} sidebar={sidebarV2}>
+                            <TopBarV2
+                              tabsHost={setTabsHost}
+                              editor={route.page === 'editor'}
+                              newWork={<NewWorkMenu kind="top" onCreate={createWork} />}
+                            />
+                            {main}
+                          </FrameV2>
+                        </DraftWorkspace>
                       </>
                     ) : (
                       <>

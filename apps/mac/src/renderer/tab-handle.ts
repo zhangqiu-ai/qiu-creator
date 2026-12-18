@@ -17,6 +17,7 @@ export interface WorkPatch {
 export interface EditorTabHandle {
   /** Save now; true when nothing unsaved is left. */
   flush: () => Promise<boolean>;
+  savedRevision: () => string | null;
   /** Stop saving and hand back the unsaved draft (不儲存並關閉), or null when there is none. */
   discard: () => Draft | null;
   /**
@@ -30,6 +31,15 @@ export interface EditorTabHandle {
 /** The handle every editor kind registers for its session; `onDiscard` stops the close-time flush. */
 export function sessionHandle(s: WorkSession, onDiscard: () => void): EditorTabHandle {
   return {
+    savedRevision: () => {
+      const state = s.snapshot;
+      return state.status === 'saved' &&
+        !s.hasUnsavedChanges() &&
+        state.remote === null &&
+        state.readOnly === null
+        ? state.baseRevision
+        : null;
+    },
     flush: async () => {
       await s.save();
       return !s.hasUnsavedChanges() && s.snapshot.status !== 'conflict';

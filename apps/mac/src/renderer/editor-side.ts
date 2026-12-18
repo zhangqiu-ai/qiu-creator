@@ -236,6 +236,23 @@ export class SideStore {
     else this.setPrefs({ open: on });
   }
 
+  /** Temporarily vacate the inspector without persisting a different preference. */
+  yieldToBrowser(closeBrowser: () => void): () => void {
+    const { prefs, drawerOpen } = this.state;
+    this.set({ prefs: { ...prefs, open: false }, drawerOpen: false });
+    const off = this.subscribe(() => {
+      if (this.expanded) closeBrowser();
+    });
+    return () => {
+      off();
+      if (!this.expanded)
+        this.set({
+          prefs: { ...this.state.prefs, open: prefs.open },
+          drawerOpen: this.state.drawer && drawerOpen,
+        });
+    };
+  }
+
   /** ⌥⌘0 and the collapse button: show or hide, keeping the last tab. */
   toggle(): void {
     this.setExpanded(!this.expanded);

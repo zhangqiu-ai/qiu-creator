@@ -38,6 +38,7 @@ import {
   type RevealTarget,
   type CopyPicture,
 } from '../shared/bridge.js';
+import { DraftBrowser } from './draft-browser.js';
 import { motionPreference } from './motion.js';
 import { parsePersistedTabs } from '../shared/tabs.js';
 import {
@@ -283,7 +284,24 @@ async function reveal(target: RevealTarget): Promise<boolean> {
   return true;
 }
 
+const draftBrowsers = new WeakMap<BrowserWindow, DraftBrowser>();
 function registerIpc(): void {
+  ipcMain.handle(IPC.draftBrowser, (event, command: unknown) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (
+      !win ||
+      win.webContents !== event.sender ||
+      event.senderFrame !== win.webContents.mainFrame ||
+      !isTrustedSender(event)
+    )
+      throw Error('untrusted sender');
+    let browser = draftBrowsers.get(win);
+    if (!browser) {
+      browser = new DraftBrowser(win, config, backgroundRun || Boolean(e2eProfile));
+      draftBrowsers.set(win, browser);
+    }
+    return browser.command(command);
+  });
   const handle = (channel: string, fn: (...args: unknown[]) => unknown): void => {
     ipcMain.handle(channel, (event, ...args: unknown[]) => {
       if (!isTrustedSender(event)) throw new Error('untrusted sender');

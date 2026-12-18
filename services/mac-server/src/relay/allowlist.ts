@@ -50,6 +50,10 @@ export const RELAY_ROUTES: ReadonlySet<string> = new Set([
 
   'GET /api/v1/works/:id/publications',
   'POST /api/v1/works/:id/publications',
+  // Only the initiating device's controls. Claim and report stay local.
+  'POST /api/v1/publishing/browser-drafts',
+  'GET /api/v1/publishing/browser-drafts/latest',
+  'POST /api/v1/publishing/browser-drafts/:id/cancel',
   'GET /api/v1/publishing/accounts',
   'GET /api/v1/publications/:id',
   'POST /api/v1/publications/:id/cancel',

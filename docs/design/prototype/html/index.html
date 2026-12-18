@@ -135,6 +135,34 @@
         <code>&amp;theme=dark</code> 看深色。
       </p>
 
+      <h2>M4 · 內嵌瀏覽器輔助發布</h2>
+      <p class="lead">
+        <a href="m4/index.html">打開右側瀏覽器</a> ·
+        <a href="m4/index.html?closed=1">從創作頁開始</a
+        >。在右側選平台，試用「填寫並上傳」。全程離線，最後由你操作。
+      </p>
+      <div class="page">
+        <a class="shot" href="m4/index.html?site=xhs"
+          ><img src="m4/shots/handoff-xhs.png" alt="小紅書圖文交還" /><span
+            >小紅書 · 圖文與影片</span
+          ></a
+        >
+        <a class="shot" href="m4/index.html?site=wx"
+          ><img src="m4/shots/handoff-wx.png" alt="公眾號文章交還" /><span
+            >公眾號 · 文章與貼圖</span
+          ></a
+        >
+        <a class="shot" href="m4/index.html?site=dy"
+          ><img src="m4/shots/handoff-dy.png" alt="抖音影片交還" /><span>抖音 · 影片與圖文</span></a
+        >
+      </div>
+      <div class="states">
+        <a href="m4/index.html?scene=wrong">帳號不符</a>
+        <a href="m4/index.html?scene=offline">中斷核對</a>
+        <a href="m4/index.html?scene=review">本人接手</a>
+        <a href="m4/index.html?site=dy&amp;scene=manualOnly">限手動</a>
+      </div>
+
       <h2>頁間：作品 AI 助手（QC-207 定案，QC-212 對齊正式 App）</h2>
       <div class="page">
         <a class="shot" href="yejian/index.html?stage=create"
@@ -282,7 +310,7 @@
           .forEach((i) => (i.src = `${i.dataset.src}-${theme}.jpg`));
         document
           .querySelectorAll(
-            'a[href^="yejian/"], a[href^="app/"], a[href^="relay/"], a[href^="ai/"], a[href^="memory/"], a[href^="bot/"]',
+            'a[href^="yejian/"], a[href^="app/"], a[href^="relay/"], a[href^="ai/"], a[href^="memory/"], a[href^="bot/"], a[href^="m4/"], a[href*="/m4/index.html"]',
           )
           .forEach((a) => {
             const u = new URL(a.getAttribute('href'), location.href);

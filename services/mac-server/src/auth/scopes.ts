@@ -207,6 +207,11 @@ const DEVICE_EXTRA_ROUTES = new Set([
   'GET /api/v1/ai/prompts/:id',
   'HEAD /api/v1/ai/prompts/:id',
   'POST /api/v1/ai/prompts/preview',
+  // Only the initiating device's controls. Claim and report stay local.
+  'POST /api/v1/publishing/browser-drafts',
+  'GET /api/v1/publishing/browser-drafts/latest',
+  'POST /api/v1/publishing/browser-drafts/:id/cancel',
+  'HEAD /api/v1/publishing/browser-drafts/latest',
   // WeChat draft send & status (masked account list + publications; never Cloudflare/relay deploy/secrets)
   'GET /api/v1/publishing/accounts',
   'HEAD /api/v1/publishing/accounts',

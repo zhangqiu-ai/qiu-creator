@@ -7,6 +7,7 @@ import { bot } from './bot.js';
 import { botReply } from './bot-reply.js';
 import { common } from './common.js';
 import { create } from './create.js';
+import { draftBrowser } from './draftBrowser.js';
 import { draft } from './draft.js';
 import { editor } from './editor.js';
 import { editorSide } from './editorSide.js';
@@ -81,6 +82,7 @@ export const catalog = {
   live,
   wechatLayout,
   draft,
+  draftBrowser,
   publish,
   ui,
   shellV2,

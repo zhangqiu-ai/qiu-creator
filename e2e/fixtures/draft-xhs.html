@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <meta charset="utf-8" />
+  <title>Image draft fixture</title>
+  <style>
+    .creator-tab {
+      display: inline-block;
+      padding: 8px;
+    }
+    img {
+      height: 60px;
+    }
+    .tiptap {
+      min-height: 40px;
+      white-space: pre-wrap;
+    }
+  </style>
+  <div class="creator-tab"><span class="title">上传视频</span></div>
+  <div class="creator-tab" hidden style="display: none"><span class="title">上传图文</span></div>
+  <div class="creator-tab"><span class="title" id="post">上传图文</span></div>
+  <main><input type="file" accept=".mp4" /></main>
+  <script>
+    const main = document.querySelector('main');
+    const existing = location.search.includes('existing');
+    const upload = (file) => fetch('/upload', { method: 'POST', body: file });
+    document.querySelector('#post').onclick = () => {
+      const url = new URL(location.href);
+      url.searchParams.set('target', 'image');
+      // A tab switch that also selects a different note must abort before upload.
+      if (url.searchParams.has('redirect')) url.searchParams.set('note_id', '123');
+      history.replaceState(history.state, '', url);
+      main.innerHTML = '<input type="file" accept=".jpg,.png" multiple>';
+      main.querySelector('input').onchange = async (event) => {
+        const files = [...event.target.files];
+        // Exercise the case where the page renders local blobs even after a failed upload.
+        for (const f of files)
+          if (!(await upload(f)).ok && !location.search.includes('rejected-image')) return;
+        main.innerHTML = `
+      <div>图片编辑 ${files.length}/18</div>
+      <div id="images"></div>
+      <input placeholder="填写标题会有更多赞哦">
+      <div class="tiptap ProseMirror" contenteditable="true"><p><br></p></div>
+      <xhs-publish-btn></xhs-publish-btn>`;
+        // Tiptap stores each line as a paragraph. Chromium innerText adds a blank
+        // line between paragraphs even when the original text only had one LF.
+        const content = main.querySelector('.tiptap');
+        main.querySelector('input').addEventListener(
+          'input',
+          () => {
+            main.insertAdjacentHTML(
+              'beforeend',
+              '<div role="dialog" class="image-editor-ai-guide"><button>我知道了</button></div>',
+            );
+            const guide = document.querySelector('[role=dialog]');
+            guide.querySelector('button').onclick = () => guide.remove();
+          },
+          { once: true },
+        );
+        for (const file of files) {
+          const preview = new Image();
+          preview.className = 'preview';
+          preview.src = URL.createObjectURL(file);
+          document.querySelector('#images').append(preview);
+        }
+        const root = main.querySelector('xhs-publish-btn').attachShadow({ mode: 'closed' });
+        root.innerHTML = '<button>暂存离开</button><button>发布</button>';
+        const [draft, publish] = root.querySelectorAll('button');
+        publish.onclick = () => fetch('/publish', { method: 'POST' });
+        draft.onclick = async () => {
+          const title = main.querySelector('input').value;
+          const body = [...content.children].map((p) => p.textContent).join('\n');
+          const result = await fetch('/draft', {
+            method: 'POST',
+            body: JSON.stringify({ title, body }),
+          });
+          if (!result.ok) return;
+          const src = document.querySelector('img.preview').src;
+          main.innerHTML =
+            '<div role="status">保存成功</div><div class="draft-drawer"><div class="tab-item active"><span class="tab-item-text">图文笔记(1)</span></div><div class="draft-item"><div class="draft-title-text"></div><div class="draft-time">保存于2026-12-18 15:35:56</div><div class="draft-cover"><img></div></div></div>';
+          main.querySelector('.draft-title-text').textContent = title;
+          main.querySelector('.draft-cover img').src = src;
+          setTimeout(() => main.querySelector('[role=status]')?.remove(), 450);
+        };
+      };
+    };
+    if (existing) main.innerHTML = '<input placeholder="填写标题会有更多赞哦" value="已有草稿">';
+  </script>
+</html>

@@ -117,6 +117,8 @@ import { NewApiProvider, OpenAIProvider } from './ai/providers/openai.js';
 import { KeychainSecretStore, type SecretStore } from './ai/secret-store.js';
 import type { AiProvider } from '@qiu-creator/contracts';
 import { registerVariantRoutes } from './routes/variants.js';
+import { registerBrowserDraftRoutes } from './routes/browser-drafts.js';
+import { BrowserDrafts } from './publishing/browser-drafts.js';
 import { registerPublishingRoutes } from './routes/publishing.js';
 import { PublishAccountService, type PublishingOptions } from './publishing/accounts.js';
 import { PublicationService } from './publishing/publications.js';
@@ -267,6 +269,8 @@ export interface BuildServerOptions {
    * fakes with `fetch`/`cloudflareBase`. `start: false` leaves sends queued.
    */
   publishing?: Partial<PublishingOptions> & { start?: boolean; bodyImageMaxBytes?: number };
+  /** Clock for the short-lived desktop browser handoff. */
+  browserDraftNow?: () => number;
   /**
    * Asset delete and 最近刪除 (QC-037): the macOS Trash (tests inject a fake),
    * the clock and the purge interval.
@@ -1093,6 +1097,10 @@ async function buildExclusive(
       }
     },
   });
+  registerBrowserDraftRoutes(
+    app,
+    new BrowserDrafts(works, variants, tokens, idempotency, options.browserDraftNow),
+  );
   registerPublishingRoutes(app, publishAccounts, publications);
   registerAiRoutes(app, ai, idempotency, (job, principalId) =>
     images.decorate(job, (pathname) => {

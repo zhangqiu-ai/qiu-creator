@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8" />
+<output>作者甲</output>
+<button type="button" onclick="document.querySelector('output').textContent = '作者乙'">
+  切換帳號
+</button>
+<form>
+  <label>標題<input name="title" /></label>
+  <!--site-->
+  <!--body-->
+  <label>作品<input type="file" name="media" multiple /></label>
+  <label>封面<input type="file" name="cover" accept="image/png" /></label>
+  <button>發布</button>
+</form>
+<script>
+  const form = document.querySelector('form');
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    fetch('/publish', { method: 'POST' });
+  });
+  form.addEventListener('change', async ({ target }) => {
+    if (target.type !== 'file') return;
+    try {
+      for (const file of target.files) {
+        const response = await fetch('/upload/' + target.name, {
+          method: 'POST',
+          headers: { 'X-Lab-Selection': crypto.randomUUID() },
+          body: file,
+        });
+        if (!response.ok) throw Error('Upload failed');
+      }
+      target.dataset.ready = 'ok';
+    } catch {
+      target.dataset.ready = 'unknown';
+    }
+  });
+  form.addEventListener('input', ({ target }) => {
+    if (target.type === 'file') return;
+    const name = target.name || 'body';
+    const text = target.value ?? target.innerText;
+    fetch('/draft/' + name, { method: 'POST', body: text });
+  });
+</script>
