@@ -6,7 +6,9 @@ import { parted, suggestions, visible } from '../src/bot/agent/reply.js';
 import { aroundQuotes, explained, phrase, wording } from '../src/bot/agent/script.js';
 import { thinkingFrom, writes } from '../src/bot/agent/thinking.js';
 import { TOOLS } from '../src/bot/agent/tools.js';
-import { ask, botLab, says, sent, setUp, uses } from './bot-steps.js';
+import { contradictsWrite } from '../src/bot/agent/words.js';
+import { checkProseStyle } from '../src/bot/agent/write-tools.js';
+import { ask, botLab, results, says, sent, setUp, uses } from './bot-steps.js';
 import { streamed } from './fake-ai.js';
 import { TEST_TOKEN } from './helpers.js';
 
@@ -350,5 +352,212 @@ describe('a work the author describes', () => {
     );
     await ask(s, '陽台那幾篇裡寫種菜的那篇');
     expect(sent(fake.seen[7])).not.toContain('作者沒有說');
+  });
+
+  it('allows follow-up lookups on a snapshot work discussed in an earlier turn, and lists it in recent items (F14)', async () => {
+    const { s, fake } = await start();
+    const noodle = await s.client.works.create({
+      title: '老周面馆续集：涨价之后',
+      markdown: '十二块涨到十四块。',
+    });
+    const soup = await s.client.works.create({
+      title: '冬天第一锅羊汤',
+      markdown: '一碗二十二块。',
+    });
+    // Turn 1 reads `noodle` via `include_text: true` and replies with `cards: []` and without naming the full title.
+    fake.script(
+      'openai',
+      uses(['works_find', { text: '涨价', include_text: true }]),
+      says('目前在草稿。', { cards: [] }),
+      uses(['works_find', { text: '羊汤', include_text: true }]),
+      says('二十二块一碗。', { cards: [] }),
+      uses(['works_find', { text: '老周面馆续集：涨价之后', include_text: true }]),
+      says('涨到十四块了。', { cards: [] }),
+    );
+    const t1 = await ask(s, '涨价那篇现在什么状态');
+    expect(t1.cards).toEqual([]);
+    expect(t1.memory_used).toMatchObject([{ kind: 'work', id: noodle.id }]);
+    // `include_text: true` returned the full body in 1 tool call (2 model calls total).
+    expect(fake.seen).toHaveLength(2);
+    expect(results(fake.seen[1])[0]).toMatchObject({
+      total: 1,
+      items: [{ id: noodle.id, text: '十二块涨到十四块。', chars: 9 }],
+    });
+
+    await ask(s, '羊汤多少钱一碗');
+    const t3 = await ask(s, '回到刚才涨价那个，涨到多少了');
+    expect(t3.reply).toBe('涨到十四块了。');
+    // Turn 3's opening `最近的項目` included both `noodle` and `soup` from `memory_used`,
+    // and `onlyFromSnapshot` did NOT block looking up `noodle`'s full title.
+    expect(sent(fake.seen[4])).toContain(noodle.id);
+    expect(sent(fake.seen[4])).toContain(soup.id);
+    expect(sent(fake.seen[5])).not.toContain('作者沒有說');
+  });
+
+  it('lets article_edit run right after works_find with include_text=true on a unique match', async () => {
+    const { s, fake } = await start();
+    const work = await s.client.works.create({ title: '羊汤', markdown: '一碗二十二块。' });
+    fake.script(
+      'openai',
+      uses(['works_find', { text: '羊汤', include_text: true }]),
+      uses([
+        'article_edit',
+        {
+          work_id: work.id,
+          edits: [{ find: '二十二', replace: '二十四' }],
+          author_words: '羊汤那篇改成二十四块',
+        },
+      ]),
+      says('改好了。'),
+    );
+    const t = await ask(s, '羊汤那篇改成二十四块');
+    expect(t.status).toBe('succeeded');
+    expect((await s.client.works.get(work.id)).markdown).toBe('一碗二十四块。');
+  });
+});
+
+describe('writing quality, multi-work roundup, claim consistency and shorten guards (QC-289)', () => {
+  it('blocks banned AI clichés and preachy endings unless already present or requested', () => {
+    expect(() => {
+      checkProseStyle('', '摊子收好了。\n\n如果你也路过这条老街，不妨去看看。', '写篇短文');
+    }).toThrow(/如果你也/u);
+    expect(() => {
+      checkProseStyle('', '这碗面不仅便宜，更藏着整条街的人情味。', '写篇短文');
+    }).toThrow(/不仅.*更/u);
+    expect(() => {
+      checkProseStyle('', '灯灭了。\n\n这就是生活最真实的模样。', '写篇短文');
+    }).toThrow(/这就是/u);
+    // Allowed when already in the original text or explicitly asked for by the author.
+    expect(() => {
+      checkProseStyle(
+        '这就是生活最真实的模样。',
+        '改了一句。\n\n这就是生活最真实的模样。',
+        '润色一下',
+      );
+    }).not.toThrow();
+    expect(() => {
+      checkProseStyle('', '如果你也喜欢喝豆浆，来试试。', '开头用「如果你也」写一句');
+    }).not.toThrow();
+  });
+
+  it('requires reading every found work and mentioning every title in a multi-work roundup (M19)', async () => {
+    const { s, fake } = await start();
+    const a = await s.client.works.create({
+      title: '旧书摊上的地图',
+      markdown: '一张一九八六年的公交图，十五块钱。',
+      status: 'published',
+    });
+    const b = await s.client.works.create({
+      title: '老周修鞋铺',
+      markdown: '老周修了三十一年鞋，换跟十五块。',
+      status: 'published',
+    });
+    const words = '用今天发的写一篇回顾，存成草稿';
+    fake.script(
+      'openai',
+      uses(['works_find', { status: 'published' }]),
+      // 1st try: unread works -> rejected with unread list.
+      uses([
+        'article_create',
+        {
+          title: '今日回顾',
+          markdown: '《旧书摊上的地图》和《老周修鞋铺》都发了。',
+          author_words: words,
+        },
+      ]),
+      uses(['work_read', { work_id: a.id }], ['work_read', { work_id: b.id }]),
+      // 2nd try: omits 《老周修鞋铺》 and ends with cliché -> rejected.
+      uses([
+        'article_create',
+        {
+          title: '今日回顾',
+          markdown: '今天发了《旧书摊上的地图》，一张公交图十五块钱。\n\n如果你也去逛旧书摊。',
+          author_words: words,
+        },
+      ]),
+      // 3rd try: omits 《老周修鞋铺》 -> rejected naming the omitted title.
+      uses([
+        'article_create',
+        {
+          title: '今日回顾',
+          markdown: '今天发了《旧书摊上的地图》，一张公交图十五块钱。',
+          author_words: words,
+        },
+      ]),
+      // 4th try: clean, complete roundup -> saved!
+      uses([
+        'article_create',
+        {
+          title: '今日回顾',
+          markdown:
+            '今天发了两篇：《旧书摊上的地图》写一九八六年的公交图十五块；《老周修鞋铺》记老周修鞋三十一年，换跟十五块。',
+          author_words: words,
+        },
+      ]),
+      says('两篇都写进回顾了。'),
+    );
+    const t = await ask(s, words);
+    expect(t.status).toBe('succeeded');
+    expect(results(fake.seen[2])[0]?.['error']).toMatch(/work_read.*旧书摊上的地图/u);
+    expect(results(fake.seen[4])[0]?.['error']).toMatch(/如果你也/u);
+    expect(results(fake.seen[5])[0]?.['error']).toMatch(/老周修鞋铺/u);
+    const all = await s.client.works.list();
+    expect(all.total).toBe(3);
+  });
+
+  it('nudges once when a reply claims a concrete ending while the written ending is a question', async () => {
+    expect(
+      contradictsWrite('结尾收在具体细节上，没有升华。', '老周把灯关了。\n\n你会去吃这碗面吗？'),
+    ).toBe(true);
+    expect(contradictsWrite('结尾收在关灯的动作上。', '天黑下来，老周把门头的灯关了。')).toBe(
+      false,
+    );
+
+    const { s, fake } = await start();
+    fake.script(
+      'openai',
+      uses([
+        'article_create',
+        {
+          title: '收摊',
+          markdown: '老周把面汤倒掉。\n\n明天还会有多少人来吃面呢？',
+          author_words: '写篇收摊短文',
+        },
+      ]),
+      says('写好了，结尾收在具体细节上，没有发问。'),
+      says('写好了，最后留了一个明天客人的问句；想更克制可以删掉最后一句。'),
+    );
+    const t = await ask(s, '写篇收摊短文');
+    expect(fake.seen).toHaveLength(3);
+    expect(sent(fake.seen[2])).toContain('結尾的描述和實際寫進作品的結尾不一致');
+    expect(t.reply).toContain('最后留了一个明天客人的问句');
+  });
+
+  it('enforces a ~30%–40% cut when asked to shorten an article without a target length or paragraph scope', async () => {
+    const { s, fake } = await start();
+    const original =
+      '面馆在巷子第三个门，一共摆了六张旧木桌，墙上贴着泛黄的价目表。招牌是红油杂酱面，十二块一碗，加面从来不加钱。\n\n老周每天早上五点起来熬红油，和巷尾修鞋的老周并不是同一个人。';
+    const work = await s.client.works.create({ title: '老周面馆', markdown: original });
+    const barelyShorter =
+      '面馆在巷子第三个门，摆了六张木桌，墙上贴着价目表。招牌是红油杂酱面，十二块一碗，加面不加钱。\n\n老周早上五点起来熬油，和修鞋的老周不是一个人。';
+    const properlyTight =
+      '巷子第三个门，六张木桌。招牌红油杂酱面十二块一碗，加面不加钱。\n\n老周五点熬红油，和修鞋老周不是一个人。';
+    fake.script(
+      'openai',
+      uses(['work_read', { work_id: work.id }]),
+      uses([
+        'article_edit',
+        { work_id: work.id, markdown: barelyShorter, author_words: '这篇改短一点' },
+      ]),
+      uses([
+        'article_edit',
+        { work_id: work.id, markdown: properlyTight, author_words: '这篇改短一点' },
+      ]),
+      says('删掉了墙上价目表和修饰词，数字都留着。'),
+    );
+    const t = await ask(s, '这篇改短一点', { work_id: work.id });
+    expect(t.status).toBe('succeeded');
+    expect(results(fake.seen[2])[0]?.['error']).toMatch(/刪得不夠.*三到四成/u);
+    expect((await s.client.works.get(work.id)).markdown).toBe(properlyTight);
   });
 });

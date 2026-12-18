@@ -65,7 +65,7 @@ import {
 import { permission } from './agent/permission.js';
 import { HOME_TOOLS, TOOLS } from './agent/tools.js';
 import { reverse, reversible } from './agent/undo.js';
-import { claimsChange, Failure, failureOf, failureText } from './agent/words.js';
+import { claimsChange, contradictsWrite, Failure, failureOf, failureText } from './agent/words.js';
 import { ORDER_TOOLS } from './agent/write-tools.js';
 import { LoopxController } from './loopx.js';
 import { deadline, describeCheck, offlineCommand } from './offline.js';
@@ -1657,6 +1657,31 @@ export class BotService {
         '（系統核對：這一輪沒有完成任何更動。作者有要求就用工具做；在等確認就請作者確認；沒有要求就重寫回覆，不要說已經完成。）',
       );
       return;
+    }
+    const lastWritten = r.changes.findLast(
+      (c) =>
+        c.change.state === 'done' &&
+        (c.change.what === 'create' || c.change.what === 'body') &&
+        c.work !== null &&
+        c.change.to_revision !== null,
+    );
+    if (
+      lastWritten?.work != null &&
+      lastWritten.change.to_revision !== null &&
+      !r.nudged &&
+      !full
+    ) {
+      const writtenMarkdown = this.deps.works.revisionMarkdown(
+        lastWritten.work.id,
+        lastWritten.change.to_revision,
+      );
+      if (contradictsWrite(text, writtenMarkdown)) {
+        r.nudged = true;
+        again(
+          '（系統核對：你的回覆對結尾的描述和實際寫進作品的結尾不一致。請對照實際寫入的文字重寫回覆，或先用 article_edit 把作品結尾改好再回覆。）',
+        );
+        return;
+      }
     }
     const t = said(r);
     const missing =

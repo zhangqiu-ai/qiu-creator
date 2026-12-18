@@ -11,7 +11,7 @@ import {
 } from '@qiu-creator/contracts';
 import { lineChanges } from '@qiu-creator/domain';
 import { z } from 'zod';
-import { redoLine, referenceChanges } from '../../ai/references.js';
+import { asksToShorten, lengthAsked, redoLine, referenceChanges } from '../../ai/references.js';
 import { ServiceError } from '../../errors.js';
 import { fold } from '../../memory/retrieval.js';
 import {
@@ -71,6 +71,94 @@ function checkReferences(before: string, after: string, ctx: ToolContext, author
     );
 }
 
+const BODY_CLICHES: readonly RegExp[] = [
+  /如果你也/gu,
+  /如果你正在/gu,
+  /(?:屏幕|荧幕)前的你/gu,
+  /你有没有想过/gu,
+  /不知道你有没有/gu,
+  /不仅[^。！？!?\n]{1,30}更/gu,
+];
+const ENDING_CLICHES: readonly RegExp[] = [
+  /这就是.{0,12}(?:生活|意义|模样|魅力|温度|烟火气)/gu,
+  /或许这就是/gu,
+  /愿我们都能/gu,
+  /总有一些.{0,12}值得/gu,
+];
+const ROUNDUP_WORDS = /回顾|盘点|汇总|总结|合集|周报/u;
+const PART_SCOPE = /第[一二三四五六七八九十\d]+[段句节]|开头|结尾|标题/u;
+
+/** Reject newly introduced AI clichés and preachy endings before writing to disk (QC-289). */
+export function checkProseStyle(before: string, after: string, authorWords: string): void {
+  const stripped = after.replace(/^---\n[\s\S]*?\n---(?:\n|$)/u, '').trim();
+  if (stripped === '') return;
+  const prev = fold(before);
+  const asked = fold(authorWords);
+  const curr = fold(stripped);
+  for (const pattern of BODY_CLICHES) {
+    for (const match of curr.matchAll(pattern)) {
+      const phrase = match[0];
+      if (!prev.includes(phrase) && !asked.includes(phrase)) {
+        throw new ToolError(
+          `正文出現了禁止的套話「${phrase}」，沒有寫入。拿掉這句套話或排比，只寫具體的事和物，寫完事情就停，重新呼叫一次。`,
+        );
+      }
+    }
+  }
+  const paragraphs = stripped
+    .split(/\n{2,}/u)
+    .map((p) => p.trim())
+    .filter((p) => p !== '');
+  const realParagraphs = paragraphs.filter((p) => !/^【待[补補]充[：:][\s\S]*】$/u.test(p));
+  const ending = fold(realParagraphs.at(-1) ?? paragraphs.at(-1) ?? '');
+  if (ending === '') return;
+  for (const pattern of ENDING_CLICHES) {
+    for (const match of ending.matchAll(pattern)) {
+      const phrase = match[0];
+      if (!prev.includes(phrase) && !asked.includes(phrase)) {
+        throw new ToolError(
+          `結尾出現了禁止的昇華套話「${phrase}」，沒有寫入。拿掉結尾的講道理與昇華，停在具體的動作或細節上，重新呼叫一次。`,
+        );
+      }
+    }
+  }
+}
+
+function mentionsWorkTitle(foldedBody: string, workTitle: string): boolean {
+  const full = fold(workTitle).trim();
+  if (full === '' || foldedBody.includes(full)) return true;
+  // Subtitle core phrase when separated by explicit subtitle punctuation (only if >= 4 chars).
+  const parts = full
+    .split(/[：:—-]/u)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 4);
+  return parts.length >= 2 && parts.some((p) => foldedBody.includes(p));
+}
+
+function checkMultiWorkRoundup(markdown: string, ctx: ToolContext): void {
+  const asked = fold(ctx.words);
+  if (ctx.found.size < 2 || ctx.found.size > 10 || !ROUNDUP_WORDS.test(asked)) return;
+  const foundWorks = ctx.works.dated({ ids: [...ctx.found] });
+  if (foundWorks.length < 2) return;
+  const unread = foundWorks.filter((w) => ctx.seen[w.id] === undefined);
+  const placeholders = (markdown.match(/【待[补補]充[：:]/gu) ?? []).length;
+  if (unread.length > 0 && placeholders < unread.length) {
+    const list = unread.map((w) => `《${w.title}》（${w.id}）`).join('、');
+    throw new ToolError(
+      `寫多篇作品的回顧或彙整前，要先用 work_read 讀過每篇的內容，不能只看標題猜。還沒讀過：${list}。讀完再呼叫 article_create。`,
+    );
+  }
+  if (/(?:除了|不含|不包括)/u.test(asked)) return;
+  const body = fold(markdown);
+  const omitted = foundWorks.filter((w) => !mentionsWorkTitle(body, w.title));
+  if (omitted.length > 0) {
+    const list = omitted.map((w) => `《${w.title}》`).join('、');
+    throw new ToolError(
+      `這篇回顧漏掉了查到的作品標題：${list}。補齊每篇的標題後再呼叫 article_create。`,
+    );
+  }
+}
+
 /** The outcome is stored in the transaction of the write; this hands it to the caller too. */
 function saving(call: Call) {
   let saved: ToolOutcome | undefined;
@@ -104,6 +192,8 @@ const create = tool({
   preview: (input, ctx): Preview => {
     const { t } = ctx;
     checkReferences('', input.markdown, ctx, ctx.words);
+    checkProseStyle('', input.markdown, ctx.words);
+    checkMultiWorkRoundup(input.markdown, ctx);
     if (input.project !== undefined) projectOf(input.project, ctx);
     const chars = String(countChars(input.markdown));
     return {
@@ -123,6 +213,8 @@ const create = tool({
   run: (input, ctx, call) => {
     const { t } = ctx;
     checkReferences('', input.markdown, ctx, ctx.words);
+    checkProseStyle('', input.markdown, ctx.words);
+    checkMultiWorkRoundup(input.markdown, ctx);
     const project =
       input.project === undefined ? ctx.input.project_id : projectOf(input.project, ctx).id;
     const chars = countChars(input.markdown);
@@ -233,6 +325,24 @@ function rewritten(
     );
   if (same) throw new ToolError('和現在的內容一模一樣，沒有東西要改。');
   checkReferences(before, after, ctx, ctx.words);
+  if (after !== before) {
+    checkProseStyle(before, after, ctx.words);
+    const was = countChars(before);
+    const now = countChars(after);
+    if (
+      was >= 35 &&
+      asksToShorten(ctx.words) &&
+      lengthAsked(ctx.words) === null &&
+      !PART_SCOPE.test(fold(ctx.words)) &&
+      now > Math.floor(was * 0.72)
+    ) {
+      const low = Math.round(was * 0.6);
+      const high = Math.round(was * 0.7);
+      throw new ToolError(
+        `這次只從 ${String(was)} 字改成 ${String(now)} 字，刪得不夠。作者要求改短且未指定字數時，目標是刪掉三到四成，保留約 ${String(low)}–${String(high)} 字：整句刪掉鋪陳和枝節，保留數字、價錢、人名和對白，用 markdown 重新提交。`,
+      );
+    }
+  }
   return { work, before, after };
 }
 
@@ -332,8 +442,8 @@ const edit = tool({
   covers: ['work_update_body'],
   description: [
     '改一篇文章的正文或標題，直接寫進作品，作者可以撤銷。先用 work_read 讀過全文才能改。',
-    '只改一部分用 edits，其他文字就一字不動；整篇重寫才用 markdown（完整正文）。沒要求改的段落、事實、圖片和連結都保留。',
-    '作者給了字數就照做，改完看 chars；不合就再改一次。',
+    '只改一部分用 edits，其他文字就一字不動；整篇重寫或整篇改短才用 markdown（完整正文）。沒要求改的段落、事實、圖片和連結都保留。',
+    '作者要改短又沒指定字數或某一段時，用 markdown 刪掉三到四成（保留原文六到七成字數）：整句刪掉鋪陳、重複和泛泛的形容，保留數字、價錢、人名和對白。作者給了字數就照做，改完看 chars；不合就再改一次。',
   ].join('\n'),
   schema: z
     .strictObject({

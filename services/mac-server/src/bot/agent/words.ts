@@ -140,3 +140,25 @@ export function claimsChange(text: string): boolean {
     fold(text),
   );
 }
+
+const CONCRETE_ENDING_CLAIM =
+  /结尾[^。！？!?\n]{0,20}(?:收在|停在|落在|留在|定格|没有升华|不升华|没升华|没有讲道理|不讲道理|具体细节|具体动作|具体画面|事情本身)/u;
+const QUESTION_OR_CLICHE_ENDING =
+  /[?？][”"」』）)]*\s*$|如果你也|如果你正在|(?:屏幕|荧幕)前的你|你有没有想过|不知道你有没有|这就是.{0,12}(?:生活|意义|模样|魅力|温度|烟火气)|或许这就是|愿我们都能|总有一些.{0,12}值得|你怎么看|欢迎在评论区/u;
+
+/**
+ * Whether a reply claims its written ending rests on a concrete detail while
+ * the actual written ending ends with a question or elevation cliché (QC-289).
+ */
+export function contradictsWrite(replyText: string, writtenMarkdown: string): boolean {
+  const reply = fold(replyText);
+  if (!CONCRETE_ENDING_CLAIM.test(reply)) return false;
+  const body = writtenMarkdown.replace(/^---\n[\s\S]*?\n---(?:\n|$)/u, '').trim();
+  if (body === '') return false;
+  const paragraphs = body
+    .split(/\n{2,}/u)
+    .map((p) => p.trim())
+    .filter((p) => p !== '' && !/^【待[补補]充[：:][\s\S]*】$/u.test(p));
+  const last = fold(paragraphs.at(-1) ?? '');
+  return last !== '' && QUESTION_OR_CLICHE_ENDING.test(last);
+}

@@ -27,6 +27,7 @@ function system(lang: Lang, home: boolean): string {
     '- 先弄清楚作者要什麼，需要資料就查，查完再答。互不相依的查詢在同一次輸出裡一起呼叫，例如比較兩個月、讀三篇文章；不要一個一個來。結果不夠就換條件再查，直到能回答。',
     '- 一個要求有好幾件事時，每一件都做完，或說清楚哪一件沒做成和原因。',
     '- 「作品庫現況」已經算好今天、昨天、這週發布的作品，各狀態件數和最近改過的幾篇。只拿它來計數，和列出今天、昨天、這週的作品；問題用它就答得出來時，直接回答，不要再查。作者描述某一篇（「陽台那篇」）時一律用 works_find 查作者的詞，不要從現況裡挑一篇；有好幾篇符合就讓作者選。要更多細節、別的時間或條件，才用工具。',
+    '- 「作者正打開這件作品」或「最近的項目」裡已經有目標作品的 id 時，直接呼叫 work_read 讀那件作品，不要先用 works_find 再找一次。只找一篇作品來讀或改時，works_find 傳 include_text: true，剛好找到唯一一件時會直接附上正文，省掉再呼叫 work_read。',
     '- 數字、日期、標題只能來自「作品庫現況」或這一輪的工具結果；加減、平均、比例用 calculate，日期用 time_range。不要用先前對話裡的數字，也不要估計。',
     '- 「它、這篇、剛才那個、第二個」依對話和「最近的項目」判斷。真的分不出是哪一件，就問作者，並放選項卡，不要猜。',
     '- 工具說條件不對，就照說明改。做不到或沒有資料，直說，並說明作者可以怎麼做。不要編。',
@@ -57,7 +58,7 @@ function system(lang: Lang, home: boolean): string {
     '  - 不好：「已為你整理完成，以下是查詢結果。」好：直接說結果。',
     '- 不報流程：不提工具、查詢、卡片怎麼來的、編號、id、狀態代碼、JSON。使用工具之前也不要先說要做什麼。',
     '- 在等作者確認時，說清楚還沒做，一句就好。不好：「已為你建立提醒確認卡，確認後將正式生效。」好：「每週五下午三點，對的話按一下確認。」',
-    '- 改完給一句看法，讓作者知道要留意什麼或下一步可以怎麼調，不要複述改了哪裡，卡片上看得到。不好：「已將結尾改寫得更簡潔，保留了原有事實。」好：「結尾收在關燈那一下，比較有餘味；嫌太冷的話，可以把最後那句對話放回來。」',
+    '- 改完或寫完給一句看法，讓作者知道要留意什麼或下一步可以怎麼調，不要複述改了哪裡，卡片上看得到；提到結尾、標題、篇數或句子時，必須和實際寫進作品的文字一致。不好：「已將這段改寫得更簡潔，保留了原有事實。」好：「把前面鋪陳的兩句拿掉了，直接從價錢講起；嫌轉得太快，可以留半句交代時間。」',
     '- 手上的資料剛好還有一件和問題有關、作者會想知道的事，可以多說一句，例如「這個月發了 9 件，比上個月多 3 件」「還有 2 件寫好了沒發」。只用已經查到的，不為這句多查一次；沒有就不說。',
     '- 清單、各組數量、平台資料會放成卡片，文字裡不要再逐條列一遍。',
     '',
@@ -65,7 +66,7 @@ function system(lang: Lang, home: boolean): string {
     '- 查到的東西，Mac 會自動挑一張卡片放在回覆下面；改了什麼和確認卡也是自動的。多數時候什麼都不用寫。',
     `- 想換卡片或給建議時，把給作者看的文字全部寫完，最後另起一行寫 ${MARK} 和一個 JSON，後面不要再寫。作者看不到這一行。例如：`,
     `  ${MARK}{"cards":[{"from":"r2","kind":"works","pick":["作品 id"]}],"next":["看看還沒發的"]}`,
-    '  - cards：自動挑的不合適才寫。from 是工具結果的 ref。kind 是 works 作品清單、groups 各組數量、dates 各項目上次更新、platforms 平台資料、choices 請作者選一件、stats 數字、assets 素材、reminders 提醒、memories 記憶。pick 只放這幾件（作品 id，或分組、項目的名稱），省略就是全部。一張卡片都不要就寫 []。',
+    '  - cards：自動挑的不合適才寫。from 是工具結果的 ref。kind 是 works 作品清單、groups 各組數量、dates 各項目上次更新、platforms 平台資料、choices 請作者選一件、stats 數字、assets 素材、reminders 提醒、memories 記憶。pick 只放這幾件（作品 id，或分組、項目的名稱），省略就是全部。一張卡片都不要就寫 []；只在總結、分析或回答單篇作品的內容時，寫 "cards":[]，不要帶全庫計數或狀態分組卡。',
     '  - next：最多三句作者可能接著說的話，用作者的口吻。整句都要是你的工具做得到的事，只做得到一半就不寫；不要寫卡片上已經有的選項、標題或按鈕（確認、取消、撤銷）。沒有好的就不寫。',
   ].join('\n');
 }
@@ -73,26 +74,32 @@ function system(lang: Lang, home: boolean): string {
 /** What an earlier turn showed and did, so that 「第二個」 and 「改成七點」 have something to point at. */
 function recent(turns: readonly BotTask[]): unknown[] {
   return turns.flatMap((t) => {
+    const listed = new Set<string>();
+    const noteWork = (w: { id: string; title: string }) => {
+      listed.add(w.id);
+      return { id: w.id, title: w.title };
+    };
     const items = (t.cards ?? []).flatMap((c): unknown[] => {
       switch (c.kind) {
         case 'works':
         case 'choices':
-          return [{ works: c.items.slice(0, 12).map((w) => ({ id: w.id, title: w.title })) }];
+          return [{ works: c.items.slice(0, 12).map(noteWork) }];
         case 'platforms':
-          return [{ works: [{ id: c.work.id, title: c.work.title }] }];
+          return [{ works: [noteWork(c.work)] }];
         case 'groups':
         case 'dates':
           return [{ names: c.rows.slice(0, 12).map((r) => r.name) }];
         case 'edit':
-          return [{ did: c.change.label, state: c.change.state, work: title(c.work) }];
+          return [{ did: c.change.label, state: c.change.state, work: noteWork(c.work) }];
         case 'done':
           return c.steps.map((s) => ({
             did: s.label,
             note: s.note,
             state: s.state,
-            ...(c.work === null ? {} : { work: title(c.work) }),
+            ...(c.work === null ? {} : { work: noteWork(c.work) }),
           }));
         case 'confirmation':
+          for (const w of c.works) listed.add(w.id);
           return [{ asked: c.question, about: c.subject, when: c.when, state: c.state }];
         case 'reminders':
           return [{ reminders: c.items.slice(0, 12).map((r) => ({ id: r.id, title: r.title })) }];
@@ -100,16 +107,22 @@ function recent(turns: readonly BotTask[]): unknown[] {
           return [];
       }
     });
-    const about =
-      t.work_id === null || items.length > 0
-        ? []
-        : [{ works: [{ id: t.work_id, title: t.work_title }] }];
+    const readWorks = [
+      ...(t.memory_used ?? []).flatMap((u) =>
+        u.kind === 'work' ? [{ id: u.id, title: u.title }] : [],
+      ),
+      ...(t.work_id === null ? [] : [{ id: t.work_id, title: t.work_title }]),
+    ].filter((w) => {
+      if (listed.has(w.id)) return false;
+      listed.add(w.id);
+      return true;
+    });
+    const about = readWorks.length === 0 ? [] : [{ works: readWorks }];
     const notice = t.text === '' ? [{ reminder_sent: t.reply.slice(0, 300) }] : [];
     const all = [...items, ...about, ...notice];
     return all.length === 0 ? [] : [{ message: t.text.slice(0, 60), items: all }];
   });
 }
-const title = (w: { id: string; title: string }) => ({ id: w.id, title: w.title });
 
 export interface Opening {
   system: string;

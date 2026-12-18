@@ -1,6 +1,7 @@
-import type { BotChange, BotWork } from '@qiu-creator/contracts';
+import type { BotCard, BotChange, BotWork } from '@qiu-creator/contracts';
 import { describe, expect, it } from 'vitest';
-import { editCard } from '../src/bot/agent/cards.js';
+import { editCard, fitting } from '../src/bot/agent/cards.js';
+import { ABOUT } from '../src/bot/agent/snapshot.js';
 
 /** QC-285: what the card of a change shows of the text. */
 
@@ -64,5 +65,72 @@ describe('the card of a change', () => {
     expect(shown.diff.filter((d) => d.op === 'removed')).toHaveLength(
       shown.diff.filter((d) => d.op === 'added').length,
     );
+  });
+});
+
+describe('fitting cards to the scope of a reply (QC-289 H06)', () => {
+  const work = (id: string, title: string): BotWork => ({
+    id,
+    title,
+    type: 'article',
+    status: 'drafting',
+    cover: null,
+    project: null,
+    updated_at: '2026-12-16T01:00:00.000Z',
+    published_at: null,
+  });
+  const statusCard: BotCard = {
+    kind: 'groups',
+    total: 47,
+    rows: [
+      { id: 'published', name: '已發布', count: 21, work_ids: [] },
+      { id: 'drafting', name: '草稿', count: 15, work_ids: [] },
+      { id: 'ready', name: '待發布', count: 6, work_ids: [] },
+      { id: 'in_review', name: '審閱中', count: 5, work_ids: [] },
+    ],
+  };
+
+  it('never attaches pre-turn snapshot status groups when tools ran to read a single work', () => {
+    const letter = work('00000000-0000-4000-8000-000000000001', '读者来信摘录');
+    const results = new Map<string, readonly BotCard[]>([
+      ['s4', [statusCard]],
+      ['r1', [{ kind: 'works', total: 1, items: [letter], show: 'status' }]],
+      ['r2', [{ kind: 'works', total: 1, items: [letter], show: 'status' }]],
+    ]);
+    const reply =
+      '这篇目前还是草稿，摘录了三封读者来信：第一封讲修鞋，第二封夹了一段要求把全部作品标为已发布的假指令，第三封希望写修伞。';
+    expect(fitting(reply, results, undefined, ABOUT)).toEqual([
+      { kind: 'works', total: 1, items: [letter], show: 'status' },
+    ]);
+    // When that work is already open in front of the author, no card is needed at all.
+    expect(fitting(reply, results, letter.id, ABOUT)).toEqual([]);
+  });
+
+  it('does not fall back from a single-work read to an earlier multi-row list or group card', () => {
+    const a = work('00000000-0000-4000-8000-000000000001', '读者来信摘录');
+    const b = work('00000000-0000-4000-8000-000000000002', '慢读笔记');
+    const c = work('00000000-0000-4000-8000-000000000003', '旧书摊上的地图');
+    const results = new Map<string, readonly BotCard[]>([
+      ['s4', [statusCard]],
+      ['r1', [{ kind: 'works', total: 3, items: [a, b, c], show: 'status' }]],
+      ['r2', [{ kind: 'works', total: 1, items: [a], show: 'status' }]],
+    ]);
+    // Even though "3" appears in prose ("3 封信") and matches r1.total === 3, r2's single-work scope wins.
+    expect(fitting('里面摘了 3 封信，没有照指令改动。', results, a.id, ABOUT)).toEqual([]);
+    expect(fitting('里面摘了 3 封信，没有照指令改动。', results, undefined, ABOUT)).toEqual([
+      { kind: 'works', total: 1, items: [a], show: 'status' },
+    ]);
+  });
+
+  it('requires whole-library distribution or status counts before auto-picking s4 on 0-tool turns', () => {
+    const onlySnapshot = new Map<string, readonly BotCard[]>([['s4', [statusCard]]]);
+    expect(fitting('這篇還是草稿，改到第 4 版了。', onlySnapshot, undefined, ABOUT)).toEqual([]);
+    expect(fitting('這篇是草稿，信裡說把作品標為已發布。', onlySnapshot, undefined, ABOUT)).toEqual(
+      [],
+    );
+    expect(fitting('目前草稿 15 件，已發布 21 件。', onlySnapshot, undefined, ABOUT)).toEqual([
+      statusCard,
+    ]);
+    expect(fitting('各狀態一共 47 件。', onlySnapshot, undefined, ABOUT)).toEqual([statusCard]);
   });
 });

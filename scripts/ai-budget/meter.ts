@@ -1,4 +1,4 @@
-import { AI_PRICE_TABLE, costUsd } from '../../packages/contracts/src/index.js';
+import { AI_PRICE_TABLE, costUsd, type AiModelPrice } from '../../packages/contracts/src/index.js';
 import type { Ledger } from './ledger.mjs';
 
 /**
@@ -29,10 +29,34 @@ export const PROVIDER_ORIGINS = [
  */
 export const SEARCH_USD = 0.014;
 const SEARCHES_HELD = 5;
+/** Gemini explicit context cache storage ceiling per 1M tokens per hour (Flash: $1.00, Pro: $4.50). */
+const storagePerMtokHour = (price: AiModelPrice): number => (price.input_per_mtok <= 1 ? 1 : 4.5);
 
 type Json = Record<string, unknown>;
 const object = (v: unknown): Json => (typeof v === 'object' && v !== null ? (v as Json) : {});
 const number = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+/** Hours of storage a Gemini `/cachedContents` write asks for (defaults to 1h, max 24h). */
+function cacheHours(sent: Json): number {
+  const ttl = sent['ttl'];
+  if (ttl !== undefined) {
+    const match = typeof ttl === 'string' ? /^(\d+(?:\.\d+)?)s$/u.exec(ttl) : null;
+    const seconds = match === null ? Number.NaN : Number(match[1]);
+    if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 86_400) {
+      throw new Error('快取時效不明或超過上限，算不出最高費用');
+    }
+    return Math.max(1, Math.ceil(seconds / 3600));
+  }
+  if (sent['expireTime'] !== undefined) {
+    const ms =
+      typeof sent['expireTime'] === 'string' ? Date.parse(sent['expireTime']) - Date.now() : NaN;
+    if (!Number.isFinite(ms) || ms <= 0 || ms > 86_400_000) {
+      throw new Error('快取到期時間不明或超過上限，算不出最高費用');
+    }
+    return Math.max(1, Math.ceil(ms / 3_600_000));
+  }
+  return 1;
+}
 
 export interface Usage {
   input: number;
@@ -47,20 +71,26 @@ export function mostUsd(url: URL, body: string, model: string): number {
   const gemini = /\/models\/([^/:]+):(?:generateContent|streamGenerateContent)$/u.exec(
     url.pathname,
   );
-  if (gemini === null && !/\/(?:responses|messages)$/u.test(url.pathname))
+  const cacheCreate = /\/cachedContents$/u.test(url.pathname);
+  if (gemini === null && !cacheCreate && !/\/(?:responses|messages)$/u.test(url.pathname))
     throw new Error(`不計費的端點不放行：${url.pathname}`);
   const sent = object(JSON.parse(body));
-  const named = gemini?.[1] ?? sent['model'];
+  const rawNamed = gemini?.[1] ?? sent['model'];
+  const named = typeof rawNamed === 'string' ? rawNamed.replace(/^models\//u, '') : rawNamed;
   if (named !== model) throw new Error(`只准呼叫 ${model}，要求的是 ${String(named)}`);
   const price = Object.hasOwn(AI_PRICE_TABLE, model) ? AI_PRICE_TABLE[model] : undefined;
   if (price === undefined) throw new Error(`沒有 ${model} 的價格`);
+  // Half a token per byte is above what Chinese, English or JSON take.
+  const input = Math.ceil(Buffer.byteLength(body) / 2) + 500;
+  if (cacheCreate) {
+    const hours = cacheHours(sent);
+    return costUsd(price, input, 0) + (input * storagePerMtokHour(price) * hours) / 1_000_000;
+  }
   const output =
     number(sent['max_output_tokens']) ||
     number(sent['max_tokens']) ||
     number(object(sent['generationConfig'])['maxOutputTokens']);
   if (output === 0) throw new Error('請求沒有寫輸出上限，算不出最高費用');
-  // Half a token per byte is above what Chinese, English or JSON take.
-  const input = Math.ceil(Buffer.byteLength(body) / 2) + 500;
   const searches = /"(?:google_?search|web_search\w*)"/iu.test(JSON.stringify(sent['tools'] ?? ''))
     ? SEARCHES_HELD
     : 0;
@@ -90,12 +120,18 @@ export function usageOf(text: string): Usage | null {
       const meta = object(at['usageMetadata']);
       if (Object.keys(usage).length + Object.keys(meta).length > 0) found = true;
       // Streams repeat running totals: the largest is the last.
+      // `CachedContent` responses report only `usageMetadata.totalTokenCount` (no `promptTokenCount`).
+      const cacheOnlyTokens =
+        meta['promptTokenCount'] === undefined && meta['candidatesTokenCount'] === undefined
+          ? number(meta['totalTokenCount'])
+          : 0;
       u.input = Math.max(
         u.input,
         number(usage['input_tokens']) +
           2 * number(usage['cache_creation_input_tokens']) +
           number(usage['cache_read_input_tokens']),
         number(meta['promptTokenCount']) + number(meta['toolUsePromptTokenCount']),
+        cacheOnlyTokens,
       );
       u.output = Math.max(
         u.output,
@@ -163,8 +199,9 @@ export function metered(send: typeof fetch, options: MeterOptions): typeof fetch
     const request = input instanceof Request ? input : null;
     const url = new URL(input instanceof Request ? input.url : input);
     const method = (init?.method ?? request?.method ?? 'GET').toUpperCase();
-    // Listing models is free.
+    // Listing models or cached contents is free.
     if (!origins.has(url.origin) || method === 'GET') return send(input, init);
+    const cacheCreate = /\/cachedContents$/u.test(url.pathname);
     const body =
       typeof init?.body === 'string'
         ? init.body
@@ -208,14 +245,22 @@ export function metered(send: typeof fetch, options: MeterOptions): typeof fetch
           ledger.note(id, `沒有用量，回應開頭：${text.slice(0, 400)}`, since(), firstMs);
           return;
         }
+        const storageUsd = cacheCreate
+          ? (used.input * storagePerMtokHour(price) * cacheHours(object(JSON.parse(body)))) /
+            1_000_000
+          : 0;
         ledger.settle(id, {
-          usd: costUsd(price, used.input, used.output) + used.searches * SEARCH_USD,
+          usd: costUsd(price, used.input, used.output) + storageUsd + used.searches * SEARCH_USD,
           input: used.input,
           output: used.output,
           cached: used.cached,
           ms: since(),
           firstMs,
-          note: used.searches > 0 ? `${String(used.searches)} 次搜尋` : null,
+          note: cacheCreate
+            ? '建立快取'
+            : used.searches > 0
+              ? `${String(used.searches)} 次搜尋`
+              : null,
         });
       })
       // Cut off on the way: the amount stays held.

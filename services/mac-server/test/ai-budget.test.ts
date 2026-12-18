@@ -1,3 +1,5 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,7 +17,7 @@ import {
 import { metered, mostUsd, SEARCH_USD, usageOf } from '../../../scripts/ai-budget/meter.js';
 import type { AIProvider } from '../src/ai/provider.js';
 import { AnthropicProvider } from '../src/ai/providers/anthropic.js';
-import { GeminiProvider } from '../src/ai/providers/gemini.js';
+import { GeminiProvider, resetGeminiExplicitCaches } from '../src/ai/providers/gemini.js';
 import { OpenAIProvider } from '../src/ai/providers/openai.js';
 import { FakeAiServer, fail, ok, streamed } from './fake-ai.js';
 
@@ -316,5 +318,209 @@ describe('the meter, through the real provider adapters', () => {
       ),
     ).toEqual({ input: 5, output: 7, searches: 1, cached: 4 });
     expect(usageOf('<html>')).toBeNull();
+  });
+
+  it('meters Gemini explicit context cache creation and passes free cache listing through', async () => {
+    const cacheUrl = new URL('https://generativelanguage.googleapis.com/v1beta/cachedContents');
+    const createBody = JSON.stringify({
+      model: 'models/gemini-3.8-flash',
+      displayName: 'qc-bot-test',
+      systemInstruction: { parts: [{ text: '你是助手' }] },
+      ttl: '3600s',
+    });
+    expect(mostUsd(cacheUrl, createBody, 'gemini-3.8-flash')).toBeGreaterThan(0);
+    expect(() => mostUsd(cacheUrl, createBody, 'gemini-3.5-flash-lite')).toThrow('只准');
+    expect(() =>
+      mostUsd(
+        cacheUrl,
+        JSON.stringify({ model: 'models/gemini-3.8-flash', ttl: '999999s' }),
+        'gemini-3.8-flash',
+      ),
+    ).toThrow('快取時效');
+    expect(
+      usageOf(
+        JSON.stringify({
+          name: 'cachedContents/cache-1',
+          model: 'models/gemini-3.8-flash',
+          usageMetadata: { totalTokenCount: 5000 },
+        }),
+      ),
+    ).toEqual({ input: 5000, output: 0, searches: 0, cached: null });
+
+    const { ledger } = fresh();
+    let listCalls = 0;
+    let createCalls = 0;
+    let streamCalls = 0;
+    let createStatus = 200;
+    let streamStatusOnce: number | null = null;
+    const seenStreamBodies: Record<string, unknown>[] = [];
+    const storedCaches: {
+      name: string;
+      model: string;
+      displayName: string;
+      expireTime: string;
+    }[] = [];
+
+    const server = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+        const raw = Buffer.concat(chunks).toString('utf8');
+        const json = raw === '' ? {} : (JSON.parse(raw) as Record<string, unknown>);
+        if (req.method === 'GET' && reqUrl.pathname.endsWith('/cachedContents')) {
+          listCalls += 1;
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ cachedContents: storedCaches }));
+          return;
+        }
+        if (req.method === 'POST' && reqUrl.pathname.endsWith('/cachedContents')) {
+          createCalls += 1;
+          if (createStatus !== 200) {
+            res.writeHead(createStatus, { 'content-type': 'application/json' });
+            res.end(
+              JSON.stringify({
+                error: {
+                  code: createStatus,
+                  message:
+                    'CachedContent total_token_count is less than min_total_token_count 4096',
+                  status: 'INVALID_ARGUMENT',
+                },
+              }),
+            );
+            return;
+          }
+          const expireTime = new Date(Date.now() + 3600_000).toISOString();
+          const entry = {
+            name: `cachedContents/c-${String(createCalls)}`,
+            model: typeof json['model'] === 'string' ? json['model'] : '',
+            displayName: typeof json['displayName'] === 'string' ? json['displayName'] : '',
+            expireTime,
+          };
+          storedCaches.push(entry);
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              ...entry,
+              usageMetadata: { totalTokenCount: 5000 },
+            }),
+          );
+          return;
+        }
+        if (req.method === 'POST' && /:streamGenerateContent$/u.test(reqUrl.pathname)) {
+          streamCalls += 1;
+          seenStreamBodies.push(json);
+          if (streamStatusOnce !== null) {
+            const code = streamStatusOnce;
+            streamStatusOnce = null;
+            res.writeHead(code, { 'content-type': 'application/json' });
+            res.end(
+              JSON.stringify({
+                error: { code, message: 'CachedContent not found', status: 'NOT_FOUND' },
+              }),
+            );
+            return;
+          }
+          const sse = streamed('gemini', { chunks: ['好'] }).sse ?? [];
+          res.writeHead(200, { 'content-type': 'text/event-stream' });
+          for (const frame of sse) res.write(frame);
+          res.end();
+          return;
+        }
+        res.writeHead(404).end();
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    undo.push(
+      () =>
+        new Promise<void>((resolve) => {
+          server.closeAllConnections();
+          server.close(() => {
+            resolve();
+          });
+        }),
+    );
+    resetGeminiExplicitCaches();
+    undo.push(() => {
+      resetGeminiExplicitCaches();
+    });
+
+    const baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+    start(ledger, 'cache-run', { model: 'gemini-3.8-flash' });
+    const plain = globalThis.fetch;
+    undo.push(() => {
+      globalThis.fetch = plain;
+    });
+    globalThis.fetch = metered(plain, {
+      ledger,
+      run: 'cache-run',
+      model: 'gemini-3.8-flash',
+      origins: [new URL(baseUrl).origin],
+    });
+
+    const provider = new GeminiProvider({ baseUrl, timeoutMs: 5_000 });
+    const tools = [{ name: 'works_find', description: '查作品', schema: { type: 'object' } }];
+    const callLoop = (model: string, system = '固定系統指示') =>
+      provider.streamChat(
+        {
+          model,
+          loop: true,
+          system,
+          context: '動態現況',
+          tools,
+          maxOutputTokens: 1000,
+          signal: new AbortController().signal,
+          messages: [{ role: 'user', text: '今天發了幾件' }],
+        },
+        'fake-gemini-key',
+        undefined,
+        { text: () => undefined, toolStarted: () => undefined },
+      );
+
+    // 1) First turn creates explicit cache and omits systemInstruction/tools/toolConfig from stream body.
+    await callLoop('gemini-3.8-flash');
+    expect([listCalls, createCalls, streamCalls]).toEqual([1, 1, 1]);
+    expect(seenStreamBodies[0]).toHaveProperty('cachedContent', 'cachedContents/c-1');
+    expect(seenStreamBodies[0]).not.toHaveProperty('systemInstruction');
+    expect(seenStreamBodies[0]).not.toHaveProperty('tools');
+    expect(seenStreamBodies[0]).not.toHaveProperty('toolConfig');
+
+    // 2) Second turn in-process hits Map directly (0 list, 0 create).
+    await callLoop('gemini-3.8-flash');
+    expect([listCalls, createCalls, streamCalls]).toEqual([1, 1, 2]);
+
+    // 3) Cross-process simulation: clearing in-process Map reuses remote cache via caches.list().
+    resetGeminiExplicitCaches();
+    await callLoop('gemini-3.8-flash');
+    expect([listCalls, createCalls, streamCalls]).toEqual([2, 1, 3]);
+    expect(seenStreamBodies[2]).toHaveProperty('cachedContent', 'cachedContents/c-1');
+
+    // 4) Expired/404 cache during generateContentStream evicts and seamlessly retries inline.
+    streamStatusOnce = 404;
+    await callLoop('gemini-3.8-flash');
+    expect(streamCalls).toBe(5);
+    expect(seenStreamBodies[4]).not.toHaveProperty('cachedContent');
+    expect(seenStreamBodies[4]).toHaveProperty('systemInstruction');
+    expect(seenStreamBodies[4]).toHaveProperty('tools');
+
+    // 5) 400 on caches.create (e.g. < 4,096 tokens) seamlessly falls back inline and remembers.
+    createStatus = 400;
+    await callLoop('gemini-3.8-flash', '太短的首頁指示');
+    await callLoop('gemini-3.8-flash', '太短的首頁指示');
+    expect(seenStreamBodies.at(-1)).toHaveProperty('systemInstruction');
+    expect(seenStreamBodies.at(-1)).toHaveProperty('tools');
+
+    await expect.poll(() => ledger.count('cache-run', 'held')).toBe(0);
+    const cacheCall = ledger.calls('cache-run').find((c) => c.note === '建立快取');
+    // 5,000 tokens on gemini-3.8-flash ($0.75 input + $1.00/h storage) = $0.00875.
+    expect(cacheCall).toMatchObject({ state: 'paid', input: 5000, output: 0 });
+    expect(cacheCall?.usd).toBeCloseTo((5000 * (0.75 + 1)) / 1e6, 6);
+
+    // 6) Gemini 4 uses implicit caching only: never hits /cachedContents.
+    globalThis.fetch = plain;
+    const beforeLists = listCalls;
+    const beforeCreates = createCalls;
+    await callLoop('gemini-4-hydrogen');
+    expect([listCalls, createCalls]).toEqual([beforeLists, beforeCreates]);
   });
 });

@@ -75,13 +75,32 @@ const WHICH =
 /** Nothing was found, or it cannot be done: what else was looked at is not the answer. */
 const NOTHING =
   /没有?(?:找到|符合|查到|这)|(?:找|查)不到|\b(?:no|nothing|couldn't|could not) (?:\w+ )?f(?:ou|i)nd\b/u;
+const WHOLE_GROUPS = /各|分别|状态|一共|总共|分布|最多|最少|\beach\b|\bstatus\b|\btotal\b/u;
+
+function rowCounted(read: string, rowName: string, n: number): boolean {
+  const label = fold(rowName).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  if (label === '') return false;
+  if (n === 0) {
+    return new RegExp(
+      `(?:没有|0\\s*(?:个|件|篇|条|支|部))\\s*${label}|${label}[^。！？\\n]{0,6}(?:没有|0)`,
+      'u',
+    ).test(read);
+  }
+  const word = NUMERALS[n];
+  const num = word === undefined ? String(n) : `(?:${String(n)}|${word})`;
+  const qty = `${num}\\s*(?:个|件|篇|条|支|部)`;
+  return new RegExp(
+    `${qty}\\s*${label}|${label}[^。！？\\n]{0,6}(?:${qty}|(?<![\\d.:])${String(n)}(?![\\d.:%]))`,
+    'u',
+  ).test(read);
+}
 
 /** What one look-up has to show under this reply; `sure` when the reply speaks of it. */
 function fit(
   text: string,
   cards: readonly BotCard[],
   open: string | undefined,
-): { card: BotCard; sure: boolean } | null {
+): { card: BotCard; sure: boolean; namedCount: number } | null {
   // A sum beside the reply that gives it says nothing more.
   const card = cards.find((c) => c.kind !== 'choices' && c.kind !== 'stats');
   if (card === undefined) return null;
@@ -96,23 +115,40 @@ function fit(
           card,
           titles.map((w) => w.id),
         );
-        return shown === null ? null : { card: shown, sure: true };
+        return shown === null ? null : { card: shown, sure: true, namedCount: titles.length };
       }
       if (titles.length === 0 && card.items.length === 1 && card.items[0]?.id === open) return null;
-      return { card, sure: titles.length > 0 || counts(read, card.total) };
+      return {
+        card,
+        sure: titles.length > 0 || counts(read, card.total),
+        namedCount: titles.length,
+      };
     }
-    case 'groups':
-    case 'dates':
-      return card.rows.length === 0
-        ? null
-        : {
-            card,
-            sure:
-              card.rows.some((r) => named(r.name)) ||
-              ('total' in card && card.total > 0 && counts(read, card.total)),
-          };
+    case 'groups': {
+      if (card.rows.length === 0) return null;
+      const matched = card.rows.filter((r) => named(r.name));
+      return {
+        card,
+        sure:
+          (card.total > 0 && counts(read, card.total)) ||
+          matched.some((r) => rowCounted(read, r.name, r.count)) ||
+          (matched.length >= 1 && WHOLE_GROUPS.test(read)) ||
+          (matched.length >= 2 &&
+            (card.rows.some((r) => counts(read, r.count)) || /多|少|比|占/u.test(read))),
+        namedCount: matched.length,
+      };
+    }
+    case 'dates': {
+      if (card.rows.length === 0) return null;
+      const matched = card.rows.filter((r) => named(r.name));
+      return {
+        card,
+        sure: matched.length > 0,
+        namedCount: matched.length,
+      };
+    }
     default:
-      return { card, sure: false };
+      return { card, sure: false, namedCount: 0 };
   }
 }
 
@@ -129,7 +165,10 @@ export function fitting(
   about: Readonly<Record<string, RegExp>> = {},
 ): BotCard[] {
   const read = fold(text);
-  const asked = [...results].reverse();
+  const all = [...results].reverse();
+  const hasLookup = all.some(([ref]) => !(ref in about));
+  // Pre-turn snapshot entries (`s1`–`s5`) are only auto-picked on 0-tool turns.
+  const asked = hasLookup ? all.filter(([ref]) => !(ref in about)) : all;
   const found = asked.map(([, cards]) => cards);
   if (WHICH.test(read)) {
     const choices = found
@@ -137,10 +176,22 @@ export function fitting(
       .find((c) => c.items.length > 1);
     if (choices) return [structuredClone(choices)];
   }
+  const latestMain = (asked[0]?.[1] ?? []).find((c) => c.kind !== 'choices' && c.kind !== 'stats');
+  const endedOnSingleWork =
+    hasLookup && latestMain?.kind === 'works' && latestMain.items.length === 1;
   const fits = asked.flatMap(([ref, cards]) => {
     const fits = fit(text, cards, open);
+    if (fits === null) return [];
     const topic = about[ref];
-    return fits === null || (topic !== undefined && !(fits.sure && topic.test(read))) ? [] : [fits];
+    if (topic !== undefined && !(fits.sure && topic.test(read))) return [];
+    // When the turn ended on a single work, do not force-attach an earlier multi-row list or group card
+    // unless the reply explicitly names multiple items/groups from it.
+    const multiRow =
+      fits.card.kind === 'groups' ||
+      fits.card.kind === 'dates' ||
+      (fits.card.kind === 'works' && fits.card.items.length > 1);
+    if (endedOnSingleWork && multiRow && fits.namedCount < 2) return [];
+    return [fits];
   });
   const best = fits.find((f) => f.sure) ?? (NOTHING.test(read) ? undefined : fits[0]);
   return best === undefined ? [] : [structuredClone(best.card)];

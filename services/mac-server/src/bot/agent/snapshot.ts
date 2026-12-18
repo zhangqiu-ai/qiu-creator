@@ -23,12 +23,23 @@ export interface Snapshot {
   results: [string, BotCard[]][];
 }
 
+const STATUS_WORD = '(?:草稿|审阅|审核|待发布|已发布|draft|review|ready|published)';
+const STATUS_COUNT = '(?:(?:\\d+|[零一两二三四五六七八九十]+)\\s*(?:个|件|篇|条|支|部)|没有)';
+
 /** A ref's card is only shown when the reply speaks of what it is about. Read folded. */
 export const ABOUT: Readonly<Record<string, RegExp>> = {
   s1: /今天|今日|today/u,
   s2: /昨天|昨日|yesterday/u,
   s3: /这周|本周|这星期|这礼拜|this week/u,
-  s4: /草稿|审阅|待发布|已发布|状态|一共|总共|draft|review|ready|status/u,
+  s4: new RegExp(
+    [
+      '各|分别|状态|一共|总共|\\bstatus\\b|\\btotal\\b|\\beach\\b',
+      `(${STATUS_WORD})[\\s\\S]*?(?!\\1)${STATUS_WORD}`,
+      `${STATUS_COUNT}\\s*${STATUS_WORD}`,
+      `${STATUS_WORD}[^。！？\\n]{0,6}${STATUS_COUNT}`,
+    ].join('|'),
+    'u',
+  ),
   s5: /最近|刚改|改过|动过|recent|edited|changed/u,
 };
 
