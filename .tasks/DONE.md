@@ -1,3 +1,9 @@
+## QC-288: Bot 網路搜尋、每日簡報與定期工作
+
+**Priority:** P1 | **Assignee:** qc-backend、qc-frontend、qc-mobile | **Tags:** backend, frontend, mobile
+
+**Done:** 2026-12-18。完成網路搜尋／安全讀取、零費用規則式每日簡報與付費定期工作全端實作（依核准原型 `PT-20261217-002` 第 7、8 節與 `qiuge-design` `df827a3`）：（1）`web_search`（Gemini／OpenAI／Anthropic 原生搜尋，強制 ≤200 字隱私邊界、絕不帶作品正文與記憶）與 `web_read`（複用 `safeDownload` SSRF 防護）＋`SourcesCard` 引用；（2）零模型費用規則式每日簡報（可發布／缺資料／久未更新項目，每日最多 1 次，靜音與恢復持久化）＋7 支 `/api/v1/bot/brief`、`/api/v1/bot/schedules*` 路由同步加入 `DEVICE_EXTRA_ROUTES`、`RELAY_ROUTES`、`MCP_EXCLUDED`；（3）付費定期工作引擎（4 欄位確認卡＋就地更改、永遠唯讀執行、Mac 關機錯過不自動補跑並留「現在做」提示、單次費用上限硬停）解鎖 R19 使 `eval:bot --brain steps` 達 **206/206（100%）**；併案完成 Bot 寫入接上 `memory/rules.ts` 與 `memory_sent: MemoryUse[]`；（4）Mac（`BriefSchedulesSettings.tsx` 第 3 分頁＋`BotCards`/`ConfirmationCard`）與手機（`BriefSchedulesSettings.tsx`＋`SettingsScreen` 入口＋`BotCards` 靜音／定期確認／漏跑執行）雙端落地。驗證：`contracts` 117/117、`agent-sdk` 61/61、`mac-server` 2,164/2,164、`mac` 876/876、`mobile` 603/603（含 iOS Hermes bundle 2,890 模組）、Bot 四支 E2E 雙 lane 26/26 全綠。
+
 ## QC-281: 記憶 v3 · S4 Mac 與手機介面
 
 **Priority:** P1 | **Assignee:** qc-frontend、qc-bugfix | **Tags:** frontend, mobile

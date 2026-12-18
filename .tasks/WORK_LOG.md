@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-12-18 · 合併 QC-288 網路搜尋、每日簡報與定期工作（Mac＋手機雙端，206/206 全過，進入全套 Gate 與發版）
+
+- 完成網路搜尋／SSRF 安全讀取、零費用每日簡報＋三處路由同步、付費定期工作引擎與 Mac／手機雙端「簡報與定期工作」介面；`eval:bot --brain steps` 達 **206/206（100%）**，`mac-server` 2,164/2,164、`mac` 876/876、`mobile` 603/603、`agent-sdk` 61/61、Bot 四支 E2E 雙 lane 26/26 全綠。
+
 ## 2026-12-18 · 合併 QC-281 記憶 v3 S4 Mac 與手機雙端介面（未發版）
 
 - 完成 Mac 與手機單次「參考我的記憶」Checkbox／Split Menu、`memory_unmet` 行內提示與一鍵修復、對話 `Sources` 引用區、一條一列記憶設定頁與未驗證模型標註；`contracts` 117/117、`i18n` 33/33、`mac` 876/876、`creator-memory.spec.ts` 雙 lane 4/4、`mobile` 597/597 全綠。
