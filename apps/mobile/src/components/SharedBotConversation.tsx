@@ -38,6 +38,7 @@ import { NextChips } from './BotCards';
 import { BotReplyCards } from './BotReplyCards';
 import { BotToolCards } from './BotToolCards';
 import { cardsOf, failureShownOnCard, usesLegacyBlocks, wholeRetryOffered } from '../lib/botCards';
+import { missedScheduleIdOf } from '../lib/briefSchedules';
 import { BotWaitBubble } from './BotWaitBubble';
 import { TypewriterText } from './TypewriterText';
 import { Sources } from './ChatMemoryControls';
@@ -337,6 +338,7 @@ function TaskReply({
   const failedSteps = task.steps.filter((step) => step.status === 'failed');
   const hasDetails = task.created_at !== '' || task.steps.length > 0;
   const inPlace = task.retry?.can_retry === true;
+  const missedScheduleId = missedScheduleIdOf(task);
   const canRetry =
     failed && online && !state.sending && !state.unconfirmed && (task.retry?.can_retry ?? true);
   // A service that answers in place retries the same turn; an older one sends the message again.
@@ -664,13 +666,29 @@ function TaskReply({
                   {(failed || (stopped && !stoppedBelow)) && (
                     <BotReplyLine
                       kind={failed ? 'failed' : 'stopped'}
-                      actionLabel={cutShort ? br('resume') : undefined}
-                      actionDisabled={failed ? !canRetry : !online || state.sending}
+                      actionLabel={
+                        failed && missedScheduleId !== undefined
+                          ? t('botReply.scheduleRunNow')
+                          : cutShort
+                            ? br('resume')
+                            : undefined
+                      }
+                      actionDisabled={
+                        failed
+                          ? missedScheduleId !== undefined
+                            ? !online || state.sending || Boolean(state.unconfirmed)
+                            : !canRetry
+                          : !online || state.sending
+                      }
                       actionA11y={
-                        (failed ? t('bot.retryTitle') : br('askAgain')) + ' · ' + task.text
+                        failed && missedScheduleId !== undefined
+                          ? t('botReply.scheduleRunNow')
+                          : (failed ? t('bot.retryTitle') : br('askAgain')) + ' · ' + task.text
                       }
                       onAction={() => {
-                        if (failed) retryNow();
+                        if (failed && missedScheduleId !== undefined) {
+                          void bot.runSchedule(missedScheduleId);
+                        } else if (failed) retryNow();
                         else if (cutShort) retryNow('continue');
                         else if (inPlace) retryNow();
                         else onPrompt(task.text);
@@ -728,8 +746,8 @@ function TaskReply({
                 onPick: (id) => {
                   onPickWork?.(id);
                 },
-                onResolve: (id, approve) => {
-                  void bot.resolveCard(task, id, approve);
+                onResolve: (id, approve, scheduleOverride) => {
+                  void bot.resolveCard(task, id, approve, scheduleOverride);
                 },
                 onEditConfirmation: () => {
                   onPrompt(bot.snapshot().draft || task.text);

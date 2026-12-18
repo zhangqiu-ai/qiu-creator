@@ -92,6 +92,16 @@ const messages = {
   ],
   sources: ['來源', '来源', 'Sources'],
   backToLatest: ['回到最新', '回到最新', 'Back to latest'],
+  briefSummaryOn: ['每日簡報已開', '每日简报已开', 'Daily brief on'],
+  briefSummaryOff: ['每日簡報已關', '每日简报已关', 'Daily brief off'],
+  schedulesCount: ['{n} 項定期工作', '{n} 项定期工作', '{n} scheduled'],
+  scheduleNext: ['下次 {x}', '下次 {x}', 'Next {x}'],
+  scheduleInvalidTime: [
+    '請輸入 HH:mm 格式的時間（例如 09:00）',
+    '请输入 HH:mm 格式的时间（例如 09:00）',
+    'Enter time as HH:mm (e.g. 09:00)',
+  ],
+  listSeparator: ['、', '、', ', '],
 } as const satisfies Record<string, Copy>;
 
 type Key = keyof typeof messages;

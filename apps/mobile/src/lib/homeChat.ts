@@ -54,7 +54,7 @@ export function homeRequest(
 }
 
 export async function runHomeRequest(
-  api: CreatorHubClient['bot'],
+  api: Pick<CreatorHubClient['bot'], 'send' | 'list'>,
   request: HomeRequest,
   live: () => boolean,
   onStart: (id: string) => void,
