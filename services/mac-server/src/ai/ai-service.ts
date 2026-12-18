@@ -298,6 +298,7 @@ function parseJson(raw: string | null): unknown {
  */
 export class AiService {
   beforeDispatch?: (job: string) => boolean;
+  decorateJob?: (job: AiJobRecord) => AiJobRecord;
   chatWatcher?: AiChatWatcher;
   private readonly controllers = new Map<string, AbortController>();
   /** The job whose calls are being made. */
@@ -1049,7 +1050,7 @@ export class AiService {
       )
       .all(cacheKey)
       .find((r) => statuses.includes(r.status as AiJobRecord['status']));
-    return row === undefined ? undefined : toRecord(row);
+    return row === undefined ? undefined : this.decorate(toRecord(row));
   }
 
   /** Register how a task type's output becomes its stored result. */
@@ -1251,10 +1252,14 @@ export class AiService {
     return { ...req, input: { ...req.input, max_output_tokens } };
   }
 
+  private decorate(job: AiJobRecord): AiJobRecord {
+    return this.decorateJob ? this.decorateJob(job) : job;
+  }
+
   get(id: string): AiJobRecord {
     const row = this.db.prepare<[string], JobRow>('SELECT * FROM ai_jobs WHERE id = ?').get(id);
     if (!row || row.provider === null) throw notFound('AI job');
-    return toRecord(row);
+    return this.decorate(toRecord(row));
   }
 
   list(query: ListAiJobsQuery = {}): ListAiJobsResponse {
@@ -1279,7 +1284,12 @@ export class AiService {
         `SELECT * ${sql} ORDER BY created_at DESC, id LIMIT ? OFFSET ?`,
       )
       .all(...params, q.limit, q.offset);
-    return { items: rows.map(toRecord), total, limit: q.limit, offset: q.offset };
+    return {
+      items: rows.map((r) => this.decorate(toRecord(r))),
+      total,
+      limit: q.limit,
+      offset: q.offset,
+    };
   }
 
   /** Store and publish progress of a running job (QC-023). Silently ignored once it finished. */

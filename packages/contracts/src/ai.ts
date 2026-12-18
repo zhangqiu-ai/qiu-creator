@@ -15,6 +15,7 @@ const LanguageMarks = {
   prompt_id: PromptIdSchema.nullable().optional(),
 };
 import { AIActionSchema, IdSchema, PlatformSchema, TimestampSchema } from './entities.js';
+import { WritingMemoryModeSchema } from './memory.js';
 
 // ---- Providers ------------------------------------------------------------------
 
@@ -470,6 +471,7 @@ export const AiTaskSchema = z.discriminatedUnion('type', [
     direction: z.enum(['casual', 'numbers', 'question']).optional(),
     /** Each platform variant's revision when the job was created (null = no variant yet). */
     variant_revisions: z.record(z.string(), z.number().int().positive().nullable()),
+    memory_mode: WritingMemoryModeSchema.optional(),
     ...LanguageMarks,
   }),
   z.object({
@@ -496,6 +498,7 @@ export const AiTaskSchema = z.discriminatedUnion('type', [
     continues: z.literal(true).optional(),
     /** QC-268: about how many characters were asked for (`draft`, `continue`). */
     target_chars: z.number().int().positive().optional(),
+    memory_mode: WritingMemoryModeSchema.optional(),
     ...LanguageMarks,
   }),
   z.object({
@@ -573,6 +576,7 @@ export const AiTaskSchema = z.discriminatedUnion('type', [
     title_only: z.boolean().optional(),
     /** Digest of what it writes from: other material later means the work changed. */
     material_hash: z.string().optional(),
+    memory_mode: WritingMemoryModeSchema.optional(),
     ...LanguageMarks,
   }),
 ]);

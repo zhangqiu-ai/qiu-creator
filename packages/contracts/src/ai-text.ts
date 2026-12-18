@@ -23,6 +23,7 @@ const CandidateMarks = {
 };
 import { IdSchema, PlatformSchema, TagSchema } from './entities.js';
 import { MarkdownSchema } from './api.js';
+import { MemoryResultMarks, MemoryUnmetSchema, WritingMemoryModeSchema } from './memory.js';
 import { VariantWarningSchema } from './variants.js';
 
 /**
@@ -49,6 +50,8 @@ const AiRunSchema = {
    * prompt adds to the request. Another scene: 400.
    */
   prompt_id: PromptIdSchema.optional(),
+  /** QC-280: `off` skips author memories for this single run (default: `normal`). */
+  memory_mode: WritingMemoryModeSchema.optional(),
 };
 
 // ---- Platform suggestions ---------------------------------------------------------
@@ -86,12 +89,14 @@ export type PlatformSuggestionsRequest = z.input<typeof PlatformSuggestionsReque
 export const TextCandidateSchema = z.object({
   text: z.string(),
   warnings: z.array(VariantWarningSchema),
+  memory_unmet: z.array(MemoryUnmetSchema).optional(),
 });
 export type TextCandidate = z.infer<typeof TextCandidateSchema>;
 
 export const TagsCandidateSchema = z.object({
   tags: z.array(TagSchema),
   warnings: z.array(VariantWarningSchema),
+  memory_unmet: z.array(MemoryUnmetSchema).optional(),
 });
 export type TagsCandidate = z.infer<typeof TagsCandidateSchema>;
 
@@ -108,6 +113,7 @@ export const PlatformSuggestionsResultSchema = z.object({
     }),
   ),
   ...CandidateMarks,
+  ...MemoryResultMarks,
 });
 export type PlatformSuggestionsResult = z.infer<typeof PlatformSuggestionsResultSchema>;
 
@@ -247,6 +253,7 @@ export const RewriteResultSchema = z.object({
    */
   references: ReferenceChangesSchema.optional(),
   ...CandidateMarks,
+  ...MemoryResultMarks,
 });
 export type RewriteResult = z.infer<typeof RewriteResultSchema>;
 

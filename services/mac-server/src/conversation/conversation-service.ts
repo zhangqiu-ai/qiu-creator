@@ -1,4 +1,11 @@
-import { reportedMemories } from '../memory/prompt.js';
+import { memoryAlias, reportedMemories } from '../memory/prompt.js';
+import {
+  activeRules,
+  checkRules,
+  parseRules,
+  ruleViolationScore,
+  type MemoryViolation,
+} from '../memory/rules.js';
 import type { MemoryService, Turn } from '../memory/service.js';
 import { currentPrincipal } from '../auth/actor-context.js';
 import { randomUUID } from 'node:crypto';
@@ -42,6 +49,7 @@ import {
   type ConversationWriteResult,
   type ExtractPublishDataRequest,
   type ExtractPublishDataResult,
+  type MemoryUnmet,
   type Platform,
   type Prompt,
   type PublishChecklist,
@@ -309,9 +317,23 @@ export class ConversationService {
 
   private toMessage(row: MessageRow, currentRevision: string): ConversationMessage {
     const result = json(ConversationWriteResultSchema, row.result);
+    const showMemory = Boolean(row.reply_to && this.memory && currentPrincipal()?.kind !== 'agent');
+    const traceRef =
+      showMemory && row.reply_to !== null && this.memory !== undefined
+        ? this.memory.hasTrace(row.reply_to) || row.ai_job_id === null
+          ? row.reply_to
+          : `job:${row.ai_job_id}`
+        : null;
+    const omitted = traceRef !== null && this.memory ? this.memory.omitted(traceRef) : 0;
+    const unmet = traceRef !== null && this.memory ? this.memory.unmet(traceRef) : [];
     return {
-      ...(row.reply_to && this.memory && currentPrincipal()?.kind !== 'agent'
-        ? { memory_used: this.memory.used(row.reply_to) }
+      ...(showMemory && row.reply_to && this.memory && traceRef !== null
+        ? {
+            memory_used: this.memory.used(row.reply_to),
+            memory_sent: this.memory.sentUses(traceRef),
+            ...(omitted > 0 ? { memory_omitted: omitted } : {}),
+            ...(unmet.length > 0 ? { memory_unmet: unmet } : {}),
+          }
         : {}),
       id: row.id,
       work_id: row.work_id,
@@ -534,6 +556,9 @@ export class ConversationService {
               ...(req.interface_language === undefined
                 ? {}
                 : { interface_language: req.interface_language }),
+              ...(actor?.kind === 'agent' || req.memory_mode === 'off'
+                ? { memory_mode: 'off' as const }
+                : {}),
             })
           : this.submitReply(workId, { ...req, target: aimed }, provider, base, {
               replyId,
@@ -805,7 +830,18 @@ export class ConversationService {
     };
     const notes = this.memory?.notes(turn);
     const memories = notes?.items ?? [];
-    this.memory?.attach(turn, ctx.job.id, memories);
+    this.memory?.attach(turn, ctx.job.id, memories, [], notes?.omitted ?? 0);
+    const memRules = memories.flatMap((m, n) =>
+      parseRules(m.content, {
+        alias: memoryAlias(n),
+        scope: m.scope,
+        valid_from: m.valid_from,
+        basis: m.basis,
+      }),
+    );
+    const explicitFacts = memories
+      .filter((m) => m.kind === 'fact' && m.basis === 'explicit')
+      .map((m) => m.content);
     // What each field was when the author asked: a field changed since is theirs.
     const asked = new Map(
       PlatformSchema.options.flatMap((p) =>
@@ -899,9 +935,27 @@ export class ConversationService {
     let unmet: Unmet | null = null;
     let stray: Stray | null = null;
     let madeUp = false;
+    let bodyMemUnmet: MemoryUnmet[] = [];
     if (target.kind === 'body') {
       const stopped = (): boolean => ctx.signal.aborted;
       const words = [author.text, this.prompts.wordsOf(library?.id ?? null)].join('\n');
+      const bodyRules =
+        memRules.length === 0
+          ? []
+          : activeRules(memRules, {
+              entry: 'conversation',
+              platform: null,
+              field: 'body',
+              requestText: words,
+            });
+      const memViolationsOf = (r: AiChatResult): MemoryViolation[] => {
+        const text = this.bodyText(base, target, rewritten(r, command !== null));
+        if (text === null || text === '' || bodyRules.length === 0) return [];
+        return checkRules(bodyRules, text, {
+          field: 'body',
+          ...(current.trim() === '' ? {} : { beforeText: current }),
+        });
+      };
       const changesOf = (r: AiChatResult): ReferenceChanges | null => {
         const text = this.bodyText(base, target, rewritten(r, command !== null));
         return text === null || (text === '' && target.scope === 'full')
@@ -963,10 +1017,22 @@ export class ConversationService {
       unmet = unmetOf(result);
       stray = strayIn(result);
       const parts = partsOf(result);
+      let memViolations = memViolationsOf(result);
+      const droppedOf = (r: AiChatResult): string[] => {
+        if (asksToDelete(words) || shortens || current.trim() === '') return [];
+        const text = this.bodyText(base, target, rewritten(r, command !== null));
+        return text === null || text === '' ? [] : droppedParts(current, text);
+      };
+      const firstDropped = memViolations.length > 0 ? droppedOf(result) : [];
       // The part was named, and came back word for word.
       const asIs = passage !== null && leftAsIs(result);
       if (
-        (lost !== null || stray !== null || unmet !== null || parts.length > 0 || asIs) &&
+        (lost !== null ||
+          stray !== null ||
+          unmet !== null ||
+          parts.length > 0 ||
+          asIs ||
+          memViolations.length > 0) &&
         !first.again
       ) {
         const before = this.live.get(reply.id) ?? '';
@@ -976,6 +1042,11 @@ export class ConversationService {
           ...(parts.length === 0 ? [] : [partsLine(parts)]),
           ...(unmet === null ? [] : [unmetRedoLine(unmet)]),
           ...(asIs && stray === null ? [unchangedRedoLine(passage)] : []),
+          ...(memViolations.length === 0
+            ? []
+            : [
+                `上一次的改寫不符合記憶規則：${memViolations.map((v) => v.feedback).join('；')}。從原文重新改寫一次，保留完整內容與原有的圖片、連結，不得整段刪除內容。`,
+              ]),
         ].join('\n\n');
         const redone = await this.redo(ctx, request, command !== null, reply, events, wrong);
         if (stopped()) return result;
@@ -990,7 +1061,15 @@ export class ConversationService {
             lost === null &&
             stray === null &&
             (unusable(redone) ||
-              (parts.length === 0 && !asIs && short(unmetOf(redone)) >= short(unmet)))
+              (memViolations.length > 0 && droppedOf(redone).length > firstDropped.length) ||
+              (parts.length === 0 &&
+                !asIs &&
+                unmet !== null &&
+                short(unmetOf(redone)) >= short(unmet)) ||
+              (parts.length === 0 &&
+                !asIs &&
+                unmet === null &&
+                ruleViolationScore(memViolationsOf(redone)) >= ruleViolationScore(memViolations)))
           ) {
             // The first one may be written and this one may not, or it is no nearer.
             this.live.set(reply.id, before);
@@ -1001,6 +1080,7 @@ export class ConversationService {
             lost = changesOf(result);
             unmet = unmetOf(result);
             stray = strayIn(result);
+            memViolations = memViolationsOf(result);
           }
         }
       }
@@ -1011,7 +1091,7 @@ export class ConversationService {
       const told = [...request.messages.slice(0, -1), { role: 'user', text: author.text }]
         .flatMap((m) => (m.role === 'user' ? [m.text] : []))
         .join('\n');
-      const sources = [title, told, base].join('\n');
+      const sources = [title, told, ...explicitFacts, base].join('\n');
       const blank = base.slice(bodyStart(base)).trim() === '';
       const expands = command?.name === 'expand';
       // Another language has none of the same words to go by.
@@ -1071,8 +1151,10 @@ export class ConversationService {
         if (!madeUp) {
           lost = changesOf(result);
           stray = strayIn(result);
+          memViolations = memViolationsOf(result);
         }
       }
+      bodyMemUnmet = memViolations.map((v) => v.unmet);
     }
 
     // What to write: a command's whole output, or the tool's input.
@@ -1172,6 +1254,7 @@ export class ConversationService {
     }
     const usage = { ...result.usage };
     let marked: Problem | null = null;
+    let variantMemUnmet: MemoryUnmet[] = [];
     if (target.kind === 'variant') {
       const value =
         target.field === 'tags'
@@ -1181,7 +1264,12 @@ export class ConversationService {
           : Array.isArray(rewrite)
             ? rewrite.join('')
             : rewrite;
-      const fitted = await this.extract.fit(ctx, workId, target.platform, target.field, value);
+      const fitted = await this.extract.fit(ctx, workId, target.platform, target.field, value, {
+        rules: memRules,
+        block: notes?.block ?? '',
+        wish: author.text,
+        ...(current.trim() === '' ? {} : { beforeText: current }),
+      });
       const same = (Array.isArray(fitted.value) ? fitted.value.join('\n') : fitted.value).trim();
       if (same === current.trim()) {
         this.finishReply(reply, { status: 'done', text: unchangedLine(label, language) });
@@ -1189,7 +1277,8 @@ export class ConversationService {
         usage.output_tokens += fitted.usage.output_tokens;
         return { ...result, usage };
       }
-      marked = fitted.refused ? null : fitted.violation;
+      marked = fitted.refused || fitted.violation?.kind === 'memory' ? null : fitted.violation;
+      variantMemUnmet = fitted.memoryUnmet;
       usage.input_tokens += fitted.usage.input_tokens;
       usage.output_tokens += fitted.usage.output_tokens;
       rewrite = fitted.value;
@@ -1223,6 +1312,8 @@ export class ConversationService {
         ? this.writeBody(workId, reply, target, base, rewrite, ctx.job.id)
         : await this.writeVariant(workId, reply, target, current, rewrite, ctx.job.id);
     if (outcome.kind === 'written') {
+      const finalMemUnmet = target.kind === 'body' ? bodyMemUnmet : variantMemUnmet;
+      if (finalMemUnmet.length > 0) this.memory?.noteUnmet(author.id, finalMemUnmet);
       this.finishReply(reply, {
         status: 'done',
         text: [
@@ -1394,6 +1485,10 @@ export class ConversationService {
           asked.get(`${p}.${only}`) ===
             JSON.stringify(this.variants.fieldState(reply.work_id, p, only)),
       );
+    const turnMode =
+      reply.reply_to !== null && this.memory?.options(reply.reply_to).memory_mode === 'off'
+        ? ('off' as const)
+        : undefined;
     const request: ExtractPublishDataRequest = {
       platform: platforms[0] ?? 'xiaohongshu',
       targets,
@@ -1405,6 +1500,7 @@ export class ConversationService {
       ...(parsed.data.only_empty ? { only_empty: true } : {}),
       ...(parsed.data.title_only ? { title_only: true } : {}),
       ...(explicit ? { explicit: true } : {}),
+      ...(turnMode === 'off' ? { memory_mode: 'off' as const } : {}),
     };
     // The engine's result is the reply.
     this.live.set(reply.id, '');
@@ -1413,6 +1509,9 @@ export class ConversationService {
         given,
         wish: parsed.data.wish,
       });
+      if (reply.reply_to !== null && (ran.result.memory_unmet?.length ?? 0) > 0) {
+        this.memory?.noteUnmet(reply.reply_to, ran.result.memory_unmet ?? []);
+      }
       this.finishReply(reply, extractEnding(ctx.job.id, ran.result, language));
       return {
         ...said,

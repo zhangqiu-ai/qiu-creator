@@ -331,6 +331,9 @@ export interface CreatorHubServer {
   semanticModel: SemanticModelStore;
   /** 頁間 conversations (QC-208). */
   conversation: ConversationService;
+  memory: MemoryService;
+  text: TextAiService;
+  extract: ExtractAiService;
   /** Remote access through the public relay. */
   relay: RelayService;
 }
@@ -527,6 +530,10 @@ async function buildExclusive(
     new GeminiVideoClient(adapter('gemini')),
     aiOptions.video,
   );
+  // 公眾號 accounts that can take a draft, for the publish checklist.
+  const draftAccounts = () => publishAccounts.list().items.filter((a) => a.relay !== null);
+  // Instantiated before writing AI services so draft/rewrite/suggest/fill can select and trace memories (QC-280).
+  const memory = new MemoryService(db, config.home, pendingRestore !== null);
   const extract = new ExtractAiService(
     ai,
     works,
@@ -534,11 +541,8 @@ async function buildExclusive(
     assets,
     new FillMaterialService(db, works, assets),
     videoAi,
+    memory,
   );
-  // 公眾號 accounts that can take a draft, for the publish checklist.
-  const draftAccounts = () => publishAccounts.list().items.filter((a) => a.relay !== null);
-  // Registers its job executor before the job runner starts (requeued replies).
-  const memory = new MemoryService(db, config.home, pendingRestore !== null);
   const reminders = new ReminderService(db, {
     suspended: () => backups.isRestoring,
     memory: (id) => memory.personal(id),
@@ -549,6 +553,7 @@ async function buildExclusive(
     reminders.forgetMemory(id);
   };
   ai.beforeDispatch = (id) => memory.canSend(id);
+  ai.decorateJob = (job) => memory.decorateJob(job);
   const bot = new BotService({
     reminders,
     memory,
@@ -1090,13 +1095,8 @@ async function buildExclusive(
     }),
   );
   registerAiImageRoutes(app, images, ai, idempotency, signer, tokens);
-  registerAiTextRoutes(
-    app,
-    new TextAiService(ai, works, variants, prompts),
-    ai,
-    idempotency,
-    extract,
-  );
+  const text = new TextAiService(ai, works, variants, prompts, memory);
+  registerAiTextRoutes(app, text, ai, idempotency, extract);
   registerBotRoutes(app, bot);
   registerMemoryRoutes(app, memory, reminders);
   registerConversationRoutes(app, conversation);
@@ -1161,6 +1161,9 @@ async function buildExclusive(
     publishAccounts,
     publications,
     conversation,
+    memory,
+    text,
+    extract,
     relay,
   };
 }

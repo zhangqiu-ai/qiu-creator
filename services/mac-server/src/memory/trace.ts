@@ -27,6 +27,7 @@ export interface TraceItem {
   id: string;
   revision: string;
   title: string;
+  alias: string | null;
   /** Given to the model and used, not only given. */
   used: boolean;
 }
@@ -131,6 +132,16 @@ export class MemoryTraces {
     return this.rows('job_id', jobId).map((row) => this.load(row));
   }
 
+  /** Merge extra fields (such as `omitted` or `unmet`) into the latest trace context of `ref`. */
+  patchContext(ref: string, patch: Partial<MemoryOptions>): void {
+    const row = this.rows('ref', ref).at(-1);
+    if (row === undefined) return;
+    const current = JSON.parse(row.context) as MemoryOptions;
+    this.db
+      .prepare('UPDATE memory_traces SET context=? WHERE id=?')
+      .run(JSON.stringify({ ...current, ...patch }), row.id);
+  }
+
   /**
    * A memory was forgotten, corrected or lost its source. Every request it was
    * given to holds its words and is redacted; only the turns that used it leave
@@ -208,7 +219,7 @@ export class MemoryTraces {
       blocked: row.blocked === 1,
       items: this.db
         .prepare<[number], Omit<TraceItem, 'used'> & { used: number }>(
-          `SELECT kind,target_id id,revision,title,used FROM memory_trace_items
+          `SELECT kind,target_id id,revision,title,alias,used FROM memory_trace_items
            WHERE trace_id=? ORDER BY rowid`,
         )
         .all(row.id)

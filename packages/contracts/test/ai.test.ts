@@ -27,6 +27,14 @@ import {
   SendConversationMessageRequestSchema,
   ExtractPublishDataResultSchema,
   ExtractPublishDataRequestSchema,
+  MemoryItemSchema,
+  MemoryRuleSchema,
+  MemoryStateSchema,
+  MemoryUnmetSchema,
+  PlatformSuggestionsRequestSchema,
+  PlatformSuggestionsResultSchema,
+  RewriteRequestSchema,
+  RewriteResultSchema,
   estimateTokens,
   SetAiKeyRequestSchema,
   classifyModelKind,
@@ -502,5 +510,137 @@ describe('AI filling contracts (QC-266)', () => {
     expect(parse({ name: 'extract' })).toBe(false);
     expect(parse({ name: 'extract', platforms: ['douyin'], only_empty: true })).toBe(true);
     expect(parse({ name: 'polish', platforms: ['douyin'] })).toBe(false);
+  });
+});
+
+describe('Memory v3 S3 writing contracts (QC-280)', () => {
+  const id = '00000000-0000-4000-8000-000000000001';
+
+  it('accepts optional memory_mode on writing requests and memory marks on writing results', () => {
+    expect(
+      RewriteRequestSchema.parse({ provider: 'openai', mode: 'draft', memory_mode: 'off' })
+        .memory_mode,
+    ).toBe('off');
+    expect(
+      RewriteRequestSchema.parse({ provider: 'openai', mode: 'continue', memory_mode: 'normal' })
+        .memory_mode,
+    ).toBe('normal');
+    expect(
+      RewriteRequestSchema.safeParse({
+        provider: 'openai',
+        mode: 'polish',
+        memory_mode: 'read_only',
+      }).success,
+    ).toBe(false);
+    expect(
+      PlatformSuggestionsRequestSchema.parse({ provider: 'openai', memory_mode: 'off' })
+        .memory_mode,
+    ).toBe('off');
+    expect(
+      ExtractPublishDataRequestSchema.parse({
+        platform: 'xiaohongshu',
+        provider: 'openai',
+        memory_mode: 'off',
+      }).memory_mode,
+    ).toBe('off');
+
+    const sent = [{ id, revision: '1', kind: 'memory' as const, title: '標題不超過 18 字' }];
+    const unmet = [MemoryUnmetSchema.parse({ content: '標題最多 18 字', actual: 21, limit: 18 })];
+
+    expect(
+      RewriteResultSchema.parse({
+        type: 'rewrite',
+        source_revision: id,
+        text: '改寫後',
+        range: { start: 0, end: 3 },
+        full_markdown: '改寫後',
+        memory_sent: sent,
+        memory_unmet: unmet,
+        memory_omitted: 2,
+      }).memory_omitted,
+    ).toBe(2);
+
+    expect(
+      PlatformSuggestionsResultSchema.parse({
+        type: 'platform_suggestions',
+        platforms: [
+          {
+            platform: 'xiaohongshu',
+            titles: [
+              {
+                text: '這是一個超過十八個字的小紅書標題候選範例',
+                warnings: [],
+                memory_unmet: unmet,
+              },
+            ],
+          },
+        ],
+        memory_sent: sent,
+        memory_unmet: unmet,
+        memory_omitted: 0,
+      }).memory_sent,
+    ).toEqual(sent);
+
+    expect(
+      ExtractPublishDataResultSchema.parse({
+        type: 'platform_extract',
+        platform: 'xiaohongshu',
+        before_revision: 0,
+        fields: [
+          {
+            field: 'title',
+            status: 'written',
+            reason: null,
+            revision: 1,
+            error_code: null,
+            memory_unmet: unmet,
+          },
+        ],
+        cover_choice: null,
+        memory_sent: sent,
+        memory_unmet: unmet,
+        memory_omitted: 1,
+      }).fields[0]?.memory_unmet,
+    ).toEqual(unmet);
+  });
+
+  it('validates MemoryRuleSchema, MemoryItemSchema.rules and MemoryStateSchema.failed', () => {
+    const rule = MemoryRuleSchema.parse({
+      alias: 'M1',
+      platform: 'xiaohongshu',
+      field: 'title',
+      scope: 'personal',
+      date: '2026-12-01',
+      kind: 'max',
+      value: 18,
+    });
+    const item = MemoryItemSchema.parse({
+      id,
+      revision: 1,
+      scope: 'personal',
+      scope_id: null,
+      content: '小紅書標題控制在 18 字以內',
+      kind: 'constraint',
+      basis: 'explicit',
+      status: 'active',
+      valid_from: '2026-12-01T00:00:00.000Z',
+      valid_until: null,
+      sources: [],
+      rules: [rule],
+    });
+    expect(item.rules).toEqual([rule]);
+    expect(
+      MemoryStateSchema.parse({
+        items: [item],
+        views: [],
+        policies: [],
+        pending: 0,
+        failed: 2,
+        background: false,
+        backfill: false,
+        quarantined: false,
+        usage: { runs: 0, elapsed_ms: 0, cost: 0 },
+      }).failed,
+    ).toBe(2);
   });
 });
