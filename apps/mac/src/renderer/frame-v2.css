@@ -34,13 +34,14 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   margin-left: auto;
   padding-left: 8px;
   -webkit-app-region: no-drag;
 }
-:root[data-shell='v2'] .v2-top__end[hidden] {
-  display: none;
+:root[data-shell='v2'] .v2-top__end > div:not([hidden]) {
+  display: flex;
+  align-items: center;
 }
 /* The traffic lights, the sidebar toggle and ‹ › sit in the sidebar's first row; in the
    52 px rail they run on into this bar, which starts after them. */
