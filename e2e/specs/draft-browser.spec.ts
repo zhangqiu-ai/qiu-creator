@@ -2,7 +2,8 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { buffer } from 'node:stream/consumers';
 import { createClient } from '../../packages/api-client/src/index.js';
-import { startConfirmedDraft } from '../../apps/mobile/src/lib/browserDraft.js';
+import { browserPlatform, startConfirmedDraft } from '../../apps/mobile/src/lib/browserDraft.js';
+import { checklistRows } from '../../apps/mobile/src/lib/publishGaps.js';
 import { expect } from '@playwright/test';
 import { test, type Desktop } from '../fixtures/desktop.js';
 import { switchToV2 } from '../fixtures/shell.js';
@@ -145,6 +146,19 @@ async function fixture(desktop: Desktop, scenario: Scenario) {
       });
       const phone = createClient({ baseUrl, token });
       const platform = wx ? 'wechat_mp' : 'xiaohongshu';
+      if (scenario === 'phone-wechat') {
+        const { items } = await phone.variants.checklist(work.id, platform);
+        expect(items).toContainEqual(
+          expect.objectContaining({ id: 'account', code: 'no_account' }),
+        );
+        const rows = checklistRows(
+          items,
+          work.type,
+          browserPlatform(work.type, platform) === 'wechat_mp',
+        );
+        expect(rows.map((item) => item.id)).toContain('body');
+        expect(rows.map((item) => item.id)).not.toContain('account');
+      }
       const status = () => phone.browserDrafts.latest(work.id, platform);
       await expect.poll(async () => (await status()).online).toBe(true);
       const version = {

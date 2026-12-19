@@ -38,6 +38,7 @@ export interface PublishChecklistCardProps {
   platform: Platform;
   /** A video lists no 正文 row. */
   workType?: string | undefined;
+  separateRelayAccount?: boolean;
   /** Optional pre-fetched checklist; if omitted, fetched from `client.variants.checklist`. */
   checklist?: PublishChecklist | null;
   /** Change this value to re-fetch after platform fields are updated. */
@@ -135,6 +136,7 @@ export function PublishChecklistCard({
   workId,
   platform,
   workType,
+  separateRelayAccount,
   checklist: externalChecklist,
   refreshKey,
   onJumpToAdapt,
@@ -174,21 +176,19 @@ export function PublishChecklistCard({
     void loadChecklist();
   }, [loadChecklist, refreshKey, changeEpoch]);
 
-  useEffect(() => {
-    if (hasAutoExpanded || checklist === null) return;
-    if (checklist.counts.blocking > 0) {
-      setExpanded(true);
-    }
-    setHasAutoExpanded(true);
-  }, [checklist, hasAutoExpanded]);
-
-  const rows = checklistRows(checklist?.items ?? [], workType ?? '');
+  const rows = checklistRows(checklist?.items ?? [], workType ?? '', separateRelayAccount);
   const summary = checklistGaps(rows, workType ?? '');
   const blockingCount = summary.blocking;
   const suggestionCount = rows.filter(
     (i) => i.level === 'suggestion' || i.level === 'unverified',
   ).length;
   const allReady = checklist !== null && blockingCount === 0 && summary.gaps === 0;
+
+  useEffect(() => {
+    if (hasAutoExpanded || checklist === null) return;
+    if (blockingCount > 0) setExpanded(true);
+    setHasAutoExpanded(true);
+  }, [checklist, hasAutoExpanded, blockingCount]);
 
   const iconForLevel = (
     level: CheckLevel,
@@ -348,7 +348,7 @@ export function PublishChecklistCard({
               item.field ?? (ITEM_FIELD_KEYS[item.id] === undefined ? 'body' : null);
             const canJump =
               item.level !== 'ok' && jumpField !== null && onJumpToAdapt !== undefined;
-            const isLast = idx === checklist.items.length - 1;
+            const isLast = idx === rows.length - 1;
             return (
               <View
                 key={item.id}

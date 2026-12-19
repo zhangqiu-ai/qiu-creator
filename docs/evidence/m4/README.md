@@ -21,7 +21,7 @@
 ## iPhone 與 iPad
 
 1. Mac 保持新版介面開啟，先從地球圖示進入後台並核對登入帳號。首次安裝不沿用測試用的登入分區。前一篇留有「已核對」時，先核對並手動開回後台首頁或空白新稿。不要關閉、最小化或切換編輯器。
-2. 在配對裝置打開作品的「發布」頁，選「公眾號」或「小紅書」。用「由 Mac 存入…草稿箱」的「核對並存草稿」，確認標題、版本與目標。公眾號原有的 Cloudflare 中轉是另一項功能。內嵌瀏覽器不使用該路徑，也不會自動轉用它。
+2. 在配對裝置打開作品的「發布」頁，選「公眾號」或「小紅書」。用「由 Mac 存入…草稿箱」的「核對並存草稿」，確認標題、版本與目標。公眾號原有的 Cloudflare 中轉是另一項功能。內嵌瀏覽器不使用該路徑，也不會自動轉用它。公眾號文章的中轉帳號狀態只顯示在中轉卡，不列入瀏覽器存稿的缺項。
 3. 確認後 Mac 打開作品與右側後台，裝置顯示進度，可停止。Mac 未連線時不留待送工作。重返頁面只查詢最近一次結果。裝置不能取得網站 Cookie、操控任意頁面或發布。小紅書草稿可能只在這台 Mac 的本機分區。發表前本人核對圖片、封面裁切與平台欄位。
 4. 停止、驗證失敗或結果不明時，先到 Mac 檢查網頁與草稿箱。取消不會刪除已傳到網站的圖片或稿件。服務重啟後不重派任務，已知請求的冪等鍵仍受保護。任務記錄只保留在本次服務的記憶體中，最多 256 筆。
 
@@ -56,6 +56,12 @@ Mac Vitest 共 104 檔 931/931（負載 7.19），i18n 33/33（負載 9.32）。
 
 配對裝置透過與手機共用的確認邏輯呼叫測試 Mac 服務，由真實 Electron 介面開啟對應作品與側欄，送到本機假站。核對兩站圖文、封面、唯一存稿、手機取回結果與停止，以及假站拒收第二張圖、瀏覽器仍顯示本地預覽時不得存稿。這個 Playwright 測試使用裝置權限，沒有模擬原生觸控。起跑負載 5.03，一般和動效各 13/13，零失敗、零跳過、零重試通過。手機單測 610/610，i18n 33/33，後端、權限及 MCP 等針對性測試 54/54。實站結果見上方單獨紀錄。
 
+### 移動端原生畫面與中轉帳號
+
+Playwright 無法直接驅動 React Native 原生控制項。補充用獨立模擬器、開發宿主與測試配對啟動程式，連臨時服務並模擬 Mac 進度回報。[iPhone 小紅書確認](iphone-confirm.png)是高負載時的畫面紀錄，不計入正式通過數。[iPad 公眾號結果](ipad-result.png)復驗起跑負載 14.01，實際切換平台、確認、等待及讀回結果。均為合成作品，無平台網路操作，未驗實機。
+
+曾在公眾號瀏覽器存稿成功時同時看見中轉帳號缺失的紅色警告。現將該狀態留在中轉卡。Playwright 的手機公眾號案例以無中轉帳號的實際裝置權限查清單，核對仍有正文、無中轉帳號阻擋，再交給 Electron 對本機假站存稿。起跑負載 10.73，一般與動效各 1/1，零跳過與重試。手機單測 611/611、移動端與 E2E 型別、改動檔案 ESLint 和 Prettier 通過，起跑負載 13.61。
+
 ## 設計依據
 
-設計參考庫 `df827a3`。搜尋「內嵌瀏覽器、右側瀏覽器、等待與進度、Agent 動作、接管」。[瀏覽器概念卡](/Users/feature/code/qiuge-design/cases/codex-inline-browser-task-preview/case.md)用於原稿與網頁並列、展寬和接手。[等待狀態卡](/Users/feature/code/qiuge-design/cases/kubai-999-017-waiting-states/case.md)與[動作可見性模式](/Users/feature/code/qiuge-design/patterns/agent-action-visibility-control.md)用於呈現實際步驟、停止和未確認結果。概念卡只作互動參考。手機新增操作沿用既有發布卡與原生確認。再查「等待、進度、確認、跨裝置、草稿箱」，參考上述動作可見性與[預覽後存草稿](/Users/feature/code/qiuge-design/cases/wechat-format-preview-before-publish/case.md)，在同頁保留狀態和停止操作。VoiceOver 未驗。
+設計參考庫 `df827a3`。搜尋「內嵌瀏覽器、右側瀏覽器、等待與進度、Agent 動作、接管」。[瀏覽器概念卡](/Users/feature/code/qiuge-design/cases/codex-inline-browser-task-preview/case.md)用於原稿與網頁並列、展寬和接手。[等待狀態卡](/Users/feature/code/qiuge-design/cases/kubai-999-017-waiting-states/case.md)與[動作可見性模式](/Users/feature/code/qiuge-design/patterns/agent-action-visibility-control.md)用於呈現實際步驟、停止和未確認結果。概念卡只作互動參考。手機新增操作沿用既有發布卡與原生確認。再查「等待、進度、確認、跨裝置、草稿箱」，參考上述動作可見性與[預覽後存草稿](/Users/feature/code/qiuge-design/cases/wechat-format-preview-before-publish/case.md)，在同頁保留狀態和停止操作。另查「feedback、帳號、設定」，依[狀態與對象](/Users/feature/code/qiuge-design/patterns/setup-state-separation.md)把中轉帳號狀態留在自己的卡片。VoiceOver 未驗。

@@ -2640,6 +2640,7 @@ export function WorkDetailScreen({
                   workId={work.id}
                   platform={platform}
                   workType={work.type}
+                  separateRelayAccount={browserSite === 'wechat_mp' && activeVariant !== null}
                   refreshKey={checklistRefreshKey}
                   onJumpToAdapt={handleJumpToAdapt}
                   inPlace

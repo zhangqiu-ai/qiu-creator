@@ -4,8 +4,13 @@ import type { PublishCheckItem } from '@qiu-creator/contracts';
 export function checklistRows<T extends { id: string }>(
   items: readonly T[],
   workType: string,
+  separateRelayAccount = false,
 ): T[] {
-  return workType === 'video' ? items.filter((i) => i.id !== 'body') : [...items];
+  // The relay card owns its account status when browser delivery is available.
+  return items.filter(
+    (i) =>
+      !(workType === 'video' && i.id === 'body') && !(separateRelayAccount && i.id === 'account'),
+  );
 }
 
 /** 抖音 and 視頻號 call their summary 「描述」. */
