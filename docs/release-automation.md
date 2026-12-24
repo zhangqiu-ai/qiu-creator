@@ -63,12 +63,14 @@ gh workflow run release-testflight.yml -R zhangqiu-ai/qiu-creator \
 
 可選參數：
 
-- `-f group="<group_id 或群組名稱>"`：自動分發至指定 TestFlight 測試群組（留空則僅上傳並填寫測試說明）。
+- `-f group="<group_id 或群組名稱>"`：自動分發至指定 TestFlight 測試群組（留空則只上傳，測試說明會略過）。
 - `-f locale="zh-Hans"`：測試說明語系（預設 `zh-Hans`）。
 - `-f build_number="42"`：手動指定 `CFBundleVersion`（留空則自動使用 `asc builds next-build-number` 的結果）。
 - `-f sync_build_number=true`：上傳完成後自動將新的 `buildNumber` 寫回 `apps/mobile/app.json` 並推送到該分支。
 
 ### 本機 asc 工作流（`apps/mobile/.asc/workflow.json` 的 `testflight_internal`）
+
+這是手動發版的另一條路；上面的 GitHub workflow 走的是 `deploy/mobile-testflight.sh`。
 
 - build 號：`resolve_next_build` 向 App Store Connect 取下一號，`prebuild` 以環境變數 `QC_IOS_BUILD_NUMBER` 傳給 [`apps/mobile/app.config.ts`](../apps/mobile/app.config.ts)，覆寫 `app.json` 的 `ios.buildNumber`。原因：Expo prebuild 會把 `buildNumber` 當字面值寫進 `Info.plist` 的 `CFBundleVersion`，封存時的 `CURRENT_PROJECT_VERSION` 覆寫不會生效（2026-12-14 實際被 Apple 以「bundle version must be higher」拒收）。
 - `verify_archive`：封存完、匯出前核對封存內 `CFBundleVersion` 等於預期，不一致即失敗，不會往下上傳。

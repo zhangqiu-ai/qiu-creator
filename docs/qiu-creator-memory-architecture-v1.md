@@ -1,5 +1,7 @@
 # 秋哥創作台記憶架構設計提案
 
+> **歷史文件。** 2026-12-12 的研究提案，已由[記憶 v3 方案](qiu-creator-memory-architecture-v3.md)取代。
+
 版本：v1.0  
 查核日期：2026-12-12（America/Los_Angeles）  
 適用專案：zhangqiu-ai/qiu-creator  

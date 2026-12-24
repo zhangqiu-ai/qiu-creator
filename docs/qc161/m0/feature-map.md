@@ -1,5 +1,7 @@
 # QC-161 M0 功能映射表（方案 3.2）
 
+> **歷史文件（QC-161）。** 當時的紀錄，不再更新。現行資料見[文件索引](../../README.md)。
+
 - 基準：origin/main `8e78086`；方案 [qiu-creator-UI-UX-optimization.md](../../qiu-creator-UI-UX-optimization.md) 3.1、4.1、5、6.1、9.1、11.3；[決策記錄](../../decisions.md) 2026-11-30。
 - 縮寫：`R/` = `apps/mac/src/renderer/`；`S/` = `services/mac-server/src/`；`main/` = `apps/mac/src/main/`。e2e 在 `e2e/specs/`，unit 在 `apps/mac/test/`（另註明套件）。
 - 每一列的逐項證據（檔案:行、API、i18n 鍵）在 [inventory/](inventory/) 四份盤點裡：

@@ -1,5 +1,7 @@
 # v2 動效清單（QC-182）
 
+> **歷史文件（QC-161）。** 當時的紀錄，不再更新。現行資料見[文件索引](../README.md)。
+
 使用者 2026-12-02：「我發現UX的動效設計很缺乏，畫面變化起來很突兀，沒有柔和平滑的感覺，是沒有應用動畫嗎？」
 
 查證：v1 有 QC-065 的完整動效系統（`packages/design-tokens` 的 `duration`／`easing`／`spring`／`motionDistance`／`motionScale`，`apps/mac/src/renderer/motion.tsx`、`motion-mode.ts`、`dnd-motion.ts`、`sidebar-morph.ts`），但 QC-161 新寫的 v2 外框沒有接上：`frame-v2.css`、`shell-v2.css`、`work-frame-v2.css`、`editor-v2.css` 沒有任何 transition 或 animation（`pages-v2.css` 只有 1 處）。

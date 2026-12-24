@@ -1,5 +1,7 @@
 # iPhone Bot 對話頁：對齊 ChatGPT App 手感（規格）
 
+> **歷史文件。** 2026-12-14 的一次性規格。現行規則見 [DESIGN.md](../../../../DESIGN.md)。
+
 2026-12-14 總監整理。參考圖放在 `ref/`：
 - `chatgpt-*` 是 ChatGPT iOS App；
 - `ours-*` 是 qiu-creator 目前的版本（基線 `origin/main` 7a89643e）。

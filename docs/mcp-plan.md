@@ -76,6 +76,8 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 | 平台 | `variant_update`（標題、摘要／描述、封面與裁切框、圖片順序、標籤；公眾號另有排版主題 `layout_theme`，QC-136、QC-138）、`variant_revert`、`variants_apply`（QC-138；`mode`／`dry_run` 是 QC-161）、`variants_undo`（QC-161） | write |
 | 平台（讀） | `variant_checklist`：發布檢查，每項的層級與被擋的交付動作（QC-161） | read |
 
+上表是初版清單；之後新增的工具（例如 `agent_status_report`、`proposals_list`、`jobs_list`、`work_restore_revision`、`project_delete`）以 `packages/agent-sdk/mcp/tools.ts` 為準，目前共 51 個。
+
 **MCP resources：** `creatorhub://works/{id}`（Markdown 原文）、`creatorhub://projects`、`creatorhub://platforms/{platform}/rules`。
 
 **MCP prompts（範例）：** 「把這批素材整理成一篇小紅書筆記」「把這篇文章歸到合適的項目」。
@@ -202,9 +204,11 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 ## 18. 不在這次範圍
 
 - 公網或遠端存取（第二期經 Tailscale）。
-- 代為發布到平台（M4，只保留介面）。
+- 代為發布到平台，以及 M4 的內嵌瀏覽器存草稿：只由使用者在 App 裡發起，不提供 MCP 工具。
 - 刪除使用者資料的永久性操作，以及備份、金鑰相關工具。
 
 ## 創作 Bot 與外部 Agent 的邊界
+
+`/api/v1/bot/*`（含簡報與定期工作）、記憶與提醒路由全部不提供給外部 Agent，逐條列在 `coverage.ts`。
 
 共用對話承載作者跨作品的私人指示，且可啟動付費 AI 和直接寫入。因此 `GET /api/v1/bot/tasks`、`POST /api/v1/bot/tasks`、`POST /api/v1/bot/tasks/:id/cancel` 只給主端和已配對裝置。三個端點明列於 `packages/agent-sdk/mcp/coverage.ts` 的排除清單。撤回作者訊息（`DELETE /api/v1/bot/tasks/:id/text`）和刪除回覆（`DELETE …/reply`）也列在排除清單：刪除對話是使用者在介面上手動做的，不交給外部 Agent。外部 Agent 保留原有分權工具，不能靠讀寫作品的權限繼承作者的交辦權限。

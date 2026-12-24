@@ -1,6 +1,6 @@
 # 手機經公網中轉連到 Mac：設計方案
 
-狀態：使用者 2026-12-15 核准第 11 節的推薦（第 5 項 Face ID 鎖不在這次範圍），施工中。依據是 [AGENTS.md](../AGENTS.md) 的「網路」規則和[決策記錄](decisions.md) 2026-12-15 條目。
+狀態：使用者 2026-12-15 核准第 11 節的推薦（第 5 項 Face ID 鎖不在這次範圍）。服務端與手機端已合併；下文是設計方案，現行行為見[架構](architecture.md)的「公網中轉入口」。實機各步的驗收狀態以 `.tasks` 為準。依據是 [AGENTS.md](../AGENTS.md) 的「網路」規則和[決策記錄](decisions.md) 2026-12-15 條目。
 
 已知環境（使用者 2026-12-15 確認）：中轉機 2 vCPU、2 GiB 記憶體、3 Mbps 頻寬（約 375 KB/s），與現有網站共用；iPhone 和 Mac 都使用 Shadowrocket。
 
@@ -400,7 +400,7 @@ ECS 的 3 Mbps 是出站總量。**下載（ECS → 手機）和上傳（ECS →
 
 改位址時要支援 base URL 帶路徑前綴。現有的 `rewriteRequestOrigin` 只換主機，會把舊前綴重複帶進新網址，必須改成以邏輯路徑組合。
 
-**現有缺陷，會直接影響這項工作：** `rewriteMediaOrigin` 只改寫 `/api/v1/` 開頭的網址，但伺服器發出的簽名媒體都在 `/media/v1/`（`SIGNED_MEDIA_PREFIX`），所以切換路線後，已載入的作品媒體仍指向舊位址。現有測試用的是不存在的 `/api/v1/media/signed`，沒抓到。放在階段 3a 修，也可以提前單獨修。
+**設計當時的缺陷（已修，見 `apps/mobile/src/lib/endpointRouter.ts`）：** `rewriteMediaOrigin` 只改寫 `/api/v1/` 開頭的網址，但伺服器發出的簽名媒體都在 `/media/v1/`（`SIGNED_MEDIA_PREFIX`），所以切換路線後，已載入的作品媒體仍指向舊位址。現有測試用的是不存在的 `/api/v1/media/signed`，沒抓到。放在階段 3a 修，也可以提前單獨修。
 
 ### 8.2 App 發現延遲異常時的提示
 

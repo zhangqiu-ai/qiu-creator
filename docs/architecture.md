@@ -14,10 +14,10 @@
             │         ▼            ▼                                   │
             │   SQLite（WAL）   ~/CreatorHub/library/…（.md、素材、快照）│
             └──────────────────────────────────────────────────────────┘
- iPhone／iPad ──區網或 Tailscale + 權杖──► 同一個 HTTP API（公網中轉施工中，見 mobile-relay-plan.md）
+ iPhone／iPad ──區網或 Tailscale + 權杖──► 同一個 HTTP API（公網中轉已實作、預設關閉，見下文「公網中轉入口」）
 ```
 
-- **Mac 是唯一權威內容源。** 所有用戶端（Electron、CLI、未來的 MCP 與行動端）只透過 HTTP API 讀寫，不直接開資料庫或寫內容檔案。
+- **Mac 是唯一權威內容源。** 所有用戶端（Electron、CLI、MCP 與行動端）只透過 HTTP API 讀寫，不直接開資料庫或寫內容檔案。
 - **服務與 UI 解耦。** mac-server 是獨立 Node 行程，由 launchd 啟動與重啟（範本在 `deploy/launchd/`）；關掉 Electron 不影響 API。
 - **程式預設只監聽 `127.0.0.1`。** 安裝的 launchd 服務預設 `CREATORHUB_HOST=0.0.0.0`，供同區網的 iPhone／iPad 連線；這個 listener 不對公網開放。
 
@@ -28,7 +28,8 @@
 | `packages/contracts` | Zod 4 契約：第三章全部實體（Work、Asset、WorkAsset、PlatformVariant、Revision、ImportJob、AIJob）與第四章 API DTO、統一錯誤格式、平台列舉 | zod |
 | `packages/domain` | 純函式：sha256 內容雜湊、revision 衝突判定與 `If-Match` 解析、檔名／路徑安全、HTTP Range 解析 | 無 |
 | `packages/api-client` | 型別安全的 fetch 用戶端（base URL + Bearer 權杖），回應以契約驗證；409 時帶出 `currentRevision` | contracts |
-| `packages/agent-sdk` | `creatorhub` CLI（`works create`、`works list [--trash]`、`works delete`／`restore`／`batch`、`works list --project/--unassigned`、`projects list`／`create`／`add`／`remove`），只走 api-client；`mcp/` 預留 | api-client、commander |
+| `packages/agent-sdk` | `creatorhub` CLI（`works create`、`works list [--trash]`、`works delete`／`restore`／`batch`、`works list --project/--unassigned`、`projects list`／`create`／`add`／`remove`），只走 api-client；`mcp/` 是 stdio MCP 伺服器（`creatorhub mcp`） | api-client、commander |
+| `apps/mobile` | iPhone／iPad App（Expo／React Native），只走鑑權 API | api-client、contracts、design-tokens、i18n、platform-icons、platform-preview |
 | `services/mac-server` | Fastify 服務、SQLite、檔案系統、OpenAPI | contracts、domain |
 | `apps/mac` | Electron Mac App（見下節） | api-client、contracts、design-tokens、i18n、markdown-editor-web、platform-preview |
 | `packages/markdown-editor-web` | MDXEditor 視覺模式 + `<textarea>` 原始碼模式；可能有損語法偵測與原文保護；不依賴 Electron，第二期可嵌進 WebView | @mdxeditor/editor、mdast 工具、i18n |
@@ -77,7 +78,7 @@ renderer（React，sandbox，無 Node）
 - **上傳（QC-012）。** 由主程序的 `UploadManager`（`src/main/uploads.ts`）執行，直接從磁碟讀檔，大影片不經 renderer、不整檔進記憶體：32 MB 以內走單次上傳，更大走 tus，每塊 8 MB，用 `fh.read` 依偏移讀取。上傳網址留在記憶體，取消或斷線後「繼續」會先 HEAD 取得已確認的偏移再續傳；服務拒收（類型、大小）就丟掉上傳網址，重試時從頭開始。同時最多 2 個。檔案來源只有兩種：主程序的系統檔案選擇器，或拖放的 `File` 物件（preload 用 `webUtils.getPathForFile` 取路徑），renderer 無法自己指定路徑。上傳清單只存在這次 App 執行期間，與服務端的匯入任務合併顯示在「匯入任務」。
 - **縮圖與媒體（QC-012）。** `qc-asset://thumbnail/<id>` 與 `qc-asset://stream/<id>` 由主程序的 protocol handler 帶上權杖向服務取得；串流只轉送單一 `bytes=` Range、不緩衝，影片可以跳轉。只接受 UUID 形式的 id，CSP 的 `img-src` 與 `media-src` 加上 `qc-asset:`。renderer 一律透過 `assetMediaUrl()` 取得媒體 URL，QC-010 改用簽名 URL 時只換這個函式。
 - **在 Finder 顯示、資料夾選擇、剪貼簿。** renderer 只傳素材或掛載的 id，主程序向服務查出路徑再顯示（素材路徑必須在 `CREATORHUB_HOME` 內）；掛載資料夾用系統資料夾選擇器；複製雜湊與權杖走主程序的 `clipboard`（renderer 的權限請求一律拒絕）。
-- **頁面（QC-012）。** 素材庫（網格、類型篩選、檔名搜尋、檢視器、拖放上傳）、匯入任務（URL 匯入任務加本次上傳，依狀態篩選，在原列重試／取消／繼續，重複內容標「已存在」並可沿用原素材；右欄 Agent 權杖，明文只在建立後顯示一次，撤銷前確認）、設定（服務狀態與即時更新連線、托管目錄、外部掛載的新增、重新掃描、卸載與重新掛載）。設定頁不放服務啟停、備份、AI 金鑰、Tailscale 與裝置配對：前兩者沒有 API，AI 金鑰是 M3，後兩者是第二期。
+- **頁面（QC-012）。** 素材庫（網格、類型篩選、檔名搜尋、檢視器、拖放上傳）、匯入任務（URL 匯入任務加本次上傳，依狀態篩選，在原列重試／取消／繼續，重複內容標「已存在」並可沿用原素材；右欄 Agent 權杖，明文只在建立後顯示一次，撤銷前確認）、設定（服務狀態與即時更新連線、托管目錄、外部掛載的新增、重新掃描、卸載與重新掛載）。設定頁之後加入了 AI 服務、手機配對、外出連線與備份與還原；仍不放服務啟停。
 - **編輯器插入素材（QC-039，PT-20261119-001）。**
   - **入口**：標頭「插入」選單、空行輸入 `/`、右側素材抽屜（⌘⇧I，搜尋、全部圖片／本作品、點選或方向鍵加 ↩ 插入、拖進文中）、從 Finder 拖入、⌘V 貼上圖片、⌘⇧U 上傳圖片。視覺與原始碼兩種模式都支援。
   - **流程**：每條路都一樣——先由服務 `POST /works/:id/media/attach` 把素材複製進作品自己的 `assets/` 並建立連結，再由編輯器把 `![alt](src)` 插成獨立的區塊，作品走一般的 `base_revision` 存檔。
@@ -165,7 +166,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 
 ## SQLite schema
 
-遷移在 `services/mac-server/src/db/migrations.ts`，**只能新增**：執行器記錄每個遷移的 sha256，已套用的遷移內容被改動、或資料庫有本版本不認得的遷移時，服務拒絕啟動。
+遷移在 `services/mac-server/src/db/migrations.ts`（目前到 `0038_memory_traces_v3`；下面只說明部分遷移，完整清單以該檔為準），**只能新增**：執行器記錄每個遷移的 sha256，已套用的遷移內容被改動、或資料庫有本版本不認得的遷移時，服務拒絕啟動。
 
 `0001_initial_schema` 建立：`works`、`revisions`、`assets`、`work_assets`、`platform_variants`（每作品每平台唯一）、`import_jobs`（`idempotency_key` 唯一）、`ai_jobs`（含 `cache_key`），以及 FTS5 虛擬表 `works_fts`（title、tags、body，`trigram` 分詞器）。搜尋 3 字以上走 FTS（支援中文子字串），1–2 字退回 `LIKE`。QC-068 起改為比對 fold 過的文字，見「搜尋比對（QC-068）」。
 
@@ -374,6 +375,10 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 - **錯誤格式：** `{"error":{"code","message","details?"}}`，`code` 見 contracts 的 `ErrorCodeSchema`。
 - **衝突：** `base_revision`／`If-Match` 與目前 revision 不同 → 409，`details.current_revision` 帶目前版本，不寫入任何東西。兩者都沒帶 → 428。`If-Match: *` 不被接受為前置條件。
 - **Range：** 單一區段 `bytes=a-b`、`a-`、`-n` 回 206 與 `Content-Range`；超出範圍回 416 與 `Content-Range: bytes */size`；多區段與格式錯誤依 RFC 回整檔 200。
+
+## 內嵌瀏覽器存草稿（M4）
+
+Mac v2 在作品右側的內嵌瀏覽器（`apps/mac/src/main/draft-*.ts`）把公眾號文章、小紅書圖文存成草稿，不按發布。手機與 iPad 只能交付要求，由開著的 Mac 領取執行；任務只存記憶體，服務重啟後不重派（`publishing/browser-drafts.ts`）。設計與實站紀錄見 [m4-embedded-publishing-plan.md](m4-embedded-publishing-plan.md)、[m4-live.md](m4-live.md)。
 
 ## 上傳與素材
 
@@ -2050,6 +2055,8 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
   - `creatorhub://platforms/{platform}/rules`（JSON）
   - 各自隨對應的 toolset 開啟。
 
+**不給外部 Agent 的範圍：** Bot、記憶、提醒、發布（含內嵌瀏覽器存稿）、裝置配對與公網中轉的路由都在排除清單。
+
 **路由覆蓋（`mcp/coverage.ts`）：** 每個 `/api/v1` 路由必須屬於以下其中一種：
 
 - 工具呼叫的路由（`tools.ts` 的 `routes`）；
@@ -2322,11 +2329,9 @@ Claude Desktop（`~/Library/Application Support/Claude/claude_desktop_config.jso
 ## 尚未實作（依里程碑）
 
 - M1 已完成。視頻縮圖（需 ffmpeg）尚未做。外部圖片只在呼叫 `/works/:id/media` 時登記，掛載掃描不會主動登記。
-- 素材庫還缺的服務端 API：匯入任務取消、素材刪除或移出索引、監控資料夾自動匯入（QC-015）。
-- 平台版本尚無「恢復某一版」的 API（歷史已存好，可直接加）；草稿是固定規則，AI 產生平台版本屬 M3。
+- 素材庫還缺的服務端 API：匯入任務取消。
 - M2：Electron／外部編輯器／Agent 三方衝突的完整驗收（QC-014）。
 - M3：AI 基礎（QC-021）、文字候選與改寫（QC-022）、Gemini 視頻理解（QC-023）已完成；本地模型延後。
-- 生產可用：launchd 實機安裝、崩潰恢復、SQLite 備份與還原（QC-004）。
 
 ## 作品庫分頁（QC-067）
 
@@ -2548,11 +2553,18 @@ Mac 客戶端 ─┐                       ┌─ LoopX 2.4.2  認領及結案�
 | POST | `/api/v1/bot/tasks/:id/retry` | 原地再答一次，不新增訊息。帶畫面上的 `attempt`，同一個值重送只算一次；`mode: continue` 從停下的地方接著寫；`change_id` 只重做失敗的那一步；重答整輪時，作品之後改過回 409 和 `current_revision`，作者同意後帶 `use_latest`；只重做一步時一律從最新內容重新改，不回這個 409。 |
 | POST | `/api/v1/bot/tasks/:id/messages` | 工作途中補一句要求，併進同一個回覆。回覆已經開始寫就回 409，改用一般訊息送出。 |
 | POST | `/api/v1/bot/tasks/:id/undo` | 撤銷一個更動，`redo: true` 再做回來。之後有人改過就回 409，不覆蓋。 |
-| POST | `/api/v1/bot/tasks/:id/resolve` | 只收 confirmation_id 與 approve。相同結果可重送，不同決定、失效或已替換回 409。不得由客戶端傳入工具參數。 |
+| POST | `/api/v1/bot/tasks/:id/resolve` | 收 confirmation_id 與 approve；定期工作的確認卡另可收 `schedule_override`（星期、時間、供應商、模型）。相同結果可重送，不同決定、失效或已替換回 409。不得由客戶端傳入工具參數。 |
 | POST | `/api/v1/bot/tasks/:id/cancel` | 兩端都可中止未完成工作。回傳目前狀態，重複停止不會復原已完成的修改。 |
 | DELETE | `/api/v1/bot/tasks/:id/text` | 撤回作者訊息，沒有時間限制。進行中的交辦先停止，未完成的回覆一起移除；已完成的回覆保留。回 `BotMessageRemoval`。 |
 | DELETE | `/api/v1/bot/tasks/:id/reply` | 刪除 AI 回覆。進行中的交辦先停止。它建立的提醒、記憶和對作品的修改都保留，列在 `kept_side_effects`（`reminder`／`memory`／`work`），前端據此提示「提醒仍保留」。 |
 
+| GET／PATCH | `/api/v1/bot/brief` | 每日簡報開關與規則。 |
+| GET | `/api/v1/bot/schedules` | 定期工作清單。 |
+| PATCH／DELETE | `/api/v1/bot/schedules/:id` | 修改、暫停、刪除；另有 `POST …/:id/restore` 與 `…/:id/run`（現在做）。 |
+
+- **整理類工具（QC-287，`agent/organize-tools.ts`）：** 狀態、標籤、項目、分組、素材、回收站、版本恢復、撤銷與 `platform_set`。要求明確就直接做、可撤銷，**不做下文的「對象沒有疑問」檢查**（待修；只有打開著一篇卻要改另一篇的平台欄位且沒點名時會先問）。一次 5 篇以上的狀態、標籤、項目、分組或還原，以及移到回收站、改刪或封存既有項目、刪分組、移除素材，一律出確認卡。
+- **網路（QC-288，`agent/web-tools.ts`）：** `web_search` 用 Gemini、Anthropic、OpenAI 的原生搜尋（New API 不支援）；`web_read` 走 `net/safe-download.ts`，上限 1 MB、5 次重定向。首頁與背景定期工作的唯讀工具集也包含這兩個。
+- **每日簡報與定期工作（`bot/brief-schedules.ts`）：** 簡報由本機規則計算、不呼叫模型。定期工作需先經確認卡核准，背景只讀、有費用上限，晚於 15 分鐘不補跑。兩者存在 `app_settings`。
 - 只有擁有者與配對裝置可用，服務每次推進都重新檢查交辦裝置。對話、步驟、預定時間、作業識別碼存放於 Mac SQLite。關閉視窗或手機斷線不影響已入庫的工作。重新開啟後從服務讀回。
 - **執行迴圈（QC-285，`bot/bot-service.ts`、`bot/agent/`）：** 設計見[升級方案](creator-bot-agent-plan.md)第 3、4 節。一輪裡模型可以連續用工具，直到寫出回覆。
   - 每一步先寫進 `bot_tasks.state` 才往下走，重啟後從那一步接續。寫入和「已經做過」的紀錄在同一個交易；同一個呼叫（工具加參數）再來一次，只回上次的結果。
@@ -2565,7 +2577,7 @@ Mac 客戶端 ─┐                       ┌─ LoopX 2.4.2  認領及結案�
       2. 對象沒有疑問，由 `agent/target.ts` 的 `only` 依結構判斷，只有三種：打開著一篇，訊息沒有提到別的作品，改的就是它；沒打開作品，訊息只點名一篇，改的就是它；沒打開也沒點名，改的是上一輪唯一改過或談過的那一篇。提到兩篇以上、打開的和點名的不同、靠查詢找到，或同一輪剛建立的作品，都不算。提醒用同樣的規則，沒點名時也可以是唯一的那一個。
       - 句型檢查（`authorize.ts`、`meant`）是第二層，只會把結果改成出卡或拒絕，不會放行更多。一句話有幾件事時，每個改動（標題、正文、各平台）都要有自己的一段要求。
     - 明確說不要改：拒絕。
-    - 只是在問：不做，也不出卡，請模型直接回答。要改的是標籤、狀態、封面、項目或分組時也一樣，回覆說明現在還不能在這裡改。
+    - 只是在問：不做，也不出卡，請模型直接回答。
     - 其他都出確認卡（`action: other`），寫明要改哪一篇、改什麼。「先讓我確認」「先不要寫進去」「不要存」和轉述別人的話都屬於這一種。卡片以差異處為中心列出改動，最多 6 處，其餘寫明還有幾處。做完後的改稿卡用 `diff` 標到字；一句留下不到一半或改動超過 5 處時，整句列出。同一篇的幾個改動合成一張，不同作品分開。按了才照卡片上的內容做一次，不再問模型；作品在這期間改過就不寫入：卡片顯示失敗，這一步可以單獨重試，這一輪仍算完成。只做了一部分或中途停止時，卡片寫明做了哪些。按過的同意只算那一次：做到一半中斷再重試，要重新出卡。
   - 同一輪的每張卡各自驗證。確認忘記或更正記憶後，這一輪存下的步驟也一併清掉那段文字。
   - 兩個提醒寫在同一句時，各用自己那一段話算時間；後一段沒說哪一天，就沿用前一段的「明天」。確認時用卡片上算好的時間，不重算；那個時間已經過了就不設定，並請作者重說。
@@ -2586,7 +2598,7 @@ Mac 客戶端 ─┐                       ┌─ LoopX 2.4.2  認領及結案�
 - **相容：** 舊 App 讀 `confirmation`、`results` 與 `reply`，新欄位都是選填。升級前停在確認或追蹤的交辦會接著等；做到一半的計畫會結束，並請作者重試。
 - 待確認的提醒和記憶存在 bot_tasks.state。確認時重驗原裝置、目標和版本，並在 SQLite 交易中執行及記錄決定。逾時、停止或還原時不套用。已授權的提醒由既有常駐排程器執行，不需要模型輪詢。
 - 原稿經作品服務留快照後寫入，平台欄位由既有的提取工作填寫。部分失敗不清除先前成功的步驟。
-- 發布檢查與長期等待在本機執行。追蹤有阻擋時訂閱作品變更，最遲每分鐘檢查一次。指定時間的單次檢查到期才讀最新版。外部模型只因使用者交辦而啟動。資料庫還原後停止還原出來的未完成交辦。
+- 發布檢查與長期等待在本機執行。追蹤有阻擋時訂閱作品變更，最遲每分鐘檢查一次。指定時間的單次檢查到期才讀最新版。外部模型只因使用者交辦，或使用者核准過的定期工作到期而啟動。資料庫還原後停止還原出來的未完成交辦。
 - [LoopX](loopx-runtime.md) 以獨立受限程序執行。業務執行狀態以 Mac 為準，先保存終態再向 LoopX 提交終態雜湊，結案失敗只重送收據，不重做文章或再次呼叫模型。LoopX 的 done 表示本次記錄結案，實際業務結果在 note。服務健康和 LoopX 收據應分別驗證。
 - **撤回與刪除訊息（mobile-bot-cleanup-api）：** 一筆 `bot_tasks` 是一輪對話，包含作者訊息（`text`）和回覆（`reply`），兩者分別軟刪除。遷移 0036 只加兩欄：`text_recalled_at`、`reply_deleted_at`。
   - 列表把移除的部分清空，並帶出對應的時間欄位；兩部分都移除的整輪不再列出。
