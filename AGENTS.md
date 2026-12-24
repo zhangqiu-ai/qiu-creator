@@ -12,7 +12,7 @@
 - 產品與技術基線是 [實施方案](docs/AI创作内容工作台_产品与技术实施方案_v1.0.md)。方案與程式碼不一致時，以程式碼和測試為準，並回報差異；不要因為某份摘要就推斷功能未實作。
 - **Mac 與 iPhone／iPad 同步進行**（使用者 2026-12-06 決定，取代 2026-11-16「第一期只做 Mac」，見[決策記錄](docs/decisions.md)）。Mac 端照里程碑維持生產可用，移動端在 `apps/mobile`（Expo／React Native），經 TestFlight 內部測試發布。
 - 移動端只透過鑑權 API 讀寫 Mac 的內容；409、Range、變更事件照方案實作，共用套件不得綁死 Electron。文件裡仍寫「第一期」「第二期」的地方是歷史階段名，不代表移動端還沒開工。
-- M4（Browser Agent 輔助發布）只保留 `PublicationTask`／`PlatformAdapter` 介面，不施工。
+- M4 只做 Mac 內嵌瀏覽器把公眾號文章、小紅書圖文存成草稿（使用者 2026-12-18 決定，手機可發起，不代按發布，見[決策記錄](docs/decisions.md)）；其他平台與格式不施工。
 - 最終平台只有 macOS、iPhone、iPad；不做 Android、Windows、Web 公開版，也不考慮 App Store 上架。
 - 只做被授權的範圍。範圍外發現寫在交付說明，不順手修；同一根因的明確缺陷可以一起修，並寫明。
 
@@ -30,6 +30,7 @@
 
 | 任務 | 先讀 |
 | --- | --- |
+| 不確定該看哪份文件 | [文件索引](docs/README.md) |
 | 產品範圍、流程、驗收 | [決策記錄](docs/decisions.md)、實施方案相關章節；`.tasks` 中的任務 |
 | 介面、互動、版面、原型 | [DESIGN.md](DESIGN.md)、設計參考庫（見下節）、`docs/design/prototype/`（建立後） |
 | 服務、資料、API、同步 | `docs/architecture.md`（QC-001 建立）、`packages/contracts` |

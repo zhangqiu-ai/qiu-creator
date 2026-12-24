@@ -1,15 +1,3 @@
-## QC-290: 文件盤點與補齊
-
-**Priority:** P1 | **Assignee:** qc-docs | **Tags:** docs
-
-使用者 2026-12-24 設立文檔專員。先盤點 README、DESIGN 與 `docs/` 和程式碼的落差並補齊（Bot、記憶 v3、M4、架構、MCP、發版），標明歷史文件，新增文件索引。之後每次合併後核對。
-
-## QC-286: Bot 回覆的等待動畫、原地重試與卡片式內容
-
-**Priority:** P1 | **Assignee:** qc-prototype（原型）、qc-bugfix、qc-frontend | **Tags:** prototype, mobile, frontend
-
-使用者 2026-12-17 要求：等待時不展示後台過程，改成優雅動畫；重試不再多出一條重複訊息；用生成式介面呈現回覆，發布的詳細資訊也要展示。原型已核准（PT-20261217-002）。手機與 Mac 都已合併，並接真服務（假模型）走過全部互動；新的確認卡兩端都已合併。定期工作與簡報設定的原型已核准，由 QC-288 實作。
-
 ## QC-289: Bot 考題、合成作品庫與真實模型驗收
 
 **Priority:** P0 | **Assignee:** qc-test | **Tags:** test
