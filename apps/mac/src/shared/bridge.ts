@@ -11,6 +11,7 @@ import type {
   UploadAssetResponse,
 } from '@qiu-creator/contracts';
 import type { LanguagePreference, Locale } from '@qiu-creator/i18n';
+import type { DraftCommand, DraftState } from './draft-browser.js';
 import type { PersistedTabs } from './tabs.js';
 
 export type ConnectionInfo =
@@ -90,6 +91,9 @@ export interface ShellChoice {
 }
 
 export interface CreatorHubBridge {
+  draftBrowser: (command: DraftCommand) => Promise<DraftState>;
+  onDraftSidebarToggle: (listener: () => void) => () => void;
+  onDraftBrowser: (listener: (state: DraftState) => void) => () => void;
   /** Re-reads the token each call, so a service started after the app is picked up. */
   getConnection: () => Promise<ConnectionInfo>;
   /** HTTP request to the Mac service, sent by the main process (no CORS needed on the service). */
@@ -286,6 +290,9 @@ export type CopyImageResult =
 export type MotionPreference = 'auto' | 'lite' | 'off';
 
 export const IPC = {
+  draftBrowser: 'draft-browser:command',
+  draftBrowserState: 'draft-browser:state',
+  draftSidebarToggle: 'draft-browser:sidebar-toggle',
   getConnection: 'creatorhub:get-connection',
   request: 'creatorhub:request',
   appInfo: 'creatorhub:app-info',

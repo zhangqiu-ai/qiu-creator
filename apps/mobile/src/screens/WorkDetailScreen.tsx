@@ -28,6 +28,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AiCompanion } from '../components/AiCompanion';
 import { AiImageStudioModal } from '../components/AiImageStudioModal';
+import { BrowserDraftCard } from '../components/BrowserDraftCard';
 import { CoverPickerSheet } from '../components/CoverPickerSheet';
 import { EmptyState } from '../components/EmptyState';
 import { ImageLightboxModal, type LightboxItem } from '../components/ImageLightboxModal';
@@ -49,6 +50,7 @@ import { WorkAssetsStrip } from '../components/WorkAssetsStrip';
 import { WorkMetaSheet } from '../components/WorkMetaSheet';
 import { useLocale, t, type MessageKey } from '../i18n';
 import { ApiError, formatApiError } from '../lib/client';
+import { browserPlatform } from '../lib/browserDraft';
 import { referenceLines } from '../lib/referenceChanges';
 import { coverAspectRatioLabel, defaultAspectRatioForPlatform } from '../lib/coverHelpers';
 import { countChars, formatRelativeTime, platformLabel, platformsForWorkType } from '../lib/format';
@@ -393,6 +395,7 @@ export function WorkDetailScreen({
     setVariantSummary,
     variantTagsText,
     flushDrafts,
+    savedVariant,
     inputEpoch,
     isFieldDirty,
     typeVariantTitle,
@@ -1593,6 +1596,7 @@ export function WorkDetailScreen({
     read: () => copiesFrom(liveFields.current)[key],
     accessibilityLabel: af('copyFieldLabel', { field }),
   });
+  const browserSite = browserPlatform(work.type, platform);
   const latestPub = publications[0] ?? null;
   const checklistRefreshKey = `${work.current_revision_id}:${String(activeVariant?.revision ?? 0)}:${platform}:${String(publishAccounts.length)}`;
   const activeUploadTaskId = activeTaskId ?? latestPub?.id ?? null;
@@ -2636,6 +2640,7 @@ export function WorkDetailScreen({
                   workId={work.id}
                   platform={platform}
                   workType={work.type}
+                  separateRelayAccount={browserSite === 'wechat_mp' && activeVariant !== null}
                   refreshKey={checklistRefreshKey}
                   onJumpToAdapt={handleJumpToAdapt}
                   inPlace
@@ -2652,6 +2657,59 @@ export function WorkDetailScreen({
                           : null
                   }
                 />
+
+                {browserSite !== null && activeVariant !== null && (
+                  <BrowserDraftCard
+                    key={work.id + '/' + browserSite}
+                    version={{
+                      platform: browserSite,
+                      workId: work.id,
+                      workRevision: work.current_revision_id,
+                      variantRevision: activeVariant.revision,
+                    }}
+                    title={variantTitle.trim() || titleDraft}
+                    changed={dirty || unsavedPlatforms().includes(browserSite)}
+                    blocked={
+                      saving ||
+                      variantSaving ||
+                      sendingDraft ||
+                      pendingOfflineDraft !== null ||
+                      hasLocalOfflineDraft ||
+                      aiFill.running ||
+                      createAi.aiFill.running
+                    }
+                    prepare={async () => {
+                      if (flushingDraftsRef.current) return null;
+                      const sent = localTextRef.current;
+                      if (dirty && autoSaveTimerRef.current !== null)
+                        clearTimeout(autoSaveTimerRef.current);
+                      const revision = dirty ? await saveWork(true) : work.current_revision_id;
+                      if (!revision || !stillClean(localTextRef.current, sent)) return null;
+                      if ((await flushDrafts([browserSite])) !== 'ok') return null;
+                      const expected = savedVariant(browserSite);
+                      if (!expected || unsavedPlatforms().includes(browserSite)) return null;
+                      const view = await client.variants.get(work.id, browserSite);
+                      if (
+                        view.work_id !== work.id ||
+                        view.platform !== browserSite ||
+                        view.revision !== expected.revision ||
+                        !stillClean(localTextRef.current, sent) ||
+                        unsavedPlatforms().includes(browserSite)
+                      )
+                        return null;
+                      return {
+                        title: view.title,
+                        images: view.images.length,
+                        version: {
+                          workId: work.id,
+                          workRevision: revision,
+                          platform: browserSite,
+                          variantRevision: view.revision,
+                        },
+                      };
+                    }}
+                  />
+                )}
 
                 {/* Live Platform Preview */}
                 {platform === 'wechat_mp' ? (
@@ -2679,7 +2737,7 @@ export function WorkDetailScreen({
                         <View style={styles.deliveryTitleWrap}>
                           <SymbolIcon name="paperplane.fill" size={16} color={colors.ok} />
                           <Text style={[styles.deliveryTitle, { color: colors.ink }]}>
-                            {t('mobile.wechatDirectTitle')}
+                            {t('draftBrowser.wechatRelay')}
                           </Text>
                         </View>
                         <Text style={[styles.deliveryStatus, { color: colors.ink3 }]}>

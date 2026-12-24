@@ -141,19 +141,24 @@ export interface SidebarState {
   beforeToggle: RefObject<(() => void) | null>;
 }
 
-export function useSidebarState(v2 = false): SidebarState {
+export function useSidebarState(v2 = false, reveal?: () => void): SidebarState {
   // v2 (QC-161 M2-3) keeps its own width and collapsed state; v1's stay as they were.
   const [prefs, setPrefs] = useState(() => (v2 ? loadV2Prefs : loadPrefs)(storage()));
   const narrow = useNarrowWindow();
   const beforeToggle = useRef<(() => void) | null>(null);
   const toggle = useCallback(() => {
+    // Revealing navigation hidden by the browser must leave the saved rail preference intact.
+    if (reveal) {
+      reveal();
+      return;
+    }
     beforeToggle.current?.();
     setPrefs((p) => {
       const merged = { ...p, collapsed: !p.collapsed };
       (v2 ? saveV2Prefs : savePrefs)(storage(), merged);
       return merged;
     });
-  }, [v2]);
+  }, [reveal, v2]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!isToggleShortcut(e)) return;

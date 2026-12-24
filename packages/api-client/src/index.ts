@@ -82,11 +82,13 @@ import { createRelayApi, type CreatorHubRelayApi } from './relay.js';
 
 import { createMountsApi, type CreatorHubMountsApi } from './mounts.js';
 import { createProjectsApi, type CreatorHubProjectsApi } from './projects.js';
+import { createBrowserDraftsApi, type CreatorHubBrowserDraftsApi } from './browser-drafts.js';
 import { createPublishingApi, type CreatorHubPublishingApi } from './publishing.js';
 import { createProposalsApi, type CreatorHubProposalsApi } from './proposals.js';
 import { createAgentsApi, type CreatorHubAgentsApi } from './agents.js';
 import { createSettingsApi, type CreatorHubSettingsApi } from './settings.js';
 export type { CreatorHubProjectsApi } from './projects.js';
+export type { CreatorHubBrowserDraftsApi } from './browser-drafts.js';
 export type { CreatorHubPublishingApi } from './publishing.js';
 import { createVariantsApi, type CreatorHubVariantsApi } from './variants.js';
 import { createReminderApi } from './reminders.js';
@@ -293,6 +295,7 @@ export interface CreatorHubClient {
   projects: CreatorHubProjectsApi;
   /** 公眾號草稿箱直傳 (QC-137, owner only). */
   publishing: CreatorHubPublishingApi;
+  browserDrafts: CreatorHubBrowserDraftsApi;
   /** Agent proposals (QC-089). */
   proposals: CreatorHubProposalsApi;
   /** Agent live status (QC-096). */
@@ -369,6 +372,7 @@ export function createClient(options: CreatorHubClientOptions): CreatorHubClient
     mounts: createMountsApi(ctx),
     projects: createProjectsApi(ctx),
     publishing: createPublishingApi(ctx),
+    browserDrafts: createBrowserDraftsApi(ctx),
     proposals: createProposalsApi(ctx),
     agents: createAgentsApi(ctx),
     settings: createSettingsApi(ctx),

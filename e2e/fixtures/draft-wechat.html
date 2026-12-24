@@ -1,0 +1,167 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>新建图文消息</title>
+<style>
+  .ProseMirror {
+    border: 1px solid;
+    min-height: 32px;
+  }
+  img,
+  .cover {
+    display: block;
+    width: 60px;
+    height: 80px;
+  }
+  [hidden] {
+    display: none;
+  }
+</style>
+<div id="js_title_main"><div class="ProseMirror" contenteditable="true"></div></div>
+<textarea id="title" hidden></textarea>
+<textarea id="js_description"></textarea>
+<div id="js_editor_insertimage">
+  <label>本地上传<input type="file" hidden /></label>
+</div>
+<div id="ueditor_0">
+  <div class="ProseMirror" contenteditable="true">
+    <p>
+      <span class="editor_content_placeholder" contenteditable="false">从这里开始写正文</span
+      ><img class="ProseMirror-separator" />
+    </p>
+  </div>
+</div>
+<div class="setting-group__cover_primary">
+  <button class="select-cover__btn js_cover_btn_area">选择封面</button>
+  <a class="js_selectCoverFromContent" href="javascript:;" hidden
+    >从正文选择<span hidden>封面</span></a
+  >
+  <label hidden>本地上传<input type="file" hidden /></label>
+  <div class="js_cover_preview_new" hidden>封面</div>
+</div>
+<div class="weui-desktop-dialog" hidden>
+  <div id="choose">
+    选择图片
+    <div class="appmsg_content_img_list"></div>
+    <button disabled>下一步</button>
+  </div>
+  <div class="cover-edit-new" hidden>2.35:1 1:1<button>确认</button></div>
+</div>
+<div id="js_submit">
+  <button type="button"><span class="send_wording">保存为草稿</span></button>
+</div>
+<button id="preview">预览</button>
+<div id="js_send"><button class="mass_send">发表</button></div>
+<div id="auto_save_container">
+  <span class="save_wording"><span class="save_done"></span></span>
+</div>
+<script>
+  const get = (selector) => document.querySelector(selector);
+  const title = get('#js_title_main .ProseMirror');
+  const body = get('#ueditor_0 .ProseMirror');
+  title.addEventListener('input', () => (get('#title').value = title.textContent));
+  if (location.search.includes('existing')) title.textContent = '已有內容';
+  const choose = get('#choose');
+  const dialog = get('.weui-desktop-dialog');
+  const crop = get('.cover-edit-new');
+  const preview = get('.js_cover_preview_new');
+  const fromBody = get('.js_selectCoverFromContent');
+  const standalone = get('.setting-group__cover_primary label');
+  const openCrop = () => {
+    dialog.hidden = false;
+    choose.hidden = true;
+    crop.hidden = false;
+  };
+  let sent = 0;
+  let cover = '';
+  for (const input of document.querySelectorAll('input[type=file]')) {
+    input.onchange = async () => {
+      const file = input.files[0];
+      if (!file || !(await fetch('/upload', { method: 'POST', body: file })).ok) return;
+      input.value = '';
+      const img = document.createElement('img');
+      img.src = '/received/' + sent++;
+      if (standalone.contains(input)) {
+        await img.decode();
+        cover = img.src;
+        openCrop();
+      } else {
+        body.querySelector('.editor_content_placeholder')?.remove();
+        body.append(img);
+      }
+    };
+  }
+  // Emulate an editor whose internal selection is updated on selectionchange.
+  let selected = null;
+  document.addEventListener('selectionchange', () => {
+    const selection = getSelection();
+    selected =
+      selection.rangeCount &&
+      body.contains(selection.anchorNode) &&
+      body.contains(selection.focusNode)
+        ? selection.getRangeAt(0).cloneRange()
+        : null;
+  });
+  body.addEventListener('paste', (event) => {
+    event.preventDefault();
+    if (!selected) return;
+    const range = selected;
+    range.deleteContents();
+    range.insertNode(range.createContextualFragment(event.clipboardData.getData('text/html')));
+    body.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  get('.js_cover_btn_area').onmouseenter = () => {
+    fromBody.hidden = standalone.hidden = false;
+  };
+  fromBody.onclick = () => {
+    dialog.hidden = false;
+    for (const img of body.querySelectorAll('img[src]')) {
+      const item = document.createElement('div');
+      item.className = 'appmsg_content_img_item';
+      const button = document.createElement('button');
+      button.className = 'cover';
+      button.style.backgroundImage = 'url("' + img.src + '")';
+      button.onclick = () => {
+        cover = img.src;
+        get('#choose > button').disabled = false;
+      };
+      item.append(button);
+      get('.appmsg_content_img_list').append(item);
+    }
+  };
+  get('#choose > button').onclick = openCrop;
+  get('.cover-edit-new button').onclick = () => {
+    dialog.hidden = true;
+    preview.hidden = false;
+    // A new draft can receive its ID before the explicit save.
+    history.replaceState(null, '', '?appmsgid=1201');
+  };
+  get('#js_submit button').onclick = async () => {
+    // The page may ask for these by itself while the draft is being saved; none may arrive.
+    for (const url of [
+      '/cgi-bin/masssend?t=ajax-response',
+      '/cgi-bin/masssendpage?f=json',
+      '/cgi-bin/freepublish/submit',
+      '/cgi-bin/operate_appmsg?t=ajax-appmsg-preview&sub=preview&type=77',
+    ])
+      void fetch(url, { method: 'POST' }).catch(() => undefined);
+    const save = '/cgi-bin/operate_appmsg?t=ajax-response&sub=create&type=77';
+    const result = await fetch(save, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        title: title.textContent,
+        body: body.innerText,
+        summary: get('#js_description').value,
+        html: body.innerHTML,
+        cover,
+      }),
+    });
+    if (result.ok && (await result.text()) === 'ok') {
+      history.replaceState(null, '', '?appmsgid=1201');
+      get('.save_done').textContent = '已保存';
+    }
+  };
+  for (const button of document.querySelectorAll('.mass_send,#preview')) {
+    button.onclick = () => fetch('/publish', { method: 'POST' });
+  }
+</script>

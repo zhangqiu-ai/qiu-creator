@@ -3,6 +3,7 @@
  * prototype's icon style is a 1.8px rounded stroke, which these follow.
  */
 export type IconName =
+  | 'globe'
   | 'library'
   | 'plus'
   | 'minus'
@@ -93,6 +94,7 @@ export type IconName =
   | 'cloudOff';
 
 const PATHS: Readonly<Record<IconName, readonly string[]>> = {
+  globe: ['M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Z', 'M3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18Z'],
   library: ['M4 7.5 12 3l8 4.5-8 4.5Z', 'M4 12.5l8 4.5 8-4.5', 'M4 17l8 4 8-4'],
   plus: ['M12 5v14', 'M5 12h14'],
   minus: ['M5 12h14'],

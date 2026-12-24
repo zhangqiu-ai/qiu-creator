@@ -286,7 +286,9 @@ test('v2 階段切換合併至右上角主按鈕、側邊欄按鈕移至頂列�
     await expect(tablist(page)).toBeHidden();
     await expect(page.locator('.v2-tabs__strip')).toHaveAttribute('inert', '');
     await expect(page.locator('.v2-top__new')).toBeHidden();
-    await expect(page.locator('.v2-top__end')).toBeHidden();
+    await expect(page.locator('#v2-top-end')).toBeHidden();
+    await expect(sideToggle(page)).toBeHidden();
+    await expect(page.getByRole('button', { name: '開啟瀏覽器', exact: true })).toBeVisible();
     await expect(chip(page)).toBeVisible();
     await expect(chip(page)).toHaveAccessibleName(`已開 ${String(count)} 個作品`);
     await expect(chip(page)).toHaveAttribute('aria-haspopup', 'menu');

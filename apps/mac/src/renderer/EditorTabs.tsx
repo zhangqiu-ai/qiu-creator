@@ -1,3 +1,4 @@
+import { useBrowserInspector } from './draft-browser-context.js';
 import { createPortal } from 'react-dom';
 import { ApiError, type CreatorHubClient } from '@qiu-creator/api-client';
 import type { WorkDetail } from '@qiu-creator/contracts';
@@ -142,6 +143,7 @@ export function EditorTabs(props: EditorTabsProps) {
     }
     return new SideStore(storage, isV2());
   });
+  useBrowserInspector(side);
   const sideAsk = props.sideAsk;
   useEffect(() => {
     if (sideAsk !== undefined) side.show(sideAsk.tab);

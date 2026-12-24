@@ -151,7 +151,7 @@ export const MCP_EXCLUDED_AREAS: readonly { prefix: string; reason: string }[] =
   {
     prefix: '/api/v1/publishing/',
     reason:
-      '對外動作，只由使用者在 App 內按 (Cloudflare connect, relay deploy and secrets, connection tests)',
+      '對外動作，只由使用者在 App 內按 (browser draft handoff and status, local desktop claim/report, Cloudflare connect, relay deploy and secrets, connection tests)',
   },
   {
     prefix: '/api/v1/works/:id/publications',

@@ -23,6 +23,10 @@ const SCANNED = [
 const ALLOWED: Readonly<Record<string, string>> = {
   // The four platforms' own interface text, shown as the platforms really look
   // (decisions 2026-11-21: not translated).
+  // Literal selectors in third-party DOMs must match the site, regardless of app locale.
+  'apps/mac/src/main/draft-sites.ts': 'external dashboard controls',
+  'apps/mac/src/main/draft-wechat.ts': 'WeChat editor labels',
+  'apps/mac/src/main/draft-xhs.ts': 'Xiaohongshu editor labels',
   'packages/platform-preview/src/templates.ts': 'platform interface text',
 };
 

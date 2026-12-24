@@ -189,5 +189,6 @@ export function useVariantDrafts(input: {
     variantTagsText: tags,
     setVariantTagsText: setTags,
     flushDrafts: flush,
+    savedVariant: (p: Platform) => variantsRef.current.find((v) => v.platform === p),
   };
 }

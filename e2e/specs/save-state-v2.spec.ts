@@ -82,9 +82,19 @@ test('v2 儲存狀態只在狀態列：三個階段都有，頂列沒有；分�
   await oneSaveState(page, /已儲存\s*\d{1,2}:\d{2}/);
 
   // Where 已儲存 was, nothing: no save chip in the top bar; the tabs start at the same x/y/height
-  // on both editor and library pages, and only the right sidebar toggle (#v2-top-end) sits after them in editor mode (QC-217).
+  // on both pages. The browser and inspector are grouped at the right edge (QC-217).
+  const end = top(page).locator('.v2-top__end');
+  await expect(end).toHaveCount(1);
+  const globe = end.getByRole('button', { name: '開啟瀏覽器', exact: true });
+  const inspector = end.locator('#v2-top-end .v2-modebar__side');
+  await expect(globe).toBeVisible();
+  await expect(inspector).toBeVisible();
+  const left = await globe.boundingBox();
+  const right = await inspector.boundingBox();
+  if (!left || !right) throw Error('missing browser or inspector control');
+  expect(left.x + left.width).toBeLessThanOrEqual(right.x);
   const tabsOn = await top(page).locator('.v2-top__tabs').boundingBox();
-  const endOn = await top(page).locator('.v2-top__end').boundingBox();
+  const endOn = await end.boundingBox();
   const lastOn = await page.evaluate<number>(
     `Math.max(...[...document.querySelector('header.v2-top').children]
       .filter((c) => c.getBoundingClientRect().width > 0 && getComputedStyle(c).position !== 'absolute')

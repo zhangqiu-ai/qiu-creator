@@ -119,6 +119,10 @@ describe('route allowlist', () => {
         'GET /api/v1/memory',
         'GET /api/v1/projects',
         'GET /api/v1/publications/:id',
+        // Only the initiating device's controls. Claim and report stay local.
+        'POST /api/v1/publishing/browser-drafts',
+        'GET /api/v1/publishing/browser-drafts/latest',
+        'POST /api/v1/publishing/browser-drafts/:id/cancel',
         'GET /api/v1/publishing/accounts',
         'GET /api/v1/reminders',
         'GET /api/v1/session',

@@ -23,6 +23,7 @@ import {
   type ShellChoice,
   type ThemeSource,
 } from '../shared/bridge.js';
+import type { DraftState } from '../shared/draft-browser.js';
 import type { PersistedTabs } from '../shared/tabs.js';
 
 /*
@@ -63,6 +64,12 @@ function listen(channel: string, listener: (payload: unknown) => void): () => vo
 }
 
 const bridge: CreatorHubBridge = {
+  draftBrowser: (command) => ipcRenderer.invoke(IPC.draftBrowser, command) as Promise<DraftState>,
+  onDraftSidebarToggle: (listener) => listen(IPC.draftSidebarToggle, listener),
+  onDraftBrowser: (listener) =>
+    listen(IPC.draftBrowserState, (state) => {
+      listener(state as DraftState);
+    }),
   getConnection: () => ipcRenderer.invoke(IPC.getConnection) as Promise<ConnectionInfo>,
   request: (req: ProxyRequest) => ipcRenderer.invoke(IPC.request, req) as Promise<ProxyResponse>,
   appInfo: () => ipcRenderer.invoke(IPC.appInfo) as Promise<AppInfo>,

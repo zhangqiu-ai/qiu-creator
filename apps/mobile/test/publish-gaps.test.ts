@@ -76,3 +76,16 @@ void test('an image post description past its limit wears 還差, not 建議', (
   assert.equal(suggestionBadge(row, 'article'), 'advice');
   assert.equal(suggestionBadge({ ...row, level: 'ok' }, 'image'), null);
 });
+
+void test('the browser checklist leaves relay status on its own card and preserves content blockers', () => {
+  const items = [
+    { id: 'body', code: 'filled', level: 'ok' },
+    { id: 'cover', code: 'missing', level: 'blocking' },
+    { id: 'account', code: 'no_account', level: 'blocking' },
+  ] as const;
+  const rows = checklistRows(items, 'article', true);
+  assert.deepEqual(rows, items.slice(0, 2));
+  assert.equal(checklistGaps(rows, 'article').blocking, 1);
+  assert.deepEqual(checklistRows(items, 'article'), items);
+  assert.deepEqual(checklistRows([{ id: 'account', code: 'account_ready' }], 'article', true), []);
+});
