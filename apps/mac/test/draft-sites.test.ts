@@ -7,6 +7,7 @@ import {
   isEditor,
   isPlatform,
   origins,
+  publishingRequest,
 } from '../src/main/draft-sites.js';
 
 describe('desktop draft destinations', () => {
@@ -98,6 +99,47 @@ describe('desktop draft destinations', () => {
     ]) {
       expect(editorTransition('wechat_mp', 'uploading', url, changed)).toBe(false);
     }
+  });
+  it('lets WeChat keep a draft and refuses every other operation on that path', () => {
+    const save = origins.wechat_mp + '/cgi-bin/operate_appmsg?t=ajax-response&type=77';
+    expect(publishingRequest(save + '&sub=create&token=1&lang=zh_CN')).toBe(false);
+    expect(publishingRequest(save + '&sub=update&token=1')).toBe(false);
+    for (const url of [
+      save,
+      save + '&sub=',
+      save + '&sub=del',
+      save + '&sub=preview',
+      save + '&sub=create_publish',
+      save + '&sub=create&sub=preview',
+      save + '#&sub=create',
+      origins.wechat_mp + '/cgi-bin/operate_appmsg/?sub=preview',
+    ])
+      expect(publishingRequest(url), url).toBe(true);
+  });
+  it('refuses mass sending and publishing on both sites, whatever the query says', () => {
+    for (const url of [
+      origins.wechat_mp + '/cgi-bin/masssend?t=ajax-response&sub=create',
+      origins.wechat_mp + '/cgi-bin/masssend?action=check_ad',
+      origins.wechat_mp + '/cgi-bin/masssendpage?f=json&preview_appmsgid=1',
+      origins.wechat_mp + '/cgi-bin/freepublish/submit',
+      origins.wechat_mp + '/CGI-BIN/MassSend',
+      'https://edith.xiaohongshu.com/web_api/sns/v2/note',
+      'https://edith.xiaohongshu.com/web_api/sns/v3/note/?source=web',
+      origins.xiaohongshu + '/api/sns/web/v1/note/publish',
+      'not a url',
+    ])
+      expect(publishingRequest(url), url).toBe(true);
+  });
+  it('leaves the editors, uploads and lookups alone', () => {
+    for (const url of [
+      origins.wechat_mp + '/cgi-bin/appmsg?t=media/appmsg_edit_v2&action=edit&type=77',
+      origins.wechat_mp + '/cgi-bin/filetransfer?action=upload_material',
+      origins.xiaohongshu + '/publish/publish?target=image',
+      'https://ros-upload.xhscdn.com/spectrum/abc',
+      'https://edith.xiaohongshu.com/web_api/sns/v1/search/topic',
+      'https://edith.xiaohongshu.com/web_api/sns/v5/creator/note/user/posted',
+    ])
+      expect(publishingRequest(url), url).toBe(false);
   });
   it('keeps fixture sessions confined to the configured local origin', () => {
     const origin = 'http://127.0.0.1:4567';

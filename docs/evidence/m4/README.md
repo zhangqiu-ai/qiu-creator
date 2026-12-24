@@ -62,6 +62,16 @@ Playwright 無法直接驅動 React Native 原生控制項。補充用獨立模�
 
 曾在公眾號瀏覽器存稿成功時同時看見中轉帳號缺失的紅色警告。現將該狀態留在中轉卡。Playwright 的手機公眾號案例以無中轉帳號的實際裝置權限查清單，核對仍有正文、無中轉帳號阻擋，再交給 Electron 對本機假站存稿。起跑負載 10.73，一般與動效各 1/1，零跳過與重試。手機單測 611/611、移動端與 E2E 型別、改動檔案 ESLint 和 Prettier 通過，起跑負載 13.61。
 
+### 發布防護誤擋公眾號存稿
+
+2026-12-24 · 基線 `f1431b77`。任務進行時的發布防護原本取消所有 `/cgi-bin/operate_appmsg` 請求。公開原始碼（[Wechatsync](https://github.com/wechatsync/Wechatsync/blob/f6ff0b05675a532f5e9b6dbb24d29cb6d7d19e3b/packages/core/src/adapters/platforms/weixin.ts#L262)）存草稿用的正是 `operate_appmsg?t=ajax-response&sub=create&type=77`，因此按下「保存为草稿」後請求會被取消，結果變成不明。假站原用 `/draft`，測試沒有抓到。
+
+現在該路徑只放行單一的 `sub=create` 或 `sub=update`。缺少、重複或其他 `sub`（含 `preview`、`del`）與群發、發表照擋。小紅書補擋 `/web_api/sns/vN/note`（依 [ReaJason/xhs](https://github.com/ReaJason/xhs/blob/f4b62d9f8e4078e631fc6e4ec8e430bc711ee9f0/xhs/core.py) 等公開原始碼），舊路徑保留。假站改用真實路徑形狀，並在存稿時自行嘗試群發、發表、預覽與小紅書發布，送達數必須為零。
+
+`draft-browser.spec.ts` 修正前一般 6/13（起跑負載 11.48），公眾號四個情境存不成，小紅書兩個情境的發布請求送達。另一個失敗 `interrupt` 是測試競態：停手後臨時圖檔已清除，假頁面才讀第二張。修正後 `switch` 也因此在一般 lane 失敗兩次，故停手情境的假頁面改為先讀入圖片，斷言不變。最後一般 13/13（8.88）、動效 13/13（12.65）、v1 起步 13/13（12.28），零跳過、零重試。Mac 草稿相關 Vitest 6 檔 103/103。
+
+以上均為本機假站。端點依公開原始碼核對，未在實站觀察。由 App 按下存稿的實站全程仍為 `NOT_VERIFIED`。
+
 ## 設計依據
 
 設計參考庫 `df827a3`。搜尋「內嵌瀏覽器、右側瀏覽器、等待與進度、Agent 動作、接管」。[瀏覽器概念卡](/Users/feature/code/qiuge-design/cases/codex-inline-browser-task-preview/case.md)用於原稿與網頁並列、展寬和接手。[等待狀態卡](/Users/feature/code/qiuge-design/cases/kubai-999-017-waiting-states/case.md)與[動作可見性模式](/Users/feature/code/qiuge-design/patterns/agent-action-visibility-control.md)用於呈現實際步驟、停止和未確認結果。概念卡只作互動參考。手機新增操作沿用既有發布卡與原生確認。再查「等待、進度、確認、跨裝置、草稿箱」，參考上述動作可見性與[預覽後存草稿](/Users/feature/code/qiuge-design/cases/wechat-format-preview-before-publish/case.md)，在同頁保留狀態和停止操作。另查「feedback、帳號、設定」，依[狀態與對象](/Users/feature/code/qiuge-design/patterns/setup-state-separation.md)把中轉帳號狀態留在自己的卡片。VoiceOver 未驗。

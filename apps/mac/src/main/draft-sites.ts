@@ -52,6 +52,23 @@ export function allowedResource(platform: DraftPlatform, raw: string, testOrigin
   }
 }
 
+const publishingPaths =
+  /^\/(?:cgi-bin\/(?:masssend|masssendpage|freepublish)(?:\/|$)|api\/sns\/web\/v\d+\/note\/publish(?:\/|$)|web_api\/sns\/v\d+\/note\/?$)/i;
+const articlePath = /^\/cgi-bin\/operate_appmsg(?:\/|$)/i;
+
+/**
+ * Whether a request would send, publish or preview the work instead of keeping it as a draft.
+ * WeChat saves drafts on the path that also deletes and previews them: only `sub` tells which,
+ * so anything but one plain create or update is refused.
+ */
+export function publishingRequest(raw: string): boolean {
+  if (!URL.canParse(raw)) return true;
+  const { pathname, searchParams } = new URL(raw);
+  if (!articlePath.test(pathname)) return publishingPaths.test(pathname);
+  const subs = searchParams.getAll('sub');
+  return subs.length !== 1 || (subs[0] !== 'create' && subs[0] !== 'update');
+}
+
 export function isEditor(platform: DraftPlatform, raw: string, testOrigin?: string) {
   if (!allowedPage(platform, raw, testOrigin)) return false;
   const url = new URL(raw);

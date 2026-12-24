@@ -69,6 +69,9 @@
         draft.onclick = async () => {
           const title = main.querySelector('input').value;
           const body = [...content.children].map((p) => p.textContent).join('\n');
+          // The page may ask for these by itself while the draft is being saved; none may arrive.
+          for (const url of ['/web_api/sns/v2/note', '/api/sns/web/v1/note/publish'])
+            void fetch(url, { method: 'POST' }).catch(() => undefined);
           const result = await fetch('/draft', {
             method: 'POST',
             body: JSON.stringify({ title, body }),

@@ -136,7 +136,16 @@
     history.replaceState(null, '', '?appmsgid=1201');
   };
   get('#js_submit button').onclick = async () => {
-    const result = await fetch('/draft', {
+    // The page may ask for these by itself while the draft is being saved; none may arrive.
+    for (const url of [
+      '/cgi-bin/masssend?t=ajax-response',
+      '/cgi-bin/masssendpage?f=json',
+      '/cgi-bin/freepublish/submit',
+      '/cgi-bin/operate_appmsg?t=ajax-appmsg-preview&sub=preview&type=77',
+    ])
+      void fetch(url, { method: 'POST' }).catch(() => undefined);
+    const save = '/cgi-bin/operate_appmsg?t=ajax-response&sub=create&type=77';
+    const result = await fetch(save, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({

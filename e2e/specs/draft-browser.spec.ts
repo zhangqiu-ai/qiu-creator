@@ -68,7 +68,11 @@ async function fixture(desktop: Desktop, scenario: Scenario) {
           }
           if (scenario === 'interrupt' || scenario === 'switch' || scenario === 'phone-stop')
             await hold;
-        } else if (url === '/draft') {
+        } else if (
+          wx
+            ? req.url === '/cgi-bin/operate_appmsg?t=ajax-response&sub=create&type=77'
+            : url === '/draft'
+        ) {
           drafts.push(JSON.parse(b.toString()) as (typeof drafts)[number]);
           if (scenario === 'uncertain') {
             res.writeHead(503);

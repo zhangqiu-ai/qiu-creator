@@ -19,6 +19,7 @@ import {
   isPlatform,
   openEditor,
   origins,
+  publishingRequest,
 } from './draft-sites.js';
 import { makeDriver } from './draft-driver.js';
 import { prepareDraftMaterial, type DraftMaterial } from './draft-material.js';
@@ -92,8 +93,6 @@ const homeState: DraftState = {
   canBack: false,
   canForward: false,
 };
-const publishingPaths =
-  /^\/(?:cgi-bin\/(?:masssend|masssendpage|operate_appmsg|freepublish)|api\/sns\/web\/v\d+\/note\/publish)(?:\/|$)/i;
 
 export class DraftBrowser {
   private readonly tabs = new Map<DraftPlatform, Tab>();
@@ -238,7 +237,7 @@ export class DraftBrowser {
         !t.ready ||
         !allowedResource(platform, url, this.testOrigin) ||
         (resourceType === 'mainFrame' && !allowedPage(platform, url, this.testOrigin)) ||
-        (this.job?.tab === t && publishingPaths.test(new URL(url).pathname))
+        (this.job?.tab === t && publishingRequest(url))
       ) {
         cb({ cancel: true });
         return;
