@@ -35,7 +35,7 @@
 | [handoff-2026-12-17.md](handoff-2026-12-17.md) | 2026-12-17 交接 |
 | [qiu-creator-memory-architecture-v1.md](qiu-creator-memory-architecture-v1.md) | 記憶研究提案 |
 | [qiu-creator-UI-UX-optimization.md](qiu-creator-UI-UX-optimization.md) | v2 重構方案 |
-| [platform-rules.md](platform-rules.md) | 2026-12-16 四平台規則查證 |
+| [platform-rules.md](platform-rules.md) | 2026-12-16 四平台規則的來源查證；目前的值看 `packages/contracts/src/platform-rules.ts` |
 | [qc161/](qc161/) | v2 重構的盤點、缺口與發布說明 |
 | [design/mobile/bot-parity/spec.md](design/mobile/bot-parity/spec.md) | iPhone Bot 對話頁規格 |
 
