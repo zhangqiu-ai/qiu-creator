@@ -32,6 +32,10 @@
       main.innerHTML = '<input type="file" accept=".jpg,.png" multiple>';
       main.querySelector('input').onchange = async (event) => {
         const files = [...event.target.files];
+        // Stopping removes the prepared files, so a page that goes on afterwards must hold its own.
+        if (location.search.includes('buffered'))
+          for (const [i, f] of files.entries())
+            files[i] = new File([await f.arrayBuffer()], f.name, { type: f.type });
         // Exercise the case where the page renders local blobs even after a failed upload.
         for (const f of files)
           if (!(await upload(f)).ok && !location.search.includes('rejected-image')) return;

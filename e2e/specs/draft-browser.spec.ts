@@ -51,7 +51,9 @@ async function fixture(desktop: Desktop, scenario: Scenario) {
   const query =
     scenario === 'existing' || scenario === 'redirect' || scenario === 'rejected-image'
       ? '?' + scenario
-      : '';
+      : scenario === 'interrupt' || scenario === 'switch'
+        ? '?buffered'
+        : '';
   const html = wx
     ? '<div class="new-creation__menu-item"><button class="new-creation__menu-title" onclick="window.open(\'/cgi-bin/appmsg\')">文章</button></div>'
     : `<div class="publish-video"><button class="btn-text" onclick="location.assign('/publish/publish${query}')">发布笔记</button></div>`;
