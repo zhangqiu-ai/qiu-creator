@@ -1,5 +1,7 @@
 # QC-161 M0 方案 23.3 核實事項
 
+> **歷史文件（QC-161）。** 當時的紀錄，不再更新。現行資料見[文件索引](../../README.md)。
+
 - 基準：origin/main `8e78086`。證據多半來自程式碼（檔案:行）；畫面部分用開發版 App 搭配臨時資料實測截圖，截圖在 [shots/](shots/)。
 - 縮寫：`R/` = `apps/mac/src/renderer/`；`S/` = `services/mac-server/src/`；`main/` = `apps/mac/src/main/`。
 - 逐項細節見 [inventory/](inventory/)。查不清楚的標 `NOT_VERIFIED`。

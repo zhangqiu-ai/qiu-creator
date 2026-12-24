@@ -91,7 +91,7 @@
 | @napi-rs/keyring | ^2.1.2 | MIT | mac-server | macOS Keychain 存取 AI 金鑰（QC-021） | `security` 命令列（明文會出現在參數中，不採用）；keytar（已封存） |
 | @peculiar/x509 | ^3.1.0 | MIT | mac-server | 公網中轉：建立私有 CA，簽發伺服器與裝置憑證。Node 內建 `crypto` 能解析但不能簽發 X.509。只在開啟外出連線時載入，打包進 `server.mjs`。間接依賴：@peculiar/asn1-*、tsyringe（MIT）、asn1js（BSD-3-Clause） | `openssl` 命令列（私鑰要落地成檔案，不採用）；自寫 DER 編碼 |
 | reflect-metadata | ^0.2.2 | Apache-2.0 | mac-server | @peculiar/x509 用的 tsyringe 在載入時需要的 polyfill，沒有就丟例外 | 無（隨 @peculiar/x509 移除） |
-| tsx | ^4.23.15 | MIT | mac-server、agent-sdk | 直接執行 TypeScript 原始碼（`node --import tsx`、CLI bin）；M0 尚無建置步驟 | 之後改為 `tsc` 建置產物；Node 原生 type stripping（不支援 `.js` → `.ts` 對應） |
+| tsx | ^4.23.15 | MIT | mac-server、agent-sdk | 直接執行 TypeScript 原始碼（`node --import tsx`、CLI bin）；開發與測試用；安裝版服務由 `services/mac-server/scripts/build.ts` 打包 | 之後改為 `tsc` 建置產物；Node 原生 type stripping（不支援 `.js` → `.ts` 對應） |
 
 ### AI 供應商 SDK 與 Keychain（QC-021）
 
@@ -251,12 +251,13 @@ QC-136 的大小與授權注意：
 
 | 套件 | 版本 | 授權 | 用在 | 用途 | 替代方案 |
 | --- | --- | --- | --- | --- | --- |
-| electron | ^45.3.2 | MIT | mac | 桌面殼層（打包屬發版範圍，未加入 electron-builder） | Tauri（非 Node 主程序，與方案不符） |
+| electron | ^45.3.2 | MIT | mac | 桌面殼層（打包用 electron-builder，見下文） | Tauri（非 Node 主程序，與方案不符） |
 | vite | ^8.3.8 | MIT | mac | renderer 開發伺服器（5180）與建置 | webpack |
 | @vitejs/plugin-react | ^6.3.0 | MIT | mac | React JSX 與 Fast Refresh | — |
 | esbuild | ^0.28.2 | MIT | mac | 主程序與 preload 打包（見上） | electron-vite |
 | jsdom | ^31.0.1 | MIT | markdown-editor-web | 測試中掛載真實 MDXEditor 做往返驗證。要求 Node ≥24.15，本機 24.14 可跑但安裝時有 engine 警告 | happy-dom（Lexical 相容性較少驗證） |
 | @types/react / @types/react-dom / @types/mdast | ^19.3.0 / ^19.3.0 / ^4.0.4 | MIT | mac、markdown-editor-web、mac-server（只有 @types/mdast） | 型別 | — |
+| @types/hast | ^3.0.5 | MIT | platform-preview | 型別 | — |
 
 ## 開發依賴（根目錄）
 
@@ -368,7 +369,7 @@ QC-136 的大小與授權注意：
 | expo-localization | ~58.0.5 | MIT | 讀取系統語系設定 | 手動偵測 |
 | expo-image-picker | ~58.0.10 | MIT | 從 iPhone／iPad 相簿選取或相機拍攝照片與影片直傳 Mac 素材庫 | 原生 PhotosUI 自寫橋接 |
 | expo-file-system | ~58.0.16 | MIT | 將簽名圖片與影片二進位檔下載至本機快取（支援下載進度回報與暫存檔清理），避免直接分享區網 URL | `fetch`＋Base64 手動寫檔（大型影片易爆記憶體）；`react-native-blob-util`（需額外原生設定） |
-| expo-media-library | ~58.0.14 | MIT | 請求僅寫入相簿權限（`writeOnly`）並將已下載的本機圖片／影片直接存入 iPhone／iPad 系統相簿（`Asset.create`） | `@react-native-camera-roll/camera-roll`（需額外原生橋接） |
+| expo-media-library | ~58.0.15 | MIT | 請求僅寫入相簿權限（`writeOnly`）並將已下載的本機圖片／影片直接存入 iPhone／iPad 系統相簿（`Asset.create`） | `@react-native-camera-roll/camera-roll`（需額外原生橋接） |
 | expo-sharing | ~58.0.24 | MIT | 以原生 iOS 分享表單（UIActivityViewController）分享本機 `file://` 實體檔案，支援存到「文件」、AirDrop 與第三方 App | RN 內建 `Share.share`（傳入遠端 URL 時僅分享連結而非實體檔） |
 | expo-video | ~58.0.14 | MIT | iOS／iPadOS 原生 AVPlayer 影片串流播放（QC-240，支援 HTTP Range、全螢幕與子母畫面） | `expo-av`（已棄用）；`react-native-video`（需額外原生設定） |
 | react-native-webview | 14.0.1 | MIT | 渲染 `@qiu-creator/platform-preview/wechat` 產出的公眾號行內樣式 HTML 預覽 | 自寫 HTML→RN 轉換器（難以還原公眾號排版） |

@@ -1,5 +1,7 @@
 # QC-161 M4／M5 前端 API 對照表（後端第一批 c2e99c6＋第二批 653eda1）
 
+> **歷史文件（QC-161）。** 當時的紀錄，不再更新。現行資料見[文件索引](../README.md)。
+
 qc-backend，2026-12-01。所有路由都在 `/api/v1` 下，契約在 `@qiu-creator/contracts`，用戶端在 `client.variants.*`、`client.ai.*`。寫入一律要帶 `base_revision`（或 `If-Match`）：沒帶回 428，版本過期回 409，409 的 `details.current_revision` 是目前的版本號。
 
 ## 1. 讀取

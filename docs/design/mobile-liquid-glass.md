@@ -208,7 +208,7 @@ $$R_{\text{inner}} = \max(0,\ R_{\text{outer}} - \text{padding}) \quad \Longleft
 
 ### 4.1 底部四分頁
 
-- iPhone 在同一純色畫布上依次放「作品、首頁、Bot、工具」。首頁為預設入口。底欄最大寬度 352 pt，按鈕高 48 pt，圖示 21 pt。選中時切換實心圖示與 40 pt 柔灰底，支援觸控滑選。VoiceOver 讀出名稱與選中狀態。減少動態效果時直接切換位置。
+- iPhone 在同一純色畫布上依次放「首頁、Bot、作品、工具」。首頁為預設入口。底欄最大寬度 352 pt，按鈕高 48 pt，圖示 21 pt。選中時切換實心圖示與 40 pt 柔灰底，支援觸控滑選。VoiceOver 讀出名稱與選中狀態。減少動態效果時直接切換位置。
 - 鍵盤開啟時讓出輸入空間，收起後還原。保留扁平 Expo Router Tabs，避免巢狀原生 Tab 導致啟動問題。作品詳情、素材、設定及連線走根 Stack。
 - 工具頁兩欄排列，由文字名稱與彩色系統圖示辨識。底部可跨繁中、簡中和英文搜尋。精確或唯一命中可直接用鍵盤前往。
 - 作品列表使用縮圖、摘要和狀態文字，保留搜尋、新建與滑動操作。素材庫有類型篩選、搜尋與匯入。設定保留模型、外觀、連線與離線資料管理。
@@ -239,7 +239,7 @@ $$R_{\text{inner}} = \max(0,\ R_{\text{outer}} - \text{padding}) \quad \Longleft
   - 寬度 `248pt`（緊湊大屏 `240–260pt`），**不貼死螢幕邊緣**——四週留出安全浮動邊距（左 `12pt`、上 `max(insets.top, 12)`、下 `max(insets.bottom, 12)`），外圓角 `radius.3xl`（`24pt`, `borderCurve: 'continuous'`），材質 `glass.regular` + `glass.rimTopLit` + `glass.shadowFloating`。
   - 側欄內部結構（由上而下）：
     1. 品牌標題列與快速新建作品鈕（`36×36pt` 同心圓鈕）；
-    2. 頂層四項為「作品、首頁、Bot、工具」（每列高 `42pt`，內距 `horizontal: 12pt`，選中態圓角嚴格同心 $24 - 12 = 12\text{pt}$ `radius.md`，底色 `glass.pillActive.fill`）；
+    2. 頂層四項為「首頁、Bot、作品、工具」（每列高 `42pt`，內距 `horizontal: 12pt`，選中態圓角嚴格同心 $24 - 12 = 12\text{pt}$ `radius.md`，底色 `glass.pillActive.fill`）；
     3. `0.5pt` `HairlineDivider`（左右內縮 `12pt`）下方的「項目」清單（帶 8 色圓點，點擊篩選右側作品庫）；
     4. 底部錨定單層連線狀態卡：距側欄底與左右各 `10pt`，同心圓角 $24 - 10 = 14\text{pt}$（`radius.lg`），採用單層非玻璃內嵌表面（淺色 `rgba(36,36,41,0.04)`、深色 `darkSurface.insetCard` `rgba(0,0,0,0.22)` + `0.5pt` 細邊），顯示 Mac 連線路由、延遲與同步狀態。
 - **右欄：純淨內容畫布（Clean Content Canvas）**：

@@ -1,5 +1,7 @@
 ## 階段：M0 — 功能盤點與基線（QC-161）
 
+> **歷史文件（QC-161）。** 當時的紀錄，不再更新。現行資料見[文件索引](../../README.md)。
+
 - 會話：qc-frontend；分支 `qc161-m0`（從 origin/main `8e78086` 開）；worktree `/Users/feature/code/qiu-creator-qc161-m0`。
 - 依據：方案 [qiu-creator-UI-UX-optimization.md](../../qiu-creator-UI-UX-optimization.md) 3.2、20、22、23.3；[決策記錄](../../decisions.md) 2026-11-30。
 - 和方案不同、以決策為準：AI 維持直接寫入、可以撤銷；不做 Windows；最小視窗維持 760。
