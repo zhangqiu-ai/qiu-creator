@@ -378,7 +378,10 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 
 ## 內嵌瀏覽器存草稿（M4）
 
-Mac v2 在作品右側的內嵌瀏覽器（`apps/mac/src/main/draft-*.ts`）把公眾號文章、小紅書圖文存成草稿，不按發布。手機與 iPad 只能交付要求，由開著的 Mac 領取執行；任務只存記憶體，服務重啟後不重派（`publishing/browser-drafts.ts`）。設計與實站紀錄見 [m4-embedded-publishing-plan.md](m4-embedded-publishing-plan.md)、[m4-live.md](m4-live.md)。
+Mac v2 在作品右側的內嵌瀏覽器（`apps/mac/src/main/draft-*.ts`）把公眾號文章、小紅書圖文存成草稿，不按發布。手機與 iPad 只能交付要求，由開著的 Mac 領取執行；任務只存記憶體，服務重啟後不重派（`publishing/browser-drafts.ts`）。
+
+任務進行中會擋下發布類請求（`main/draft-sites.ts` 的 `publishingRequest`）：公眾號的群發與發表一律擋；`operate_appmsg` 只放行單一的 `sub=create` 或 `sub=update`；小紅書擋 `/api/sns/web/vN/note/publish` 與 `/web_api/sns/vN/note`。這些端點只依公開原始碼與本機假站核對，實站由 App 全程存稿為 `NOT_VERIFIED`。現行功能與限制見 [M4 實作與驗收](evidence/m4/README.md)。
+設計與實站紀錄見 [m4-embedded-publishing-plan.md](m4-embedded-publishing-plan.md)、[m4-live.md](m4-live.md)。
 
 ## 上傳與素材
 

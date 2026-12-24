@@ -170,6 +170,8 @@ Fastify 独立进程通过 macOS `launchd` 启动和恢复，关闭 Electron 窗
 
 **第二阶段：Browser Agent 辅助发布（M4，暂不施工）**。
 
+> 後續變更（使用者 2026-12-18 決定）：已先做 Mac 內嵌瀏覽器把公眾號文章、小紅書圖文存成草稿，不代按發布。見[決策記錄](decisions.md)。下文保留原規劃。
+
 预留 `PublicationTask`/`PlatformAdapter` 数据接口。未来由 Mac 本地 Playwright + Stagehand 在允许范围内打开创作页、填写内容、上传文件、生成截图供确认；默认由用户执行最终发布动作。是否允许无人值守必须另行逐平台确认规则，不以“技术可行”替代合规判断。
 
 ## 9. 工程结构草案
