@@ -2,7 +2,7 @@
   "version": 2,
   "readmeAttribution": true,
   "idPrefix": "QC",
-  "nextId": 290,
+  "nextId": 291,
   "states": {
     "Backlog": "BACKLOG.md",
     "Next": "NEXT.md",
@@ -25,7 +25,8 @@
     "backend",
     "frontend",
     "prototype",
-    "mobile"
+    "mobile",
+    "docs"
   ],
   "insertPosition": "top",
   "aiPlanRequired": true,

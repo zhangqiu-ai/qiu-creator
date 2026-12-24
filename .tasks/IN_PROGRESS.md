@@ -1,3 +1,9 @@
+## QC-290: 文件盤點與補齊
+
+**Priority:** P1 | **Assignee:** qc-docs | **Tags:** docs
+
+使用者 2026-12-24 設立文檔專員。先盤點 README、DESIGN 與 `docs/` 和程式碼的落差並補齊（Bot、記憶 v3、M4、架構、MCP、發版），標明歷史文件，新增文件索引。之後每次合併後核對。
+
 ## QC-286: Bot 回覆的等待動畫、原地重試與卡片式內容
 
 **Priority:** P1 | **Assignee:** qc-prototype（原型）、qc-bugfix、qc-frontend | **Tags:** prototype, mobile, frontend

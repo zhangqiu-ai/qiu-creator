@@ -18,7 +18,7 @@
 
 ## 團隊、任務與分支
 
-- 「qiu-creator 開發總監」會話負責規劃、分派、驗收、合併與推送；專責子會話（前端設計、後端設計、原型設計、修BUG、測試專員、項目發版）負責實作。共用規則見 `/Users/feature/code/qiu-creator-notes/role-sessions.md`。
+- 「qiu-creator 開發總監」會話負責規劃、分派、驗收、合併與推送；專責子會話（前端設計、後端設計、原型設計、修BUG、測試專員、項目發版、文檔專員）負責實作。共用規則見 `/Users/feature/code/qiu-creator-notes/role-sessions.md`。
 - 任務看板在 `.tasks/`：`BACKLOG.md`、`NEXT.md`、`IN_PROGRESS.md`、`DONE.md`、`REJECTED.md`，加上 `WORK_LOG.md`；設定在 `.tasks/config.json`。
   - ID 前綴 `QC`，優先級 P0–P4。只有總監配號、改看板。
   - 動工前在任務裡寫簡短 `### Plan`；完成後把 Plan 濃縮成完成摘要，移到 Done，並在 `WORK_LOG.md` 頂端加一筆。
@@ -35,6 +35,8 @@
 | 服務、資料、API、同步 | `docs/architecture.md`（QC-001 建立）、`packages/contracts` |
 | 新增或升級依賴 | `docs/dependencies.md` |
 | 發版、安裝、launchd | 實施方案第 2 節「長期運行保障」、第 10 節 |
+
+**文件不落後**（使用者 2026-12-24 決定）：每次交付都寫一行「文件影響」；總監每次合併後把提交範圍交給文檔專員核對 `README.md`、`DESIGN.md` 與 `docs/`，發版前再核對一次。
 
 只讀受影響的部分，錯字或機械修改不需要讀一圈文件。行為、限制、設定或公開輸出改變時，同一任務內更新對應的權威文件。
 
