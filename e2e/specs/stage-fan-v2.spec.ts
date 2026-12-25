@@ -164,12 +164,18 @@ test('v2 階段切換合併至右上角主按鈕、側邊欄按鈕移至頂列�
     expect((log[1]?.[1] ?? 0) - pressed, record).toBeGreaterThanOrEqual(900);
     await page.keyboard.press('Alt+Meta+Digit3');
     await expect(pane(page)).toHaveAttribute('data-mode', 'publish');
+    // The key opens it for 900 ms only: rest the pointer on it so it stays open for the checks
+    // below. Not openFan(), which does not hover while the key still holds it open.
+    await sw.hover();
+    await expect(sw).toHaveAttribute('data-open', '');
     await expect(stages(page).getByRole('radio', { name: '發布' })).toBeChecked();
     for (const [i, radio] of ['創作', '適配', '發布'].entries())
       await expect(stages(page).getByRole('radio', { name: radio })).toHaveAttribute(
         'aria-keyshortcuts',
         `Alt+Meta+${String(i + 1)}`,
       );
+    await page.mouse.move(400, 400);
+    await expect(sw).not.toHaveAttribute('data-open', '');
     await page.keyboard.press('Alt+Meta+Digit1');
     await expect(pane(page)).toHaveAttribute('data-mode', 'create');
     await expect(sw).not.toHaveAttribute('data-open', '');
