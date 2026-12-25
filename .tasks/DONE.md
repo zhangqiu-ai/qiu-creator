@@ -2,7 +2,7 @@
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend, backend, mobile
 
-**Done:** 2026-12-24。依使用者 2026-12-18 的兩項決定，Mac 右側瀏覽器可把公眾號文章與小紅書圖文填好並存成草稿，配對的 iPhone／iPad 可發起、查詢與停止；登入、驗證與最後發布只由本人在 Mac 處理。審查時發現任務中的發布防護會擋掉公眾號自己的存稿請求，已改為只放行單一的 `sub=create`／`sub=update`，並補擋小紅書的 `/web_api/sns/vN/note`。只用本機假站測過；App 自己按下存稿的實站全程仍為 `NOT_VERIFIED`。本機已安裝的 `f1431b77` 不含此修正，要再發版才生效。詳見 [M4 證據](../docs/evidence/m4/README.md)。
+**Done:** 2026-12-24。依使用者 2026-12-18 的兩項決定，Mac 右側瀏覽器可把公眾號文章與小紅書圖文填好並存成草稿，配對的 iPhone／iPad 可發起、查詢與停止；登入、驗證與最後發布只由本人在 Mac 處理。審查時發現任務中的發布防護會擋掉公眾號自己的存稿請求，已改為只放行單一的 `sub=create`／`sub=update`，並補擋小紅書的 `/web_api/sns/vN/note`。只用本機假站測過；App 自己按下存稿的實站全程仍為 `NOT_VERIFIED`。修正已隨 2026-12-24 的 Mac 版 `d00c1736` 安裝。詳見 [M4 證據](../docs/evidence/m4/README.md)。
 
 ## QC-290: 文件盤點與補齊
 
